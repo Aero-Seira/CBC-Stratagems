@@ -2,6 +2,7 @@ package com.aeroseira.cbcstratagems.compat.cbc;
 
 import com.aeroseira.cbcstratagems.stratagem.StratagemProjectileStackSpec;
 import java.util.List;
+import java.util.Optional;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.nbt.CompoundTag;
@@ -13,7 +14,9 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.component.ItemContainerContents;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.Vec3;
 import rbasamoyai.createbigcannons.index.CBCDataComponents;
 import rbasamoyai.createbigcannons.munitions.big_cannon.fluid_shell.EndFluidStack;
@@ -81,36 +84,57 @@ public final class CbcProjectileLauncher {
     }
 
     private static ItemStack createProjectileStack(ServerLevel level, StratagemProjectileStackSpec projectileSpec) {
-        Item projectileItem = BuiltInRegistries.ITEM.get(projectileSpec.id());
-        if (projectileItem == null) {
+        Optional<Item> projectileItem = BuiltInRegistries.ITEM.getOptional(projectileSpec.id());
+        if (projectileItem.isEmpty() || projectileItem.get() == Items.AIR) {
             return ItemStack.EMPTY;
         }
 
-        ItemStack projectileStack = new ItemStack(projectileItem, projectileSpec.count());
-        projectileSpec.fuze().ifPresent(fuzeSpec -> applyFuze(projectileStack, fuzeSpec));
-        projectileSpec.tracer().ifPresent(tracerSpec -> applyTracer(projectileStack, tracerSpec));
-        projectileSpec.fluid().ifPresent(fluidSpec -> applyFluid(level, projectileStack, fluidSpec));
+        ItemStack projectileStack = new ItemStack(projectileItem.get(), projectileSpec.count());
+        if (projectileSpec.fuze().isPresent() && !applyFuze(projectileStack, projectileSpec.fuze().get())) {
+            return ItemStack.EMPTY;
+        }
+        if (projectileSpec.tracer().isPresent() && !applyTracer(projectileStack, projectileSpec.tracer().get())) {
+            return ItemStack.EMPTY;
+        }
+        if (projectileSpec.fluid().isPresent() && !applyFluid(level, projectileStack, projectileSpec.fluid().get())) {
+            return ItemStack.EMPTY;
+        }
         return projectileStack;
     }
 
-    private static void applyFuze(ItemStack projectileStack, StratagemProjectileStackSpec.FuzeSpec fuzeSpec) {
-        Item fuzeItem = BuiltInRegistries.ITEM.get(fuzeSpec.id());
-        ItemStack fuzeStack = new ItemStack(fuzeItem);
+    private static boolean applyFuze(ItemStack projectileStack, StratagemProjectileStackSpec.FuzeSpec fuzeSpec) {
+        Optional<Item> fuzeItem = BuiltInRegistries.ITEM.getOptional(fuzeSpec.id());
+        if (fuzeItem.isEmpty() || fuzeItem.get() == Items.AIR) {
+            return false;
+        }
+
+        ItemStack fuzeStack = new ItemStack(fuzeItem.get());
         fuzeSpec.timerTicks().ifPresent(timerTicks -> fuzeStack.set(CBCDataComponents.FUZE_TIMER, timerTicks));
         fuzeSpec.detonationDistance().ifPresent(distance -> fuzeStack.set(CBCDataComponents.DETONATION_DISTANCE, distance));
         projectileStack.set(CBCDataComponents.FUZE, ItemContainerContents.fromItems(List.of(fuzeStack)));
+        return true;
     }
 
-    private static void applyTracer(ItemStack projectileStack, StratagemProjectileStackSpec.TracerSpec tracerSpec) {
-        Item tracerItem = BuiltInRegistries.ITEM.get(tracerSpec.id());
-        projectileStack.set(CBCDataComponents.TRACER, ItemContainerContents.fromItems(List.of(new ItemStack(tracerItem))));
+    private static boolean applyTracer(ItemStack projectileStack, StratagemProjectileStackSpec.TracerSpec tracerSpec) {
+        Optional<Item> tracerItem = BuiltInRegistries.ITEM.getOptional(tracerSpec.id());
+        if (tracerItem.isEmpty() || tracerItem.get() == Items.AIR) {
+            return false;
+        }
+
+        projectileStack.set(CBCDataComponents.TRACER, ItemContainerContents.fromItems(List.of(new ItemStack(tracerItem.get()))));
+        return true;
     }
 
-    private static void applyFluid(ServerLevel level, ItemStack projectileStack, StratagemProjectileStackSpec.FluidSpec fluidSpec) {
-        Fluid fluid = BuiltInRegistries.FLUID.get(fluidSpec.id());
-        EndFluidStack fluidStack = new EndFluidStack(fluid, fluidSpec.amount(), DataComponentPatch.EMPTY);
+    private static boolean applyFluid(ServerLevel level, ItemStack projectileStack, StratagemProjectileStackSpec.FluidSpec fluidSpec) {
+        Optional<Fluid> fluid = BuiltInRegistries.FLUID.getOptional(fluidSpec.id());
+        if (fluid.isEmpty() || fluid.get() == Fluids.EMPTY) {
+            return false;
+        }
+
+        EndFluidStack fluidStack = new EndFluidStack(fluid.get(), fluidSpec.amount(), DataComponentPatch.EMPTY);
         CompoundTag tag = fluidStack.writeTag(new CompoundTag(), level.registryAccess());
         projectileStack.set(CBCDataComponents.FLUID_CONTENT, CustomData.of(tag));
+        return true;
     }
 
     private static ItemStack withDefaultFuzeIfNeeded(ItemStack projectileStack, ProjectileBlock<?> projectileBlock) {

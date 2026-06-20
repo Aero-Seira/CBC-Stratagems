@@ -7,6 +7,8 @@ import com.google.gson.JsonElement;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimpleJsonResourceReloadListener;
@@ -44,31 +46,45 @@ public final class StratagemReloadListener extends SimpleJsonResourceReloadListe
 
         for (Map.Entry<ResourceLocation, JsonElement> entry : jsonById.entrySet()) {
             ResourceLocation id = entry.getKey();
-            StratagemDefinition.decode(id, entry.getValue())
-                    .resultOrPartial(message -> CBCStratagems.LOGGER.error("Failed to parse stratagem {}: {}", id, message))
-                    .ifPresent(definition -> {
-                        List<String> definitionErrors = StratagemValidator.validateDefinition(definition);
-                        if (definitionErrors.isEmpty()) {
-                            loaded.put(id, definition);
-                        } else {
-                            for (String error : definitionErrors) {
-                                CBCStratagems.LOGGER.error("Invalid stratagem {}: {}", id, error);
+            try {
+                StratagemDefinition.decode(id, entry.getValue())
+                        .resultOrPartial(message -> CBCStratagems.LOGGER.error("Disabled stratagem {}: {}", id, message))
+                        .ifPresent(definition -> {
+                            List<String> definitionErrors = StratagemValidator.validateDefinition(definition);
+                            if (definitionErrors.isEmpty()) {
+                                loaded.put(id, definition);
+                            } else {
+                                for (String error : definitionErrors) {
+                                    CBCStratagems.LOGGER.error("Disabled stratagem {}: {}", id, error);
+                                }
                             }
-                        }
-                    });
-        }
-
-        List<String> globalErrors = StratagemValidator.validateNoPrefixConflicts(loaded.values());
-        if (!globalErrors.isEmpty()) {
-            for (String error : globalErrors) {
-                CBCStratagems.LOGGER.error("Invalid stratagem command set: {}", error);
+                        });
+            } catch (RuntimeException exception) {
+                CBCStratagems.LOGGER.error("Disabled stratagem {} because it threw during parsing or validation", id, exception);
             }
-            StratagemRegistry.replaceDefinitions(Map.of());
-            CBCStratagems.LOGGER.error("Loaded 0 stratagem definitions because command validation failed");
-            return;
         }
 
-        StratagemRegistry.replaceDefinitions(loaded);
-        CBCStratagems.LOGGER.info("Loaded {} stratagem definitions", loaded.size());
+        Map<ResourceLocation, List<String>> commandErrors = StratagemValidator.validatePrefixConflictsByDefinition(loaded.values());
+        Map<ResourceLocation, StratagemDefinition> filteredLoaded = loaded;
+        if (!commandErrors.isEmpty()) {
+            Set<ResourceLocation> disabledIds = commandErrors.keySet();
+            for (Map.Entry<ResourceLocation, List<String>> entry : commandErrors.entrySet()) {
+                for (String error : entry.getValue()) {
+                    CBCStratagems.LOGGER.error("Disabled stratagem {}: {}", entry.getKey(), error);
+                }
+            }
+            filteredLoaded = loaded.entrySet()
+                    .stream()
+                    .filter(entry -> !disabledIds.contains(entry.getKey()))
+                    .collect(Collectors.toMap(
+                            Map.Entry::getKey,
+                            Map.Entry::getValue,
+                            (left, right) -> left,
+                            LinkedHashMap::new
+                    ));
+        }
+
+        StratagemRegistry.replaceDefinitions(filteredLoaded);
+        CBCStratagems.LOGGER.info("Loaded {} stratagem definitions", filteredLoaded.size());
     }
 }

@@ -2,8 +2,11 @@ package com.aeroseira.cbcstratagems.stratagem;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -40,6 +43,14 @@ public final class StratagemValidator {
 
     public static List<String> validateNoPrefixConflicts(Collection<StratagemDefinition> definitions) {
         List<String> errors = new ArrayList<>();
+        for (List<String> definitionErrors : validatePrefixConflictsByDefinition(definitions).values()) {
+            errors.addAll(definitionErrors);
+        }
+        return errors;
+    }
+
+    public static Map<ResourceLocation, List<String>> validatePrefixConflictsByDefinition(Collection<StratagemDefinition> definitions) {
+        Map<ResourceLocation, List<String>> errorsByDefinition = new LinkedHashMap<>();
         List<StratagemDefinition> ordered = List.copyOf(definitions);
 
         for (int i = 0; i < ordered.size(); i++) {
@@ -47,14 +58,20 @@ public final class StratagemValidator {
                 StratagemDefinition left = ordered.get(i);
                 StratagemDefinition right = ordered.get(j);
                 if (isPrefix(left.command(), right.command())) {
-                    errors.add(left.id() + " command is a prefix of " + right.id());
+                    addConflict(errorsByDefinition, left.id(), left.id() + " command is a prefix of " + right.id());
+                    addConflict(errorsByDefinition, right.id(), left.id() + " command is a prefix of " + right.id());
                 } else if (isPrefix(right.command(), left.command())) {
-                    errors.add(right.id() + " command is a prefix of " + left.id());
+                    addConflict(errorsByDefinition, left.id(), right.id() + " command is a prefix of " + left.id());
+                    addConflict(errorsByDefinition, right.id(), right.id() + " command is a prefix of " + left.id());
                 }
             }
         }
 
-        return errors;
+        return errorsByDefinition;
+    }
+
+    private static void addConflict(Map<ResourceLocation, List<String>> errorsByDefinition, ResourceLocation id, String message) {
+        errorsByDefinition.computeIfAbsent(id, ignored -> new ArrayList<>()).add(message);
     }
 
     private static void validateFirePhase(String path, StratagemFirePhase phase, List<String> errors) {
