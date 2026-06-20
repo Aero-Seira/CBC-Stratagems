@@ -29,7 +29,7 @@ public record StratagemDefinition(
     }
 
     public StratagemDefinitionSummary summary() {
-        return new StratagemDefinitionSummary(id, name, icon, command, cooldownTicks, countdownTicks);
+        return new StratagemDefinitionSummary(id, name, icon, command, cooldownTicks, countdownTicks, firePlan);
     }
 
     private record JsonDefinition(

@@ -6,6 +6,7 @@ import com.aeroseira.cbcstratagems.network.ServerboundStratagemInputControlPacke
 import com.aeroseira.cbcstratagems.network.ServerboundStratagemInputPacket;
 import com.aeroseira.cbcstratagems.registry.ModDataComponents;
 import com.aeroseira.cbcstratagems.registry.ModItems;
+import com.aeroseira.cbcstratagems.registry.ModKeyMappings;
 import com.aeroseira.cbcstratagems.stratagem.StratagemCommand;
 import com.aeroseira.cbcstratagems.stratagem.input.StratagemInputFeedback;
 import com.aeroseira.cbcstratagems.stratagem.input.StratagemInputStatus;
@@ -56,6 +57,7 @@ public final class StratagemInputClient {
         Minecraft minecraft = Minecraft.getInstance();
         StratagemClientState.tickInputFeedback();
         updateInputLifecycle(minecraft);
+        openFirePlanScreenIfRequested(minecraft);
 
         if (minecraft.player == null || minecraft.screen != null || !StratagemClientState.isInputActive()) {
             restoreMovementKeys(minecraft);
@@ -137,6 +139,14 @@ public final class StratagemInputClient {
         if (controlActive && !StratagemClientState.isInputActive()) {
             StratagemClientState.beginLocalInput();
             PacketDistributor.sendToServer(new ServerboundStratagemInputControlPacket(true));
+        }
+    }
+
+    private static void openFirePlanScreenIfRequested(Minecraft minecraft) {
+        while (ModKeyMappings.OPEN_STRATAGEM_PANEL.consumeClick()) {
+            if (minecraft.player != null && minecraft.screen == null && !StratagemClientState.isInputActive()) {
+                minecraft.setScreen(new StratagemFirePlanScreen());
+            }
         }
     }
 
