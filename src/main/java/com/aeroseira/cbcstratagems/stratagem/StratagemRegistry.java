@@ -11,11 +11,25 @@ import net.minecraft.resources.ResourceLocation;
 
 public final class StratagemRegistry {
     private static volatile Map<ResourceLocation, StratagemDefinition> definitions = Map.of();
+    private static volatile List<StratagemTerminalEntry> terminalEntries = List.of();
 
     private StratagemRegistry() {
     }
 
     public static void replaceDefinitions(Map<ResourceLocation, StratagemDefinition> newDefinitions) {
+        replaceDefinitions(
+                newDefinitions,
+                newDefinitions.values()
+                        .stream()
+                        .map(definition -> StratagemTerminalEntry.fromDefinition(definition, false, false))
+                        .toList()
+        );
+    }
+
+    public static void replaceDefinitions(
+            Map<ResourceLocation, StratagemDefinition> newDefinitions,
+            Collection<StratagemTerminalEntry> newTerminalEntries
+    ) {
         List<StratagemDefinition> sortedDefinitions = newDefinitions.values()
                 .stream()
                 .sorted(Comparator.comparing(StratagemDefinition::id, ResourceLocation::compareNamespaced))
@@ -26,6 +40,10 @@ public final class StratagemRegistry {
             next.put(definition.id(), definition);
         }
         definitions = Collections.unmodifiableMap(next);
+        terminalEntries = List.copyOf(newTerminalEntries)
+                .stream()
+                .sorted(Comparator.comparing(entry -> entry.id().toString()))
+                .toList();
     }
 
     public static Optional<StratagemDefinition> get(ResourceLocation id) {
@@ -42,5 +60,9 @@ public final class StratagemRegistry {
 
     public static List<StratagemDefinitionSummary> summaries() {
         return definitions.values().stream().map(StratagemDefinition::summary).toList();
+    }
+
+    public static List<StratagemTerminalEntry> terminalEntries() {
+        return terminalEntries;
     }
 }

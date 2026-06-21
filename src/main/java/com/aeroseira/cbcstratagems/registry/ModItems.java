@@ -21,6 +21,9 @@ public final class ModItems {
     public static final DeferredItem<StratagemLicenseItem> STRATAGEM_LICENSE =
             ITEMS.registerItem("stratagem_license", StratagemLicenseItem::new, new Item.Properties());
 
+    public static final DeferredItem<net.minecraft.world.item.BlockItem> STRATAGEM_TERMINAL =
+            ITEMS.registerSimpleBlockItem("stratagem_terminal", ModBlocks.STRATAGEM_TERMINAL, new Item.Properties());
+
     private ModItems() {
     }
 

@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimpleJsonResourceReloadListener;
 import net.minecraft.util.profiling.ProfilerFiller;
@@ -17,6 +18,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.AddReloadListenerEvent;
 import net.neoforged.neoforge.event.OnDatapackSyncEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
 public final class StratagemReloadListener extends SimpleJsonResourceReloadListener {
     private static final Gson GSON = new Gson();
@@ -84,7 +86,12 @@ public final class StratagemReloadListener extends SimpleJsonResourceReloadListe
                     ));
         }
 
-        StratagemRegistry.replaceDefinitions(filteredLoaded);
-        CBCStratagems.LOGGER.info("Loaded {} stratagem definitions", filteredLoaded.size());
+        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+        if (server == null) {
+            StratagemRegistry.replaceDefinitions(filteredLoaded);
+        } else {
+            StratagemCustomManager.replaceDatapackDefinitions(server, filteredLoaded);
+        }
+        CBCStratagems.LOGGER.info("Loaded {} stratagem definitions", StratagemRegistry.definitions().size());
     }
 }

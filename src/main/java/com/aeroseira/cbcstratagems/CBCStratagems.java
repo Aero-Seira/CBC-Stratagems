@@ -2,6 +2,8 @@ package com.aeroseira.cbcstratagems;
 
 import com.aeroseira.cbcstratagems.player.PlayerStratagemDataManager;
 import com.aeroseira.cbcstratagems.registry.ModAttachments;
+import com.aeroseira.cbcstratagems.registry.ModBlocks;
+import com.aeroseira.cbcstratagems.registry.ModConfigs;
 import com.aeroseira.cbcstratagems.registry.ModCreativeTabs;
 import com.aeroseira.cbcstratagems.registry.ModDataComponents;
 import com.aeroseira.cbcstratagems.registry.ModEntityTypes;
@@ -15,6 +17,7 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.fml.loading.FMLEnvironment;
@@ -25,9 +28,11 @@ public final class CBCStratagems {
     public static final String MOD_ID = "cbc_stratagems";
     public static final Logger LOGGER = LogUtils.getLogger();
 
-    public CBCStratagems(IEventBus modEventBus) {
+    public CBCStratagems(IEventBus modEventBus, ModContainer modContainer) {
+        ModConfigs.register(modContainer);
         ModAttachments.register(modEventBus);
         ModDataComponents.register(modEventBus);
+        ModBlocks.register(modEventBus);
         ModItems.register(modEventBus);
         ModEntityTypes.register(modEventBus);
         ModSoundEvents.register(modEventBus);

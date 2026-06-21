@@ -20,6 +20,7 @@ public final class ModCreativeTabs {
                     .displayItems((parameters, output) -> {
                         output.accept(ModItems.STRATAGEM_DEVICE.get());
                         output.accept(ModItems.STRATAGEM_LICENSE.get());
+                        output.accept(ModItems.STRATAGEM_TERMINAL.get());
                     })
                     .build()
     );

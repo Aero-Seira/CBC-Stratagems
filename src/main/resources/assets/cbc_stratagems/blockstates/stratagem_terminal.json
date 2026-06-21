@@ -1,0 +1,34 @@
+{
+  "variants": {
+    "facing=north,part=foot": {
+      "model": "cbc_stratagems:block/stratagem_terminal"
+    },
+    "facing=east,part=foot": {
+      "model": "cbc_stratagems:block/stratagem_terminal",
+      "y": 90
+    },
+    "facing=south,part=foot": {
+      "model": "cbc_stratagems:block/stratagem_terminal",
+      "y": 180
+    },
+    "facing=west,part=foot": {
+      "model": "cbc_stratagems:block/stratagem_terminal",
+      "y": 270
+    },
+    "facing=north,part=head": {
+      "model": "cbc_stratagems:block/stratagem_terminal"
+    },
+    "facing=east,part=head": {
+      "model": "cbc_stratagems:block/stratagem_terminal",
+      "y": 90
+    },
+    "facing=south,part=head": {
+      "model": "cbc_stratagems:block/stratagem_terminal",
+      "y": 180
+    },
+    "facing=west,part=head": {
+      "model": "cbc_stratagems:block/stratagem_terminal",
+      "y": 270
+    }
+  }
+}

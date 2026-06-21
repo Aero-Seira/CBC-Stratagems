@@ -1,0 +1,26 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "cbc_stratagems:item/stratagem_device",
+    "down": "minecraft:block/iron_block",
+    "up": "cbc_stratagems:item/stratagem_device",
+    "north": "minecraft:block/black_concrete",
+    "south": "minecraft:block/black_concrete",
+    "east": "minecraft:block/gray_concrete",
+    "west": "minecraft:block/gray_concrete"
+  },
+  "elements": [
+    {
+      "from": [0, 0, 0],
+      "to": [16, 14, 16],
+      "faces": {
+        "down": { "texture": "#down", "cullface": "down" },
+        "up": { "texture": "#up" },
+        "north": { "texture": "#north" },
+        "south": { "texture": "#south" },
+        "east": { "texture": "#east" },
+        "west": { "texture": "#west" }
+      }
+    }
+  ]
+}

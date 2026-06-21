@@ -23,6 +23,19 @@ public record StratagemDefinition(
         return JsonDefinition.CODEC.parse(JsonOps.INSTANCE, json).flatMap(definition -> definition.bind(id));
     }
 
+    public DataResult<JsonElement> encode() {
+        JsonDefinition json = new JsonDefinition(
+                name,
+                icon,
+                command,
+                cooldownTicks,
+                countdownTicks,
+                Optional.of(firePlan),
+                Optional.empty()
+        );
+        return JsonDefinition.CODEC.encodeStart(JsonOps.INSTANCE, json);
+    }
+
     public StratagemDefinition {
         command = List.copyOf(command);
         firePlan = firePlan.normalized();
@@ -30,6 +43,10 @@ public record StratagemDefinition(
 
     public StratagemDefinitionSummary summary() {
         return new StratagemDefinitionSummary(id, name, icon, command, cooldownTicks, countdownTicks, firePlan);
+    }
+
+    public StratagemDefinition withId(ResourceLocation newId) {
+        return new StratagemDefinition(newId, name, icon, command, cooldownTicks, countdownTicks, firePlan);
     }
 
     private record JsonDefinition(

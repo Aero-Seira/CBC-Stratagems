@@ -4,6 +4,7 @@ import com.aeroseira.cbcstratagems.network.ClientboundStratagemInputStatePacket;
 import com.aeroseira.cbcstratagems.player.PlayerStratagemCooldown;
 import com.aeroseira.cbcstratagems.stratagem.StratagemCommand;
 import com.aeroseira.cbcstratagems.stratagem.StratagemDefinitionSummary;
+import com.aeroseira.cbcstratagems.stratagem.StratagemTerminalEntry;
 import com.aeroseira.cbcstratagems.stratagem.input.StratagemInputFeedback;
 import com.aeroseira.cbcstratagems.stratagem.input.StratagemInputStatus;
 import java.util.Collection;
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
@@ -71,6 +73,10 @@ public final class StratagemClientState {
                 && (packet.feedback() == StratagemInputFeedback.ERROR || packet.feedback() == StratagemInputFeedback.COOLDOWN)
                 ? INPUT_MESSAGE_TICKS
                 : 0;
+    }
+
+    public static void openTerminal(List<StratagemTerminalEntry> entries, boolean canCustomize) {
+        Minecraft.getInstance().setScreen(new StratagemTerminalScreen(entries, canCustomize));
     }
 
     public static void beginLocalInput() {
