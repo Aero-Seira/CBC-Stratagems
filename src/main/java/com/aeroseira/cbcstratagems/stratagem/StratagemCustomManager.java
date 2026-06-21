@@ -137,6 +137,42 @@ public final class StratagemCustomManager {
         }
     }
 
+    public static ActionResult saveCustom(MinecraftServer server, StratagemDefinition definition, boolean disabled, boolean overwrite) {
+        ResourceLocation id = definition.id();
+        if (overwrite && !isCustom(id)) {
+            return ActionResult.notCustom();
+        }
+        if (!isCustomPath(id)) {
+            return ActionResult.failed();
+        }
+
+        ResourceLocation resolvedId = overwrite ? id : nextCustomId(server, id);
+        StratagemDefinition resolvedDefinition = definition.withId(resolvedId);
+        List<String> errors = StratagemValidator.validateDefinition(resolvedDefinition);
+        if (!errors.isEmpty()) {
+            for (String error : errors) {
+                CBCStratagems.LOGGER.error("Refused to save custom stratagem {}: {}", resolvedId, error);
+            }
+            return ActionResult.failed();
+        }
+
+        try {
+            writeDefinition(customFile(server, resolvedId), resolvedDefinition);
+            Set<ResourceLocation> disabledIds = new LinkedHashSet<>(loadDisabled(server));
+            if (disabled) {
+                disabledIds.add(resolvedId);
+            } else {
+                disabledIds.remove(resolvedId);
+            }
+            writeDisabled(server, disabledIds);
+            reloadFromDisk(server);
+            return ActionResult.success(resolvedId);
+        } catch (IOException | RuntimeException exception) {
+            CBCStratagems.LOGGER.error("Failed to save custom stratagem {}", resolvedId, exception);
+            return ActionResult.failed();
+        }
+    }
+
     public static void refreshTerminal(ServerPlayer player) {
         PacketDistributor.sendToPlayer(player, ClientboundOpenStratagemTerminalPacket.create(player));
     }
@@ -175,7 +211,7 @@ public final class StratagemCustomManager {
         disabledDefinitions = Set.copyOf(nextDisabledDefinitions);
         List<StratagemTerminalEntry> catalog = terminalEntries().stream()
                 .map(entry -> conflictIds.contains(entry.id())
-                        ? new StratagemTerminalEntry(entry.id(), entry.name(), entry.icon(), entry.custom(), true)
+                        ? new StratagemTerminalEntry(entry.definition(), entry.custom(), true)
                         : entry)
                 .toList();
         StratagemRegistry.replaceDefinitions(merged, catalog);
@@ -276,7 +312,14 @@ public final class StratagemCustomManager {
     }
 
     private static ResourceLocation nextCustomId(MinecraftServer server, ResourceLocation sourceId) {
-        String basePath = CUSTOM_PATH_PREFIX + sourceId.getPath().replace('/', '_') + "_copy";
+        String path = sourceId.getPath();
+        if (path.startsWith(CUSTOM_PATH_PREFIX)) {
+            path = path.substring(CUSTOM_PATH_PREFIX.length());
+        }
+        String basePath = CUSTOM_PATH_PREFIX + path.replace('/', '_');
+        if (!basePath.endsWith("_copy") && datapackDefinitions.containsKey(sourceId)) {
+            basePath += "_copy";
+        }
         ResourceLocation id = CBCStratagems.id(basePath);
         int suffix = 2;
         while (datapackDefinitions.containsKey(id) || customDefinitions.containsKey(id) || Files.exists(customFile(server, id))) {
@@ -301,6 +344,10 @@ public final class StratagemCustomManager {
             path = path.substring(CUSTOM_PATH_PREFIX.length());
         }
         return customDirectory(server).resolve(path + ".json");
+    }
+
+    private static boolean isCustomPath(ResourceLocation id) {
+        return CBCStratagems.MOD_ID.equals(id.getNamespace()) && id.getPath().startsWith(CUSTOM_PATH_PREFIX);
     }
 
     private static Path customDirectory(MinecraftServer server) {

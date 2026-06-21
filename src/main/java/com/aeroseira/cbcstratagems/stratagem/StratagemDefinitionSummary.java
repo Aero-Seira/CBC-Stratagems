@@ -47,4 +47,8 @@ public record StratagemDefinitionSummary(
         command = List.copyOf(command);
         firePlan = firePlan.normalized();
     }
+
+    public StratagemDefinition definition() {
+        return new StratagemDefinition(id, name, icon, command, cooldownTicks, countdownTicks, firePlan);
+    }
 }

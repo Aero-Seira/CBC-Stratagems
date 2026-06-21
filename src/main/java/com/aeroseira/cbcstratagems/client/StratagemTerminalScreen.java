@@ -90,7 +90,7 @@ public final class StratagemTerminalScreen extends Screen {
         if (button == 0) {
             StratagemTerminalAction action = actionAt(layout, mouseX, mouseY);
             if (action != null && actionEnabled(action)) {
-                sendAction(action);
+                handleAction(action);
                 return true;
             }
         }
@@ -120,6 +120,21 @@ public final class StratagemTerminalScreen extends Screen {
                 ? Optional.empty()
                 : Optional.ofNullable(selectedId);
         PacketDistributor.sendToServer(new ServerboundStratagemTerminalActionPacket(action, id));
+    }
+
+    private void handleAction(StratagemTerminalAction action) {
+        if (action == StratagemTerminalAction.CREATE) {
+            this.minecraft.setScreen(StratagemEditorScreen.create());
+            return;
+        }
+        if (action == StratagemTerminalAction.EDIT) {
+            StratagemTerminalEntry selected = selectedEntry();
+            if (selected != null && selected.custom()) {
+                this.minecraft.setScreen(StratagemEditorScreen.edit(selected));
+            }
+            return;
+        }
+        sendAction(action);
     }
 
     private boolean actionEnabled(StratagemTerminalAction action) {

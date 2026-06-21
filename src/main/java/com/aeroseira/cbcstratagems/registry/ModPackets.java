@@ -6,6 +6,7 @@ import com.aeroseira.cbcstratagems.network.ClientboundOpenStratagemTerminalPacke
 import com.aeroseira.cbcstratagems.network.ClientboundPlayerStratagemDataPacket;
 import com.aeroseira.cbcstratagems.network.ClientboundStratagemInputStatePacket;
 import com.aeroseira.cbcstratagems.network.ClientboundStratagemDefinitionsPacket;
+import com.aeroseira.cbcstratagems.network.ServerboundSaveCustomStratagemPacket;
 import com.aeroseira.cbcstratagems.network.ServerboundStratagemInputControlPacket;
 import com.aeroseira.cbcstratagems.network.ServerboundStratagemInputPacket;
 import com.aeroseira.cbcstratagems.network.ServerboundStratagemTerminalActionPacket;
@@ -16,7 +17,7 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
 public final class ModPackets {
-    public static final String PROTOCOL_VERSION = "3";
+    public static final String PROTOCOL_VERSION = "4";
 
     private ModPackets() {
     }
@@ -75,6 +76,15 @@ public final class ModPackets {
                 (payload, context) -> {
                     if (context.player() instanceof ServerPlayer player) {
                         ServerboundStratagemTerminalActionPacket.handle(player, payload);
+                    }
+                }
+        );
+        registrar.playToServer(
+                ServerboundSaveCustomStratagemPacket.TYPE,
+                ServerboundSaveCustomStratagemPacket.STREAM_CODEC,
+                (payload, context) -> {
+                    if (context.player() instanceof ServerPlayer player) {
+                        ServerboundSaveCustomStratagemPacket.handle(player, payload);
                     }
                 }
         );
