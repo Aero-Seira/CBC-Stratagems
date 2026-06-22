@@ -20,7 +20,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -187,24 +186,26 @@ public final class StratagemCustomManager {
                 merged.put(entry.getKey(), entry.getValue());
             }
         }
-        for (Map.Entry<ResourceLocation, StratagemDefinition> entry : nextCustomDefinitions.entrySet()) {
-            if (!nextDisabledDefinitions.contains(entry.getKey()) && !merged.containsKey(entry.getKey())) {
-                merged.put(entry.getKey(), entry.getValue());
-            }
-        }
 
-        Map<ResourceLocation, List<String>> commandErrors = StratagemValidator.validatePrefixConflictsByDefinition(merged.values());
-        Set<ResourceLocation> conflictIds = commandErrors.keySet();
-        if (!commandErrors.isEmpty()) {
-            for (Map.Entry<ResourceLocation, List<String>> entry : commandErrors.entrySet()) {
-                for (String error : entry.getValue()) {
-                    CBCStratagems.LOGGER.error("Disabled stratagem {}: {}", entry.getKey(), error);
-                }
+        Set<ResourceLocation> conflictIds = new LinkedHashSet<>();
+        for (Map.Entry<ResourceLocation, StratagemDefinition> entry : nextCustomDefinitions.entrySet()
+                .stream()
+                .sorted(Map.Entry.comparingByKey(ResourceLocation::compareNamespaced))
+                .toList()) {
+            if (nextDisabledDefinitions.contains(entry.getKey()) || merged.containsKey(entry.getKey())) {
+                continue;
             }
-            merged = merged.entrySet()
-                    .stream()
-                    .filter(entry -> !conflictIds.contains(entry.getKey()))
-                    .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (left, right) -> left, LinkedHashMap::new));
+            Map<ResourceLocation, List<String>> commandErrors = StratagemValidator.validatePrefixConflictsByDefinition(
+                    Stream.concat(merged.values().stream(), Stream.of(entry.getValue())).toList()
+            );
+            if (commandErrors.containsKey(entry.getKey())) {
+                conflictIds.add(entry.getKey());
+                for (String error : commandErrors.get(entry.getKey())) {
+                    CBCStratagems.LOGGER.error("Disabled custom stratagem {}: {}", entry.getKey(), error);
+                }
+                continue;
+            }
+            merged.put(entry.getKey(), entry.getValue());
         }
 
         customDefinitions = Map.copyOf(nextCustomDefinitions);

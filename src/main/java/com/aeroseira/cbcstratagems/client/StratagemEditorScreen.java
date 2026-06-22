@@ -17,12 +17,14 @@ import com.aeroseira.cbcstratagems.stratagem.StratagemTargetingType;
 import com.aeroseira.cbcstratagems.stratagem.StratagemTerminalEntry;
 import com.aeroseira.cbcstratagems.stratagem.StratagemTrajectorySpec;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class StratagemEditorScreen extends Screen {
@@ -36,17 +38,30 @@ public final class StratagemEditorScreen extends Screen {
     private static final int DISABLED = 0xFF777D86;
     private static final int MARGIN = 18;
     private static final int ACTION_HEIGHT = 20;
+    private static final int TIMELINE_HEIGHT = 54;
+    private static final int MIN_DURATION_TICKS = 20;
+    private static final double PLANE_RANGE = 64.0D;
 
     private StratagemDefinitionSummary definition;
+    private StratagemFirePlanType planType;
     private final boolean disabled;
     private final boolean overwrite;
+    private final List<FireAction> actions;
     private final List<ActionButton> buttons = new ArrayList<>();
+    private int selectedAction;
+    private boolean draggingTimeline;
+    private boolean draggingPlane;
 
     private StratagemEditorScreen(StratagemDefinitionSummary definition, boolean disabled, boolean overwrite) {
         super(Component.translatable("screen.cbc_stratagems.editor.title"));
         this.definition = definition;
+        this.planType = definition.firePlan().type();
         this.disabled = disabled;
         this.overwrite = overwrite;
+        this.actions = new ArrayList<>(actionsFrom(definition.firePlan()));
+        if (this.actions.isEmpty()) {
+            this.actions.add(new FireAction(0, defaultEntry()));
+        }
     }
 
     public static StratagemEditorScreen create() {
@@ -69,21 +84,57 @@ public final class StratagemEditorScreen extends Screen {
         graphics.fill(layout.rightX(), layout.top(), layout.right(), layout.bottom(), PANEL);
 
         renderOverview(graphics, layout);
-        renderArrangement(graphics, layout);
+        renderArrangement(graphics, layout, mouseX, mouseY);
         renderControls(graphics, layout, mouseX, mouseY);
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button == 0) {
-            for (ActionButton actionButton : buttons) {
-                if (actionButton.contains(mouseX, mouseY) && actionButton.enabled()) {
-                    apply(actionButton.action());
-                    return true;
-                }
+        if (button != 0) {
+            return super.mouseClicked(mouseX, mouseY, button);
+        }
+
+        for (ActionButton actionButton : buttons) {
+            if (actionButton.contains(mouseX, mouseY) && actionButton.enabled()) {
+                apply(actionButton.action());
+                return true;
             }
         }
+
+        Layout layout = layout();
+        if (timelineBounds(layout).contains(mouseX, mouseY)) {
+            updateSelectedTimeline(mouseX, timelineBounds(layout));
+            draggingTimeline = true;
+            return true;
+        }
+        if (planeBounds(layout).contains(mouseX, mouseY)) {
+            updateSelectedPlane(mouseX, mouseY, planeBounds(layout));
+            draggingPlane = true;
+            return true;
+        }
         return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (button == 0 && draggingTimeline) {
+            updateSelectedTimeline(mouseX, timelineBounds(layout()));
+            return true;
+        }
+        if (button == 0 && draggingPlane) {
+            updateSelectedPlane(mouseX, mouseY, planeBounds(layout()));
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (button == 0) {
+            draggingTimeline = false;
+            draggingPlane = false;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
@@ -94,54 +145,57 @@ public final class StratagemEditorScreen extends Screen {
     private void renderOverview(GuiGraphics graphics, Layout layout) {
         int x = layout.leftX() + 12;
         int y = layout.top() + 12;
-        StratagemFireEntry entry = primaryEntry();
+        FireAction selected = selectedFireAction();
         graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.identity"), x, y, ACCENT, false);
         drawClipped(graphics, definition.name(), x, y + 16, layout.leftWidth() - 24, TEXT);
         drawClipped(graphics, Component.literal(definition.id().toString()), x, y + 28, layout.leftWidth() - 24, MUTED);
         graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.command", commandText(definition.command())), x, y + 46, MUTED, false);
 
         graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.ammo"), x, y + 76, ACCENT, false);
-        drawClipped(graphics, Component.literal(entry.projectileStack().id().toString()), x, y + 92, layout.leftWidth() - 24, TEXT);
-        entry.projectileStack().fuze().ifPresent(fuze -> drawClipped(graphics, Component.literal(fuze.id().toString()), x, y + 104, layout.leftWidth() - 24, MUTED));
+        drawClipped(graphics, Component.literal(selected.entry().projectileStack().id().toString()), x, y + 92, layout.leftWidth() - 24, TEXT);
+        selected.entry().projectileStack().fuze().ifPresent(fuze -> drawClipped(graphics, Component.literal(fuze.id().toString()), x, y + 104, layout.leftWidth() - 24, MUTED));
 
         graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.type"), x, y + 134, ACCENT, false);
         graphics.drawString(this.font, planTypeText(), x, y + 150, TEXT, false);
         graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.call_time", ticks(definition.countdownTicks())), x, y + 168, MUTED, false);
-        graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.cooldown", ticks((int)Math.min(Integer.MAX_VALUE, definition.cooldownTicks()))), x, y + 180, MUTED, false);
+        graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.action_count", actions.size()), x, y + 180, MUTED, false);
+        graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.selected_time", ticks(selected.fireTick())), x, y + 192, MUTED, false);
+        graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.selected_offset", decimal(offsetX(selected.entry())), decimal(offsetZ(selected.entry()))), x, y + 204, MUTED, false);
     }
 
-    private void renderArrangement(GuiGraphics graphics, Layout layout) {
+    private void renderArrangement(GuiGraphics graphics, Layout layout, int mouseX, int mouseY) {
         int x = layout.centerX() + 12;
         int y = layout.top() + 12;
         int width = layout.centerWidth() - 24;
-        StratagemFireEntry entry = primaryEntry();
-        StratagemFirePhase phase = primaryPhase();
 
         graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.timeline"), x, y, ACCENT, false);
-        int timelineY = y + 18;
-        int timelineHeight = 48;
-        graphics.fill(x, timelineY, x + width, timelineY + timelineHeight, PANEL_LIGHT);
-        int duration = Math.max(1, activeDuration());
-        int shotCount = Math.max(1, actionCount());
-        for (int i = 0; i < shotCount; i++) {
-            int fireTick = fireTickForPreview(i, entry, phase);
-            int markerX = x + 6 + (width - 12) * fireTick / Math.max(1, duration);
-            graphics.fill(markerX - 1, timelineY + 8, markerX + 2, timelineY + timelineHeight - 8, ACCENT);
+        Rect timeline = timelineBounds(layout);
+        graphics.fill(timeline.x(), timeline.y(), timeline.x() + timeline.width(), timeline.y() + timeline.height(), PANEL_LIGHT);
+        int duration = timelineDuration();
+        for (int i = 0; i < actions.size(); i++) {
+            FireAction action = actions.get(i);
+            int markerX = timeline.x() + 6 + (timeline.width() - 12) * action.fireTick() / Math.max(1, duration);
+            int color = i == selectedAction ? ACCENT : TEXT;
+            graphics.fill(markerX - 2, timeline.y() + 8, markerX + 3, timeline.y() + timeline.height() - 16, color);
         }
-        graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.duration", ticks(duration)), x + 6, timelineY + timelineHeight - 12, MUTED, false);
+        graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.duration", ticks(duration)), timeline.x() + 6, timeline.y() + timeline.height() - 12, MUTED, false);
+        graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.timeline_hint"), timeline.x() + Math.max(90, width / 2), timeline.y() + timeline.height() - 12, MUTED, false);
 
         graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.target_plane"), x, y + 84, ACCENT, false);
-        int planeSize = Math.min(width, Math.max(96, layout.bottom() - (y + 112) - 12));
-        int planeX = x + (width - planeSize) / 2;
-        int planeY = y + 102;
-        graphics.fill(planeX, planeY, planeX + planeSize, planeY + planeSize, PANEL_LIGHT);
-        int centerX = planeX + planeSize / 2;
-        int centerY = planeY + planeSize / 2;
-        graphics.fill(centerX - 1, planeY + 8, centerX + 1, planeY + planeSize - 8, 0x88404A58);
-        graphics.fill(planeX + 8, centerY - 1, planeX + planeSize - 8, centerY + 1, 0x88404A58);
-        drawDisc(graphics, centerX, centerY, radiusPixels(entry, planeSize), ACCENT);
-        graphics.fill(centerX - 2, centerY - 2, centerX + 3, centerY + 3, TEXT);
-        graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.radius", radius(entry)), planeX + 6, planeY + planeSize - 12, MUTED, false);
+        Rect plane = planeBounds(layout);
+        graphics.fill(plane.x(), plane.y(), plane.x() + plane.width(), plane.y() + plane.height(), PANEL_LIGHT);
+        int centerX = plane.x() + plane.width() / 2;
+        int centerY = plane.y() + plane.height() / 2;
+        graphics.fill(centerX - 1, plane.y() + 8, centerX + 1, plane.y() + plane.height() - 8, 0x88404A58);
+        graphics.fill(plane.x() + 8, centerY - 1, plane.x() + plane.width() - 8, centerY + 1, 0x88404A58);
+        for (int i = 0; i < actions.size(); i++) {
+            FireAction action = actions.get(i);
+            int pointX = planeX(plane, offsetX(action.entry()));
+            int pointY = planeY(plane, offsetZ(action.entry()));
+            int color = i == selectedAction ? ACCENT : TEXT;
+            graphics.fill(pointX - 2, pointY - 2, pointX + 3, pointY + 3, color);
+        }
+        graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.plane_hint"), plane.x() + 6, plane.y() + plane.height() - 12, MUTED, false);
     }
 
     private void renderControls(GuiGraphics graphics, Layout layout, int mouseX, int mouseY) {
@@ -153,16 +207,12 @@ public final class StratagemEditorScreen extends Screen {
 
         addButton(graphics, EditorAction.SAVE, x, y + 20, width, mouseX, mouseY, true);
         addButton(graphics, EditorAction.TOGGLE_TYPE, x, y + 46, width, mouseX, mouseY, true);
-        addButton(graphics, EditorAction.CALL_DOWN, x, y + 78, width / 2 - 2, mouseX, mouseY, definition.countdownTicks() > 20);
-        addButton(graphics, EditorAction.CALL_UP, x + width / 2 + 2, y + 78, width / 2 - 2, mouseX, mouseY, true);
-        addButton(graphics, EditorAction.SHOTS_DOWN, x, y + 110, width / 2 - 2, mouseX, mouseY, primaryEntry().shots() > 1);
-        addButton(graphics, EditorAction.SHOTS_UP, x + width / 2 + 2, y + 110, width / 2 - 2, mouseX, mouseY, true);
-        addButton(graphics, EditorAction.RADIUS_DOWN, x, y + 142, width / 2 - 2, mouseX, mouseY, radius(primaryEntry()) > 0);
-        addButton(graphics, EditorAction.RADIUS_UP, x + width / 2 + 2, y + 142, width / 2 - 2, mouseX, mouseY, true);
-        if (definition.firePlan().type() == StratagemFirePlanType.FIRE_GRID) {
-            addButton(graphics, EditorAction.ITER_DOWN, x, y + 174, width / 2 - 2, mouseX, mouseY, primaryPhase().iterations() > 1);
-            addButton(graphics, EditorAction.ITER_UP, x + width / 2 + 2, y + 174, width / 2 - 2, mouseX, mouseY, true);
-        }
+        addButton(graphics, EditorAction.ADD_ACTION, x, y + 78, width, mouseX, mouseY, true);
+        addButton(graphics, EditorAction.REMOVE_ACTION, x, y + 104, width, mouseX, mouseY, actions.size() > 1);
+        addButton(graphics, EditorAction.CALL_DOWN, x, y + 136, width / 2 - 2, mouseX, mouseY, definition.countdownTicks() > 20);
+        addButton(graphics, EditorAction.CALL_UP, x + width / 2 + 2, y + 136, width / 2 - 2, mouseX, mouseY, true);
+        addButton(graphics, EditorAction.TIME_DOWN, x, y + 168, width / 2 - 2, mouseX, mouseY, selectedFireAction().fireTick() > 0);
+        addButton(graphics, EditorAction.TIME_UP, x + width / 2 + 2, y + 168, width / 2 - 2, mouseX, mouseY, true);
     }
 
     private void addButton(GuiGraphics graphics, EditorAction action, int x, int y, int width, int mouseX, int mouseY, boolean enabled) {
@@ -171,134 +221,177 @@ public final class StratagemEditorScreen extends Screen {
         int border = enabled ? (hovered ? ACCENT : 0xFF404957) : 0xFF2A2E36;
         graphics.fill(x, y, x + width, y + ACTION_HEIGHT, border);
         graphics.fill(x + 1, y + 1, x + width - 1, y + ACTION_HEIGHT - 1, fill);
-        Component label = actionLabel(action);
-        drawClipped(graphics, label, x + 6, y + 6, width - 12, enabled ? TEXT : DISABLED);
+        drawClipped(graphics, actionLabel(action), x + 6, y + 6, width - 12, enabled ? TEXT : DISABLED);
         buttons.add(new ActionButton(action, x, y, width, ACTION_HEIGHT, enabled));
     }
 
     private void apply(EditorAction action) {
-        StratagemFirePlanType type = definition.firePlan().type();
-        StratagemFireEntry entry = primaryEntry();
-        StratagemFirePhase phase = primaryPhase();
         switch (action) {
             case SAVE -> {
+                syncDefinitionFromActions();
                 PacketDistributor.sendToServer(new ServerboundSaveCustomStratagemPacket(definition, disabled, overwrite));
-                return;
             }
-            case TOGGLE_TYPE -> type = type == StratagemFirePlanType.INSTANT ? StratagemFirePlanType.FIRE_GRID : StratagemFirePlanType.INSTANT;
+            case TOGGLE_TYPE -> planType = planType == StratagemFirePlanType.INSTANT ? StratagemFirePlanType.FIRE_GRID : StratagemFirePlanType.INSTANT;
+            case ADD_ACTION -> addAction();
+            case REMOVE_ACTION -> removeSelectedAction();
             case CALL_DOWN -> definition = withCountdown(Math.max(20, definition.countdownTicks() - 20));
             case CALL_UP -> definition = withCountdown(definition.countdownTicks() + 20);
-            case SHOTS_DOWN -> entry = withShots(entry, Math.max(1, entry.shots() - 1));
-            case SHOTS_UP -> entry = withShots(entry, entry.shots() + 1);
-            case RADIUS_DOWN -> entry = withRadius(entry, Math.max(0.0D, radius(entry) - 4.0D));
-            case RADIUS_UP -> entry = withRadius(entry, radius(entry) + 4.0D);
-            case ITER_DOWN -> phase = withIterations(phase, Math.max(1, phase.iterations() - 1));
-            case ITER_UP -> phase = withIterations(phase, phase.iterations() + 1);
+            case TIME_DOWN -> setSelectedFireTick(selectedFireAction().fireTick() - 10);
+            case TIME_UP -> setSelectedFireTick(selectedFireAction().fireTick() + 10);
         }
-        definition = withFirePlan(type, phase, entry);
+    }
+
+    private void addAction() {
+        FireAction copy = selectedFireAction();
+        int newTick = copy.fireTick() + 20;
+        actions.add(new FireAction(newTick, copy.entry()));
+        selectedAction = actions.size() - 1;
+        sortActions();
+    }
+
+    private void removeSelectedAction() {
+        if (actions.size() <= 1) {
+            return;
+        }
+        actions.remove(selectedAction);
+        selectedAction = Math.min(selectedAction, actions.size() - 1);
+    }
+
+    private void updateSelectedTimeline(double mouseX, Rect timeline) {
+        int duration = timelineDuration();
+        int fireTick = Mth.clamp((int)Math.round((mouseX - timeline.x() - 6.0D) / Math.max(1.0D, timeline.width() - 12.0D) * duration), 0, duration);
+        int nearest = nearestActionOnTimeline(fireTick);
+        if (nearest >= 0 && Math.abs(actions.get(nearest).fireTick() - fireTick) <= Math.max(8, duration / 30)) {
+            selectedAction = nearest;
+        }
+        setSelectedFireTick(fireTick);
+    }
+
+    private void updateSelectedPlane(double mouseX, double mouseY, Rect plane) {
+        double x = Mth.clamp((mouseX - (plane.x() + plane.width() / 2.0D)) / (plane.width() / 2.0D - 8.0D) * PLANE_RANGE, -PLANE_RANGE, PLANE_RANGE);
+        double z = Mth.clamp((mouseY - (plane.y() + plane.height() / 2.0D)) / (plane.height() / 2.0D - 8.0D) * PLANE_RANGE, -PLANE_RANGE, PLANE_RANGE);
+        FireAction action = selectedFireAction();
+        actions.set(selectedAction, new FireAction(action.fireTick(), withPointOffset(action.entry(), x, z)));
+    }
+
+    private int nearestActionOnTimeline(int fireTick) {
+        int nearest = -1;
+        int distance = Integer.MAX_VALUE;
+        for (int i = 0; i < actions.size(); i++) {
+            int nextDistance = Math.abs(actions.get(i).fireTick() - fireTick);
+            if (nextDistance < distance) {
+                nearest = i;
+                distance = nextDistance;
+            }
+        }
+        return nearest;
+    }
+
+    private void setSelectedFireTick(int fireTick) {
+        FireAction action = selectedFireAction();
+        actions.set(selectedAction, new FireAction(Math.max(0, fireTick), action.entry()));
+        sortActions();
+    }
+
+    private void sortActions() {
+        FireAction selected = selectedFireAction();
+        actions.sort(Comparator.comparingInt(FireAction::fireTick));
+        selectedAction = Math.max(0, actions.indexOf(selected));
+    }
+
+    private void syncDefinitionFromActions() {
+        List<FireAction> sorted = actions.stream()
+                .sorted(Comparator.comparingInt(FireAction::fireTick))
+                .toList();
+        StratagemFirePlan firePlan = planType == StratagemFirePlanType.FIRE_GRID
+                ? fireGridPlan(sorted)
+                : instantPlan(sorted);
+        definition = new StratagemDefinitionSummary(definition.id(), definition.name(), definition.icon(), definition.command(), definition.cooldownTicks(), definition.countdownTicks(), firePlan);
+    }
+
+    private StratagemFirePlan fireGridPlan(List<FireAction> sorted) {
+        List<StratagemFirePhase> phases = sorted.stream()
+                .map(action -> new StratagemFirePhase(action.fireTick(), 1, 0, List.of(singleShot(action.entry(), 0))))
+                .toList();
+        return new StratagemFirePlan(StratagemFirePlanType.FIRE_GRID, phases);
+    }
+
+    private StratagemFirePlan instantPlan(List<FireAction> sorted) {
+        List<StratagemFireEntry> entries = new ArrayList<>();
+        for (int i = 0; i < sorted.size(); i++) {
+            int interval = i + 1 < sorted.size() ? Math.max(0, sorted.get(i + 1).fireTick() - sorted.get(i).fireTick()) : 0;
+            entries.add(singleShot(sorted.get(i).entry(), interval));
+        }
+        return new StratagemFirePlan(StratagemFirePlanType.INSTANT, List.of(new StratagemFirePhase(0, 1, 0, entries)));
+    }
+
+    private StratagemFireEntry singleShot(StratagemFireEntry entry, int shotIntervalTicks) {
+        return new StratagemFireEntry(entry.projectileStack(), 1, shotIntervalTicks, entry.targeting(), entry.trajectory(), entry.launch());
     }
 
     private StratagemDefinitionSummary withCountdown(int countdownTicks) {
         return new StratagemDefinitionSummary(definition.id(), definition.name(), definition.icon(), definition.command(), definition.cooldownTicks(), countdownTicks, definition.firePlan());
     }
 
-    private StratagemDefinitionSummary withFirePlan(StratagemFirePlanType type, StratagemFirePhase phase, StratagemFireEntry entry) {
-        StratagemFirePhase resolvedPhase = new StratagemFirePhase(
-                type == StratagemFirePlanType.FIRE_GRID ? phase.delayTicks() : 0,
-                type == StratagemFirePlanType.FIRE_GRID ? phase.iterations() : 1,
-                type == StratagemFirePlanType.FIRE_GRID ? Math.max(60, phase.iterationIntervalTicks()) : 0,
-                List.of(entry)
-        );
-        StratagemFirePlan firePlan = new StratagemFirePlan(type, List.of(resolvedPhase));
-        return new StratagemDefinitionSummary(definition.id(), definition.name(), definition.icon(), definition.command(), definition.cooldownTicks(), definition.countdownTicks(), firePlan);
+    private FireAction selectedFireAction() {
+        selectedAction = Mth.clamp(selectedAction, 0, actions.size() - 1);
+        return actions.get(selectedAction);
     }
 
-    private StratagemFireEntry withShots(StratagemFireEntry entry, int shots) {
-        return new StratagemFireEntry(entry.projectileStack(), shots, entry.shotIntervalTicks(), entry.targeting(), entry.trajectory(), entry.launch());
+    private int timelineDuration() {
+        int max = MIN_DURATION_TICKS;
+        for (FireAction action : actions) {
+            max = Math.max(max, action.fireTick() + 20);
+        }
+        return max;
     }
 
-    private StratagemFireEntry withRadius(StratagemFireEntry entry, double radius) {
+    private Rect timelineBounds(Layout layout) {
+        return new Rect(layout.centerX() + 12, layout.top() + 30, layout.centerWidth() - 24, TIMELINE_HEIGHT);
+    }
+
+    private Rect planeBounds(Layout layout) {
+        int x = layout.centerX() + 12;
+        int y = layout.top() + 116;
+        int width = layout.centerWidth() - 24;
+        int size = Math.min(width, Math.max(96, layout.bottom() - y - 12));
+        return new Rect(x + (width - size) / 2, y, size, size);
+    }
+
+    private int planeX(Rect plane, double offsetX) {
+        return plane.x() + plane.width() / 2 + (int)Math.round(offsetX / PLANE_RANGE * (plane.width() / 2.0D - 8.0D));
+    }
+
+    private int planeY(Rect plane, double offsetZ) {
+        return plane.y() + plane.height() / 2 + (int)Math.round(offsetZ / PLANE_RANGE * (plane.height() / 2.0D - 8.0D));
+    }
+
+    private double offsetX(StratagemFireEntry entry) {
+        return entry.targeting().type() == StratagemTargetingType.VECTOR_PATH ? entry.targeting().startOffsetX() : 0.0D;
+    }
+
+    private double offsetZ(StratagemFireEntry entry) {
+        return entry.targeting().type() == StratagemTargetingType.VECTOR_PATH ? entry.targeting().startOffsetZ() : 0.0D;
+    }
+
+    private StratagemFireEntry withPointOffset(StratagemFireEntry entry, double x, double z) {
         StratagemTargetingSpec targeting = new StratagemTargetingSpec(
-                radius > 0.0D ? StratagemTargetingType.RANDOM_AREA : StratagemTargetingType.PRECISE,
+                StratagemTargetingType.VECTOR_PATH,
                 StratagemTargetMode.MARKER,
-                radius > 0.0D ? StratagemTargetDistribution.RANDOM_DISC : StratagemTargetDistribution.POINT,
-                radius,
-                entry.targeting().startOffsetX(),
-                entry.targeting().startOffsetZ(),
-                entry.targeting().endOffsetX(),
-                entry.targeting().endOffsetZ(),
+                StratagemTargetDistribution.POINT,
+                0.0D,
+                x,
+                z,
+                x,
+                z,
                 entry.targeting().lockRadius(),
                 entry.targeting().hostileOnly()
         );
-        return new StratagemFireEntry(entry.projectileStack(), entry.shots(), entry.shotIntervalTicks(), targeting, entry.trajectory(), entry.launch());
-    }
-
-    private StratagemFirePhase withIterations(StratagemFirePhase phase, int iterations) {
-        return new StratagemFirePhase(phase.delayTicks(), iterations, phase.iterationIntervalTicks(), phase.entries());
-    }
-
-    private StratagemFirePhase primaryPhase() {
-        if (!definition.firePlan().phases().isEmpty()) {
-            return definition.firePlan().phases().getFirst();
-        }
-        return defaultFirePlan().phases().getFirst();
-    }
-
-    private StratagemFireEntry primaryEntry() {
-        StratagemFirePhase phase = primaryPhase();
-        if (!phase.entries().isEmpty()) {
-            return phase.entries().getFirst();
-        }
-        return defaultFirePlan().phases().getFirst().entries().getFirst();
-    }
-
-    private int actionCount() {
-        StratagemFireEntry entry = primaryEntry();
-        StratagemFirePhase phase = primaryPhase();
-        int iterations = definition.firePlan().type() == StratagemFirePlanType.FIRE_GRID ? phase.iterations() : 1;
-        return Math.max(1, iterations * entry.shots());
-    }
-
-    private int activeDuration() {
-        StratagemFireEntry entry = primaryEntry();
-        StratagemFirePhase phase = primaryPhase();
-        if (definition.firePlan().type() != StratagemFirePlanType.FIRE_GRID) {
-            return Math.max(1, entry.shots() * Math.max(1, entry.shotIntervalTicks()));
-        }
-        return Math.max(1, (phase.iterations() - 1) * Math.max(1, phase.iterationIntervalTicks()) + entry.shots() * Math.max(1, entry.shotIntervalTicks()));
-    }
-
-    private int fireTickForPreview(int index, StratagemFireEntry entry, StratagemFirePhase phase) {
-        if (definition.firePlan().type() != StratagemFirePlanType.FIRE_GRID) {
-            return index * entry.shotIntervalTicks();
-        }
-        int shot = index % entry.shots();
-        int iteration = index / entry.shots();
-        return iteration * Math.max(1, phase.iterationIntervalTicks()) + shot * Math.max(1, entry.shotIntervalTicks());
-    }
-
-    private double radius(StratagemFireEntry entry) {
-        return Math.max(0.0D, entry.targeting().radius());
-    }
-
-    private int radiusPixels(StratagemFireEntry entry, int planeSize) {
-        return (int)Math.min(planeSize / 2 - 8, radius(entry) / 48.0D * (planeSize / 2 - 8));
-    }
-
-    private void drawDisc(GuiGraphics graphics, int centerX, int centerY, int radius, int color) {
-        if (radius <= 0) {
-            return;
-        }
-        for (int angle = 0; angle < 360; angle += 6) {
-            double radians = Math.toRadians(angle);
-            int x = centerX + (int)Math.round(Math.cos(radians) * radius);
-            int y = centerY + (int)Math.round(Math.sin(radians) * radius);
-            graphics.fill(x, y, x + 1, y + 1, color);
-        }
+        return new StratagemFireEntry(entry.projectileStack(), 1, entry.shotIntervalTicks(), targeting, entry.trajectory(), entry.launch());
     }
 
     private Component planTypeText() {
-        return definition.firePlan().type() == StratagemFirePlanType.FIRE_GRID
+        return planType == StratagemFirePlanType.FIRE_GRID
                 ? Component.translatable("screen.cbc_stratagems.fire_plan.type.fire_grid")
                 : Component.translatable("screen.cbc_stratagems.fire_plan.type.instant");
     }
@@ -307,14 +400,12 @@ public final class StratagemEditorScreen extends Screen {
         return switch (action) {
             case SAVE -> Component.translatable("screen.cbc_stratagems.editor.save");
             case TOGGLE_TYPE -> Component.translatable("screen.cbc_stratagems.editor.toggle_type");
+            case ADD_ACTION -> Component.translatable("screen.cbc_stratagems.editor.add_action");
+            case REMOVE_ACTION -> Component.translatable("screen.cbc_stratagems.editor.remove_action");
             case CALL_DOWN -> Component.literal("-1s");
             case CALL_UP -> Component.literal("+1s");
-            case SHOTS_DOWN -> Component.translatable("screen.cbc_stratagems.editor.shots_down");
-            case SHOTS_UP -> Component.translatable("screen.cbc_stratagems.editor.shots_up");
-            case RADIUS_DOWN -> Component.translatable("screen.cbc_stratagems.editor.radius_down");
-            case RADIUS_UP -> Component.translatable("screen.cbc_stratagems.editor.radius_up");
-            case ITER_DOWN -> Component.translatable("screen.cbc_stratagems.editor.iter_down");
-            case ITER_UP -> Component.translatable("screen.cbc_stratagems.editor.iter_up");
+            case TIME_DOWN -> Component.literal("-10t");
+            case TIME_UP -> Component.literal("+10t");
         };
     }
 
@@ -339,6 +430,10 @@ public final class StratagemEditorScreen extends Screen {
 
     private String ticks(int ticks) {
         return ticks + "t / " + String.format(java.util.Locale.ROOT, "%.1fs", ticks / 20.0D);
+    }
+
+    private String decimal(double value) {
+        return String.format(java.util.Locale.ROOT, "%.1f", value);
     }
 
     private void drawClipped(GuiGraphics graphics, Component component, int x, int y, int maxWidth, int color) {
@@ -366,6 +461,39 @@ public final class StratagemEditorScreen extends Screen {
         return new Layout(top, bottom, leftX, leftWidth, centerX, centerWidth, rightX, right);
     }
 
+    private static List<FireAction> actionsFrom(StratagemFirePlan firePlan) {
+        List<FireAction> actions = new ArrayList<>();
+        if (firePlan.type() == StratagemFirePlanType.FIRE_GRID) {
+            for (StratagemFirePhase phase : firePlan.phases()) {
+                for (int iteration = 0; iteration < phase.iterations(); iteration++) {
+                    int cursor = phase.delayTicks() + iteration * Math.max(1, phase.iterationIntervalTicks());
+                    for (StratagemFireEntry entry : phase.entries()) {
+                        for (int shot = 0; shot < entry.shots(); shot++) {
+                            actions.add(new FireAction(cursor + shot * Math.max(0, entry.shotIntervalTicks()), singleShotStatic(entry, 0)));
+                        }
+                        cursor += Math.max(0, entry.shots() * entry.shotIntervalTicks());
+                    }
+                }
+            }
+        } else {
+            int cursor = 0;
+            for (StratagemFirePhase phase : firePlan.phases()) {
+                for (StratagemFireEntry entry : phase.entries()) {
+                    for (int shot = 0; shot < entry.shots(); shot++) {
+                        actions.add(new FireAction(cursor + shot * Math.max(0, entry.shotIntervalTicks()), singleShotStatic(entry, 0)));
+                    }
+                    cursor += Math.max(0, entry.shots() * entry.shotIntervalTicks());
+                }
+            }
+        }
+        actions.sort(Comparator.comparingInt(FireAction::fireTick));
+        return actions;
+    }
+
+    private static StratagemFireEntry singleShotStatic(StratagemFireEntry entry, int shotIntervalTicks) {
+        return new StratagemFireEntry(entry.projectileStack(), 1, shotIntervalTicks, entry.targeting(), entry.trajectory(), entry.launch());
+    }
+
     private static StratagemDefinitionSummary defaultDefinition() {
         return new StratagemDefinitionSummary(
                 CBCStratagems.id("custom/new_stratagem"),
@@ -379,6 +507,11 @@ public final class StratagemEditorScreen extends Screen {
     }
 
     private static StratagemFirePlan defaultFirePlan() {
+        StratagemFireEntry entry = defaultEntry();
+        return new StratagemFirePlan(StratagemFirePlanType.INSTANT, List.of(new StratagemFirePhase(0, 1, 0, List.of(entry))));
+    }
+
+    private static StratagemFireEntry defaultEntry() {
         ResourceLocation projectileId = ResourceLocation.fromNamespaceAndPath("createbigcannons", "he_shell");
         ResourceLocation fuzeId = ResourceLocation.fromNamespaceAndPath("createbigcannons", "impact_fuze");
         StratagemProjectileStackSpec projectile = new StratagemProjectileStackSpec(
@@ -388,31 +521,37 @@ public final class StratagemEditorScreen extends Screen {
                 Optional.empty(),
                 Optional.empty()
         );
-        StratagemFireEntry entry = new StratagemFireEntry(
+        return new StratagemFireEntry(
                 projectile,
                 1,
-                20,
+                0,
                 StratagemTargetingSpec.DEFAULT,
                 StratagemTrajectorySpec.DEFAULT,
                 StratagemLaunchSpec.DEFAULT
         );
-        return new StratagemFirePlan(StratagemFirePlanType.INSTANT, List.of(new StratagemFirePhase(0, 1, 80, List.of(entry))));
     }
 
     private enum EditorAction {
         SAVE,
         TOGGLE_TYPE,
+        ADD_ACTION,
+        REMOVE_ACTION,
         CALL_DOWN,
         CALL_UP,
-        SHOTS_DOWN,
-        SHOTS_UP,
-        RADIUS_DOWN,
-        RADIUS_UP,
-        ITER_DOWN,
-        ITER_UP
+        TIME_DOWN,
+        TIME_UP
+    }
+
+    private record FireAction(int fireTick, StratagemFireEntry entry) {
     }
 
     private record ActionButton(EditorAction action, int x, int y, int width, int height, boolean enabled) {
+        private boolean contains(double mouseX, double mouseY) {
+            return mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
+        }
+    }
+
+    private record Rect(int x, int y, int width, int height) {
         private boolean contains(double mouseX, double mouseY) {
             return mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
         }
