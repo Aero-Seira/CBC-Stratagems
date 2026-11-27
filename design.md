@@ -1,341 +1,294 @@
 # CBC-Stratagems 技术设计文档
 
-## 0. 状态与范围
+> 本文档是 **CBC-Stratagems** 的权威架构与技术规格说明，与当前代码实现保持同步。
+> - 原始玩法设想见 [`docs/stratagem-concept.md`](docs/stratagem-concept.md)
+> - CBC 与原版源码调研证据见 [`research/cbc-source-map.md`](research/cbc-source-map.md)
+> - 代码地图、路线图与验收清单见 [`docs/implementation-plan.md`](docs/implementation-plan.md)
 
-- 当前状态：已完成 CBC 源码调研，见 `research/cbc-source-map.md`。本文进入技术设计阶段，不包含实现代码。
-- 支持版本：第一版只支持 NeoForge 1.21.1，目标 CBC `v5.11.6+mc.1.21.1`。
-- 设计目标：实现手持呼叫装置输入指令、生成可投掷信标、落点倒计时提示、倒计时结束后从高处生成并发射 CBC 炮弹。
-- 第一阶段非目标：Forge 1.20.1 兼容层、支援炮台、装备补给、游戏内完整战备编辑 UI。
-- 第二阶段目标：创造玩家专用的战备编辑器，支持导出/复用 JSON 战备配置。
-- 复杂度判断：火力核心较薄，主要风险在交互状态、客户端显示和附属兼容边界。CBC 调研显示炮管最终发射也是 `setPos`、`setChargePower`、`shoot`、`addFreshEntity`：`.external/CreateBigCannons/src/main/java/rbasamoyai/createbigcannons/cannon_control/contraption/MountedBigCannonContraption.java:455-464`。
+---
 
-## 1. 炮弹生成与发射
+## 0. 范围与设计前提
 
-### 设计决策
+- **目标平台与依赖**：Minecraft `1.21.1` / NeoForge `21.1.225` / Create `6.0.10-280` / Create Big Cannons `5.11.6+mc.1.21.1` / RPL `2.1.2`。
+- **核心目标**：手持呼叫装置输入方向指令 → 切换为可投掷信标 → 落点红光柱与屏幕投影倒计时 → 倒计时结束后从高空生成并发射 CBC 炮弹；同时提供终端方块与自定义战备编辑器，产出可复用 JSON。
+- **长期非目标（当前阶段不实现）**：
+  - Forge `1.20.1` 兼容层。
+  - 非火力打击类战备（支援炮台、装备补给/容器展示），当前仅保持战备数据与执行入口可扩展。
+  - 在运行时覆写 CBC 全局弹药属性（爆炸威力、穿深、阻力等仍由 CBC `munition_properties` 决定）。
+- **核心设计原则**：
+  1. **服务端权威**：解锁、冷却、输入匹配、环境/阻隔校验、炮弹发射、自定义保存权限均在服务端裁决。
+  2. **单一调度源**：火力计划展开统一走 `StratagemFireSchedule`。
+  3. **兼容边界隔离**：通过注册表炮弹 `ItemStack` 自动兼容 CBC 本体及附属模组，CBC 内部类引用收敛至 `compat/cbc/`。
 
-- **可直接实现**：服务端封装 `CbcProjectileLauncher`，输入 `ServerLevel`、炮弹 `ItemStack`、发射点、目标点、power、spread、可选 owner，输出是否成功生成炮弹。
-- **需要适配**：`CbcProjectileLauncher` 只接受 `BlockItem` 且其 `Block` 是 CBC `ProjectileBlock<?>` 的物品栈。适配器内部调用 `ProjectileBlock#getProjectile(level, stack)`，然后执行 `setPos`、`setChargePower`、`shoot`、`level.addFreshEntity`。
-- **未找到**：CBC 没有公开的“任意位置发射炮弹”高级 API；上述适配器来自 CBC 炮管发射链路归纳，不是 CBC 稳定 API。
-- **高风险隔离**：不要调用 `MountedBigCannonContraption#fireShot` 或复用整段炮管扫描逻辑。它包含装填结构、故障、squib、后坐、contraption 细节，作为参考即可。
+---
 
-### 参数模型
+## 1. 火力计划与调度模型
 
-每次炮击由战备配置决定这些参数：
+### 1.1 统一时间线模型（`fire_plan.volleys`）
 
-- `projectile`：炮弹 `ItemStack`，包含 item id 和可选 data components。
-- `count`：发射次数。
-- `interval_ticks`：同一轮炮击间隔。
-- `countdown_ticks`：信标落地到第一发开火的延迟。
-- `cooldown_ticks`：投掷后该战备进入冷却的时长。
-- `spawn_height`：相对目标点的生成高度。
-- `trajectory_mode`：发射路径策略，`auto` 自动寻路或 `fixed` 固定方位；默认 `auto`。
-- `spawn_bearing_degrees` / `spawn_distance`：`fixed` 模式水平发射方位；方位为从北向顺时针角度，距离为相对目标点的水平偏移。
-- `auto_search_radius` / `auto_min_elevation_degrees`：`auto` 模式在目标点半径内、最小仰角以上的弧面范围离散采样，选择阻隔最小的路径。
-- `spawn_scatter`：发射点水平随机偏移。
-- `target_scatter`：目标点水平随机偏移。
-- `power`：传给 `projectile.shoot(..., power, spread)` 的速度/装药标量。
-- `spread`：传给 CBC/vanilla projectile shoot 的散布。
-- `max_obstruction_blocks`：信标落点到本次火力发射点之间允许阻隔的最大方块数。
+每个战备由 `StratagemDefinition` 描述，顶层包含 `id`、`name`、`icon`、`command`、`cooldown_ticks`、`countdown_ticks` 与 `fire_plan`。
 
-CBC 自身继续决定这些内容：
+`StratagemFirePlan` 采用单一时间线模型，仅由一组齐射（`volleys: List<StratagemFireEntry>`）构成，不再使用早期的 `phases` / `type(instant|fire_grid)` 双范式。每条 `StratagemFireEntry` 包含：
 
-- 炮弹 tick、重力、阻力、连续碰撞、穿透、反弹、爆炸和实体伤害。证据：`AbstractCannonProjectile.java:97-190`、`:218-345`、`:607-628`。
-- tracer、fuze、fluid 等炮弹状态从 `ItemStack` 迁移到实体。证据：`ProjectileBlock.java:106-116`、`FuzedProjectileBlock.java:63-67`、`FluidShellBlock.java:81-88`。
-- 炮弹数值属性来自 CBC `munition_properties/projectiles` JSON 和 handler。证据：`MunitionPropertiesHandler.java:37-66`、`he_shell.json:1-21`。
+- **炮弹栈（`projectile_stack`）**：`id`、`count`，可选 `fuze`（`id`、可选 `timer_ticks`、`detonation_distance`）、`tracer`（`id`）、`fluid`（`id`、`amount`）。
+- **时序参数**：`start_ticks`（相对打击开始）、`shots`、`shot_interval_ticks`、`repeat`、`repeat_interval_ticks`。
+- **落点策略（`targeting`）**：见 §1.3。
+- **弹道寻路（`trajectory`）**：见 §1.4。
+- **发射参数（`launch`）**：`spawn_height`、`spawn_scatter`、`power`、`spread`。
 
-### 发射计算
+### 1.2 单一调度源（`StratagemFireSchedule`）
 
-- 服务端在信标 marker 倒计时结束后执行发射。
-- 对每一发炮弹，先计算目标点：`markerPos + randomHorizontal(target_scatter)`。
-- 再计算生成点：`markerPos + selectedTrajectoryOffset + randomHorizontal(spawn_scatter) + up(spawn_height)`，其中 `selectedTrajectoryOffset` 来自固定方位或自动寻路近似最优结果，Y 值需要夹在世界 build height 内。
-- 输入开始和投掷前都执行环境校验：如果玩家所在维度有天花板，或玩家当前位置不能看到天空，则直接提示无法使用，不生成 beacon，不进入冷却。
-- 信标落地后，按本次计算出的预设火力发射点到信标落点做阻隔统计；阻隔方块数超过 `max_obstruction_blocks` 时取消 marker，提示玩家“火力路径受阻”，不进入冷却。
-- 发射方向为 `targetPoint - spawnPoint` 的单位向量，传入 `projectile.shoot(dir.x, dir.y, dir.z, power, spread)`。
-- 默认策略是“从高处向落点俯射”，不模拟真实炮管结构和后坐。CBC 的实际炮弹物理仍会处理落点前的碰撞、穿透和爆炸。
-- 阻隔统计建议实现为服务端方块步进或 ray clip 的封装，具体采样规则在实现计划中拆出验证任务。
+对于每条齐射，第 `r` 轮（`0 <= r < repeat`）第 `i` 发（`0 <= i < shots`）的开火时刻固定为：
 
-### 服务端与客户端边界
+```text
+fireTick = start_ticks + r * repeat_interval_ticks + i * shot_interval_ticks
+```
 
-- 服务端权威：信标落地、marker 生成、环境校验、倒计时结束、炮弹生成、冷却开始、解锁校验、指令校验。
-- 客户端展示：呼叫面板 overlay、输入反馈、marker 光柱/文字/图标、倒计时显示。
-- 客户端不得直接触发炮弹生成，只能发送输入/投掷请求；服务端重算并校验当前物品状态、玩家解锁和冷却。
+- 全部展开后的 `ScheduledShot` 按 `(fireTick, order)` 稳定排序。
+- 计划总时长 `totalDurationTicks = max(lastFireTick + 1)`（空计划为 `0`）。
+- 服务端 `StratagemMarkerEntity` 打击执行、`StratagemTerminalScreen` 详情统计、`StratagemEditorScreen` 时间轴预览三处全部调用 `StratagemFireSchedule`，禁止复制展开逻辑。
 
-## 2. 炮弹类型系统
+### 1.3 落点策略（`StratagemTargetingSpec`）
 
-### 战备如何引用 CBC 炮弹
+| `type` | 关键参数 | 计算规则 |
+| --- | --- | --- |
+| `precise` | 无 | 直接瞄准 `markerPos` |
+| `random_area` | `radius` | 在以 `markerPos` 为圆心、半径 `radius` 的水平圆盘内按面积均匀采样（`sqrt(rand) * radius`） |
+| `vector_path` | `start_offset_x/z`, `end_offset_x/z` | 按本轮发次进度 `shotIndex / (shotCount - 1)` 从起点偏移线性插值到终点偏移 |
+| `auto_lock` | `lock_radius`, `hostile_only` | 在以 `markerPos` 为中心、边长 `2 * lock_radius` 的立方体内搜索最近活体生物（排除施放者，开启 `hostile_only` 时仅限 `Enemy`）；无目标时回退到 `markerPos` |
 
-- **设计决策**：战备配置引用炮弹 `ItemStack`，不直接引用 CBC `EntityType`。
-- 理由：CBC 的炮弹物品/方块负责把 tracer、fuze、fluid 等组件迁移到实体；直接引用实体会绕过这条路径。
-- 证据：`ProjectileBlock#getProjectile(Level, ItemStack)` 存在于 `.external/CreateBigCannons/src/main/java/rbasamoyai/createbigcannons/munitions/big_cannon/ProjectileBlock.java:110-112`；带引信和流体炮弹重写该方法迁移组件：`FuzedProjectileBlock.java:63-67`、`FluidShellBlock.java:81-88`。
+### 1.4 弹道路径、发射点与环境阻隔校验
 
-### 配置草案
+- **路径解析（`StratagemEnvironment.resolveFirePath`）**：
+  - `fixed`：按从北向顺时针方位角 `spawn_bearing_degrees` 与水平距离 `spawn_distance` 计算固定水平偏移。
+  - `auto`：有效搜索半径 `r_max = min(search_radius, spawn_height / tan(min_elevation_degrees))`，按 `radius_steps × bearing_steps` 离散采样，选择阻隔跨度最小的候选路径（阻隔并列时优先水平偏移更大者，形成更明显的斜射入角）。
+- **发射点与方向**：
+  - `spawnPos = clampY(targetPos + firePath.horizontalOffset + randomHorizontal(spawn_scatter) + up(spawn_height))`，Y 夹在世界 `[minBuildHeight + 1, maxBuildHeight - 1]` 内。
+  - 发射方向为 `normalize(targetPos - spawnPos)`，传入 CBC `projectile.shoot(dir.x, dir.y, dir.z, power, spread)`。
+- **两段环境/阻隔校验（当前实现）**：
+  1. **呼叫输入与信标投掷前（`blocksCallerInput`）**：维度有天花板（`dimensionType().hasCeiling()`）**或** 玩家处于地表下方超过 8 格（`!canSeeSky && heightmap(MOTION_BLOCKING_NO_LEAVES) - y > 8`）时阻断输入或拒绝投掷。浅屋檐、树冠下允许呼叫，深洞穴与下界禁用。
+  2. **信标落地首次 tick（`validateEnvironment`）**：确认维度无天花板后，对所有 volley 从 `markerPos + (0, 0.25, 0)` 到解析出的 `firePoint` 按 4 采样/格统计碰撞箱非空方块沿射线的首尾跨度（`blockingBlockSpan`）。任一 volley 跨度大于 `max_obstruction_blocks` 则立即取消 marker、播放 `strike_denied` 且不进入冷却。
+- **已知设计局限（计划在后续版本深化）**：
+  - 落地阻隔只检查 `markerPos`，未覆盖 `random_area` / `vector_path` / `auto_lock` 的实际离散落点。
+  - 阻隔检测为直线跨度估算，尚未建立重力/阻力的抛物线弹道模型。
+  - 冷却在落地阻隔通过后立即开始；若后续单发发射失败，当前不退还冷却。
 
-第一版优先实现自定义/数据驱动战备加载，先用简单调试战备验证完整链路；后续添加内置战备只需要补充本模组自带 JSON。配置示例：
+### 1.5 JSON 规范格式与 Legacy 兼容
+
+规范配置示例（`data/<ns>/cbc_stratagems/stratagems/*.json`）：
 
 ```json
 {
-  "name": { "translate": "stratagem.cbc_stratagems.he_barrage" },
-  "icon": "cbc_stratagems:textures/gui/stratagem/he_barrage.png",
-  "command": ["up", "right", "down", "down"],
-  "cooldown_ticks": 1800,
-  "countdown_ticks": 100,
-  "artillery": [
-    {
-      "projectile": {
-        "id": "createbigcannons:he_shell",
-        "count": 1
-      },
-      "count": 4,
-      "interval_ticks": 12,
-      "spawn_height": 96,
-      "trajectory_mode": "auto",
-      "auto_search_radius": 56.0,
-      "auto_min_elevation_degrees": 30.0,
-      "auto_bearing_steps": 16,
-      "auto_radius_steps": 2,
-      "spawn_bearing_degrees": 0.0,
-      "spawn_distance": 0.0,
-      "spawn_scatter": 18.0,
-      "target_scatter": 9.0,
-      "power": 8.0,
-      "spread": 0.75,
-      "max_obstruction_blocks": 16
-    }
-  ]
+  "name": { "translate": "stratagem.cbc_stratagems.debug_380mm_he_barrage" },
+  "icon": "cbc_stratagems:textures/icon/orbital_380mm_he_barrage.png",
+  "command": ["right", "down", "up", "up", "left", "down", "down"],
+  "cooldown_ticks": 200,
+  "countdown_ticks": 160,
+  "fire_plan": {
+    "volleys": [
+      {
+        "projectile_stack": {
+          "id": "createbigcannons:he_shell",
+          "count": 1,
+          "fuze": { "id": "createbigcannons:impact_fuze" }
+        },
+        "start_ticks": 0,
+        "shots": 3,
+        "shot_interval_ticks": 20,
+        "repeat": 6,
+        "repeat_interval_ticks": 100,
+        "targeting": { "type": "random_area", "radius": 36.0 },
+        "trajectory": {
+          "mode": "auto",
+          "max_obstruction_blocks": 16,
+          "search_radius": 56.0,
+          "min_elevation_degrees": 30.0,
+          "bearing_steps": 16,
+          "radius_steps": 2
+        },
+        "launch": {
+          "spawn_height": 96,
+          "spawn_scatter": 0.0,
+          "power": 16.0,
+          "spread": 0.0
+        }
+      }
+    ]
+  }
 }
 ```
 
-实现计划阶段需要确认 Minecraft 1.21.1 中 `ItemStack` Codec 的精确 JSON 形状；如果直接 codec 不适合用户编辑，则使用本模组自己的 `item + components` 结构，再转换为 `ItemStack`。
+- **Legacy 自动转换**：decode 时同时兼容旧顶层 `artillery` 列表及旧 `fire_plan.phases`（`instant`/`fire_grid`），按旧游标语义逐 tick 等价折叠为 `volleys`；encode 始终输出规范 `volleys` 格式。禁止同一文件混用新旧字段。
+- **校验上限（`StratagemValidator`）**：
+  - `command`：非空、长度 `<= 16`，全局生效战备满足“无前缀重复”。
+  - `cooldown_ticks` / `countdown_ticks`：`[0, 72000]`。
+  - `volleys`：`[1, 64]`；总发数 `<= 1024`；总时长 `<= 72000`。
+  - `start_ticks` / `shot_interval_ticks` / `repeat_interval_ticks`：`[0, 6000]`；`shots`：`[1, 256]`；`repeat`：`[1, 64]`。
+  - `spawn_height`：`(0, 512]`；`power`：`(0, 128]`；`spread`：`[0, 32]`；`spawn_scatter` / 各类半径与偏移绝对值：`[0, 512]`；`max_obstruction_blocks`：`[0, 512]`；`min_elevation_degrees`：`(0, 90)`；`bearing_steps`：`[1, 64]`；`radius_steps`：`[1, 16]`。
 
-### 附属炮弹兼容
+---
 
-- **可直接实现**：任何已注册物品，只要是 `ProjectileBlock` 的 `BlockItem`，就可被战备配置引用。
-- **需要适配**：配置加载时只做 registry id 解析；真正发射时再检查 item/block 类型，失败则记录日志并跳过该发炮击。
-- **未找到**：CBC 没有从任意 `EntityType` 反查炮弹物品、引信和组件的通用 API。
-- **第一版边界**：不支持只注册实体、不提供 `ProjectileBlock`/炮弹物品模型的附属炮弹。
+## 2. CBC 炮弹适配与兼容性策略
 
-### 属性归属
+### 2.1 源码证据基础
 
-- CBC 炮弹自身决定：实体伤害、爆炸半径/威力、穿深、韧性、偏转、重力、阻力、fuze 行为、fluid 内容、命中效果。
-- CBC-Stratagems 战备配置决定：何时开火、从哪里开火、瞄准哪里、发几发、间隔、散布、power、冷却、倒计时、显示文本和图标。
+- CBC 炮弹由 `ProjectileBlock#getProjectile(Level, ItemStack)` 创建，并由 `FuzedProjectileBlock` / `FluidShellBlock` 负责将 `ItemStack` 上的 fuze、tracer、fluid 组件迁移到实体（`ProjectileBlock.java:106-116`、`FuzedProjectileBlock.java:63-67`、`FluidShellBlock.java:81-88`）。
+- CBC 炮管发射末端也是 `setPos` → `setChargePower` → `shoot` → `addFreshEntity`（`MountedBigCannonContraption.java:455-464`）。
+- 弹药伤害、爆炸威力、穿深、韧性、重力与阻力由 CBC `MunitionPropertiesHandler` 与其数据包驱动（`MunitionPropertiesHandler.java:37-66`）。
+- **未找到**：CBC 没有公开的“任意位置发射炮弹”高层 API，也没有从任意 `EntityType` 反查炮弹物品与组件的通用 API。
 
-## 3. 视觉效果
+### 2.2 适配层设计（`compat/cbc/`）
 
-### 资源包可替换资源
+- **`CbcProjectileLauncher`**：
+  1. 根据 `StratagemProjectileStackSpec` 构造 `ItemStack`，写入 `CBCDataComponents.FUZE`（含 `FUZE_TIMER`、`DETONATION_DISTANCE`）、`CBCDataComponents.TRACER`、`CBCDataComponents.FLUID_CONTENT`（通过 `EndFluidStack` 写入 `CustomData`）。
+  2. 检查物品为 `BlockItem` 且方块为 `ProjectileBlock<?>`。
+  3. 若为 `FuzedProjectileBlock` 且未显式配置引信，自动补默认 `createbigcannons:impact_fuze`，避免无引信哑弹。
+  4. 调用 `projectileBlock.getProjectile(level, stack)`，依次执行 `setOwner(owner)`、`setPos(spawnPos)`、`setChargePower(power)`、`shoot(dir, power, spread)`、`level.addFreshEntity(projectile)`。
+  5. 返回结构化结果 `CbcProjectileLaunchResult`（`SUCCESS` / `NOT_BLOCK_ITEM` / `NOT_CBC_PROJECTILE_BLOCK` / `CREATE_FAILED` / `INVALID_DIRECTION` / `SPAWN_FAILED`）。
+- **`CbcProjectileCatalog`**：扫描 `BuiltInRegistries.ITEM`，自动发现所有 `BlockItem` 且 `Block instanceof ProjectileBlock<?>` 的物品与 `FuzeItem` 引信物品，同时向 `StratagemValidator` 提供 `isProjectileItem` / `isFuzeItem` 判定入口，天然覆盖 CBC 本体与附属模组。
 
-- 非物品客户端资源不得用代码硬绘制成固定外观。指令界面背景、边框、输入箭头、成功/失败状态、marker 图标占位等都以 `ResourceLocation` 引用纹理。
-- 第一版提供默认 UI 主题资源，例如 `assets/cbc_stratagems/cbc_stratagems/ui/default.json`，字段包含 panel texture、箭头 idle/active/success/fail 纹理、默认图标占位、颜色和布局参数。
-- 资源包可以替换默认纹理，也可以覆盖 UI 主题 JSON。战备自身的 `icon` 字段继续由战备 JSON 指向资源包纹理。
-- 不把箭头符号写成硬编码字符；即使第一版视觉简单，也使用箭头纹理或主题资源中的 glyph/texture 配置。
+### 2.3 兼容红线与隔离状态
 
-### 音效接入点
+- **不支持边界**：第一阶段不支持只注册实体、不提供 `ProjectileBlock` 物品模型的 entity-only 附属炮弹。
+- **禁止依赖**：禁止调用 `MountedBigCannonContraption#fireShot` 或复制炮管装填/故障/后坐逻辑；禁止为附属炮弹维护硬编码白名单。
+- **包隔离状态**：所有 `rbasamoyai.createbigcannons.*` 直接引用已完全收敛在 `compat/cbc/`（`CbcProjectileLauncher` 与 `CbcProjectileCatalog`）。
 
-- 预留并注册本模组 sound events：
-  - `ui_open`
-  - `ui_close`
-  - `input`
-  - `input_failed`
-  - `input_complete`
-  - `beacon_throw`
-  - `beacon_land`
-  - `strike_denied`
-  - `strike_start`
-- 第一版可以使用占位或静音资源，但调用点必须存在。资源包可通过 `sounds.json` 替换具体音频。
-- 客户端本地反馈音用于界面打开、关闭和输入；服务端确认音用于输入通过、信标落地、取消发射和火力开始，避免客户端误报成功。
+---
 
-### 信标与 marker 实体
+## 3. 物品、交互状态机与输入闭环
 
-- 投掷中的信标使用自定义 `StratagemBeaconProjectileEntity`，行为参考原版雪球/末影珍珠：右键创建 projectile、`shootFromRotation`、`addFreshEntity`。证据：NeoForm sources zip `SnowballItem.java:23-46`、`EnderpearlItem.java:20-44`。
-- 信标命中后，服务端创建 `StratagemMarkerEntity`，记录战备 ID、owner UUID、落点、开始 tick、倒计时 tick，并移除投掷实体。
-- `StratagemMarkerEntity` 负责服务端倒计时；到点后调用炮击调度器并 discard。
-- 选择实体而不是方块：不破坏地形，不需要处理方块替换/掉落/权限，移动维度和客户端渲染同步也更直接。
+### 3.1 物品与数据组件
 
-### 红色光柱
+- **`stratagem_device`（`StratagemDeviceItem`，最大堆叠 1）**：单一物品承载“呼叫装置”与“信标”两种形态，避免切换物品栈导致附魔/改名/组件丢失。
+  - `cbc_stratagems:device_mode`：`CALLER` 或 `BEACON`。
+  - `cbc_stratagems:selected_stratagem`：锁定的战备 `ResourceLocation`（仅 `BEACON` 态有效）。
+- **`stratagem_license`（`StratagemLicenseItem`）**：
+  - `cbc_stratagems:license_stratagem`：绑定的战备 `ResourceLocation`。
+  - 解锁规则固定为：**主手持 `stratagem_device`，副手持 `stratagem_license`，右键触发解锁**（不扫描背包）。生存模式消耗 1 个，创造模式不消耗；命中许可证时直接返回，不进入呼叫或投掷。
 
-- **设计决策**：自定义 marker entity renderer，在 marker 坐标系中调用或封装原版 `BeaconRenderer.renderBeaconBeam`，使用红色 ARGB/RGB、较短半径和固定高度。
-- 证据：原版 `BeaconRenderer.renderBeaconBeam(...)` 是 public static，参数包含 texture、gameTime、height、color、beamRadius、glowRadius：NeoForm sources zip `BeaconRenderer.java:52-64`；实际使用 `RenderType.beaconBeam`：`BeaconRenderer.java:65-131`。
-- **需要适配**：原版信标光柱不是服务端世界对象；它是客户端渲染函数。marker renderer 需要自己处理 culling、距离、光照和可见性。
+### 3.2 呼叫装置状态机
 
-### 战备名、图标、倒计时
+```text
+CALLER_IDLE
+  ├─ 主手右键长按 / 按住可选快捷键 open_stratagem_panel ─→ CALLER_USING
+  └─ 主手 + 副手许可证右键 ──────────────────────────────→ 解锁战备（状态不变）
 
-- 第一版使用自定义 marker entity renderer 绘制 billboard，而不是依赖 `Display.TextDisplay`。
-- 理由：`Display.TextDisplay` 的关键 setter 在源码中是 private，Java 代码动态更新文本不直接；用自定义 renderer 可同时画文字和图标。证据：NeoForm sources zip `Display.java:796-839`、`:849-887`。
-- 倒计时显示客户端按 `activationGameTime - clientLevel.getGameTime()` 计算，减少每 tick 同步。
-- 图标优先使用战备配置中的 texture resource。若资源缺失，客户端降级显示默认图标；是否用炮弹物品图标作为 fallback 在实现计划中确认。
-- 第一版不要求实现真实图标绘制；renderer 保留固定尺寸占位符或默认纹理入口，避免后续补图标时改数据模型。
+CALLER_USING
+  ├─ 服务端匹配完整已解锁且未冷却战备 ──→ 写入 BEACON + selected_stratagem ──→ BEACON_READY
+  ├─ 输入无匹配 / 命中冷却中战备 ───────→ 清空当前序列并提示（保持 CALLER_USING）
+  ├─ 命中未解锁战备 / 松键 / 切槽 / 开屏 / 断线 / 换维度 ─→ 取消会话 ────────→ CALLER_IDLE
+  └─ 移动进入阻隔区域（洞穴 >8 格/有顶维度）─→ 清空序列并标记 BLOCKED（离开后恢复）
 
-### 同步数据
+BEACON_READY
+  ├─ 主手右键（环境/解锁/冷却复检通过）─→ 生成 StratagemBeaconProjectile，物品重置 CALLER ─→ BEACON_THROWN
+  └─ 复检失败（无天空/未解锁/冷却中/战备已删）─→ 提示并重置 CALLER ───────────────────────→ CALLER_IDLE
 
-Marker entity 需要同步：
+BEACON_THROWN
+  └─ 信标命中方块或实体 ─→ 生成 StratagemMarkerEntity（落地校验通过则开始冷却并倒计时）──→ CALLER_IDLE
+```
 
-- `stratagem_id`
-- `owner_uuid`
-- `target_pos`
-- `created_game_time`
-- `countdown_ticks`
-- `display_name`
-- `icon`
+### 3.3 WASD 输入采集与同步保障
 
-其中 `display_name` 和 `icon` 也可以只同步 `stratagem_id`，客户端从已同步的战备 registry/cache 查表。第一版建议同步 `stratagem_id + created_game_time + countdown_ticks`，显示数据由客户端配置缓存查表。
+- **客户端（`StratagemInputClient`）**：
+  - `open_stratagem_panel` 默认未绑定，玩家可在原版控制设置中自定义；默认交互仍为主手持装置右键长按。
+  - `ClientTickEvent.Pre` 读取原始移动键状态并在面板活跃时抑制移动输入（配合 `MovementInputUpdateEvent` 清零移动冲量），保证 WASD 优先级归本模组。
+  - `ClientTickEvent.Post` 仅在按键上升沿发送 `ServerboundStratagemInputPacket(direction, sequence)`；每次新会话 `inputSequence` 重置为 `0`。
+- **服务端（`StratagemInputManager`）**：
+  - 内存维护 `Map<UUID, PlayerStratagemInputSession>`（不持久化）。
+  - 单 tick 限频 `MAX_INPUTS_PER_TICK = 4`；序号防乱序允许最大跳跃 `MAX_SEQUENCE_GAP = 16`，异常序号取消会话。
+  - `ServerTickEvent.Post` 持续检查主手物品与环境阻隔状态变化，玩家登出或切换维度时自动清理会话。
 
-## 4. 物品与交互
+---
 
-### 呼叫装置与信标
+## 4. 实体、视觉表现、主题与音效
 
-- **设计决策**：使用同一个 Item，通过数据组件区分 `CALLER` 和 `BEACON` 状态。
-- 理由：玩法上“呼叫装置切换为信标，投掷后变回呼叫装置”更像同一物品状态切换；同一个 Item 可避免替换物品栈导致附魔、名称、耐久或组件丢失。
-- 需要注册的本模组数据组件：
-  - `mode`：`caller` 或 `beacon`。
-  - `selected_stratagem`：已输入成功并锁定的战备 ID，仅 beacon 状态有效。
-  - `active_input`：可选，当前输入序列；也可以只存在客户端 session，不持久化。
-- 证据参考：CBC 在 1.21.1 中用 `DataComponentType` 存 fuze/tracer/projectile 等物品状态，并设置 persistent/network sync：`.external/CreateBigCannons/src/main/java/rbasamoyai/createbigcannons/index/CBCDataComponents.java:47-99`。
+### 4.1 信标与 Marker 实体
 
-### 界面键位与输入
+- **`StratagemBeaconProjectile`（`stratagem_beacon`）**：继承 `ThrowableItemProjectile`，`ThrownItemRenderer` 渲染，初速 `1.5F`、散布 `1.0F`；命中方块或实体后在服务端生成 `StratagemMarkerEntity`、播放 `beacon_land` 并销毁自身。
+- **`StratagemMarkerEntity`（`stratagem_marker`）**：
+  - 构造配置时从 `StratagemRegistry` 快照 `countdownTicks` 与 `firePlanSnapshot`，防止信标落地后 `/reload` 导致单次打击混用新旧配置；`firePlanSnapshot` 通过 `StratagemFirePlan.CODEC` + `NbtOps.INSTANCE` 随实体 NBT 持久化（解码失败时记日志并安全回退注册表）。
+  - 同步实体数据：`DATA_STRATAGEM_ID`、`DATA_REMAINING_TICKS`（抵达倒计时）、`DATA_ACTIVE_REMAINING_TICKS`（打击中剩余时长，统一由 `StratagemFireSchedule.totalDurationTicks` 计算）。
+  - 全部炮弹发射完成后，按 `ceil(distance / max(0.1, power)) - 10` ticks 估算光柱隐去时间 `beamDiscardGameTime`，避免最后一发尚未落地光柱就突兀消失。
 
-- 战备界面默认由主手持 `stratagem_device` 右键长按打开，松开右键取消未完成输入。该行为与 `docs/stratagem-concept.md` 保持一致。
-- 注册 `open_stratagem_panel` KeyMapping 作为可选辅助入口，默认未绑定；用户可在 Minecraft 控制设置中自行绑定。
-- `CALLER` 状态下，玩家右键长按装置或激活已绑定的 `open_stratagem_panel` 时，客户端向服务端请求开始输入；服务端通过后开始 use/session 并打开 overlay。原版持续使用入口见 NeoForm sources zip `Item.java:162-185`、`ItemUtils.java:9-13`。
-- 客户端在 use 持续期间显示 overlay，并在 `ClientTickEvent` 读取 WASD 输入。CBC 读取 `mc.player.input.left/right/up/down` 的路径可参考 `.external/CreateBigCannons/src/main/java/rbasamoyai/createbigcannons/CBCClientCommon.java:149-164`。
-- 战备界面可以被其他操作打断：切换物品、打开其他 screen、受控移动状态变化、死亡、松开/取消键位或服务端拒绝都会关闭 session。
-- 当战备界面处于活跃状态时，WASD 输入优先级属于本模组：客户端消费方向键边沿并阻止同一 tick 的移动/其他 WASD 相关逻辑覆盖本次指令。非 WASD 操作仍可打断界面。
-- 客户端每次方向输入发送 server packet。服务端维护玩家当前输入 session，并校验：
-  - 玩家手中仍是呼叫装置。
-  - 玩家已解锁候选战备。
-  - 战备不在冷却。
-  - 输入序列仍匹配某个战备前缀。
-  - 完整命中某个战备时，该战备没有被其他战备命令前缀歧义覆盖。
-- 输入成功后，服务端把物品组件切到 `mode=beacon`，写入 `selected_stratagem`。客户端 overlay 显示完成状态，玩家释放打开键或触发打断后关闭面板。
-- 释放打开键或被打断且未完成输入：服务端清除 input session，物品保持 `CALLER`。
+### 4.2 双层视觉呈现
 
-### 投掷信标
+1. **3D 世界渲染（`StratagemMarkerRenderer`）**：
+   - 调用原版公开静态方法 `BeaconRenderer.renderBeaconBeam`（源码证据：`BeaconRenderer.java:52-131`），绘制红色光柱（`0xFFFF3030`，高度 `256`，内/外半径 `0.16` / `0.22`）。
+   - 未采用原版 `Display.TextDisplay`（其关键 setter 为 private，见 `Display.java:796-887`），也未采用 3D billboard 字体绘制。
+2. **2D 屏幕投影 HUD（`StratagemMarkerOverlay`）**：
+   - 玩家准星对准视野内的 marker 光柱（距离 `<= max_distance`、视线夹角 `<= max_angle_degrees`）时，将光柱最近点投影到屏幕坐标并夹在视口边界内。
+   - 绘制半透明卡片、战备真实图标（来自 `summary.icon()`，缺失时回退 `icon_placeholder`）、名称、抵达/打击中倒计时。
+3. **呼叫输入面板 HUD（`StratagemInputClient.onRenderGui`）**：
+   - *现状与差距*：当前仍是硬编码黑底 + 文本箭头，尚未接入 `StratagemUiTheme` 和可替换纹理；已列入 0.1.x 视觉打磨任务。
 
-- `BEACON` 状态右键：不进入长按输入，直接按雪球/末影珍珠模式生成 `StratagemBeaconProjectileEntity`。
-- 投掷不消耗物品数量；服务端生成投掷实体后立即把物品组件重置为 `mode=caller` 并清空 `selected_stratagem`。
-- 冷却不在投掷瞬间最终确认；只有信标落地后通过环境/阻隔校验并正式进入火力调度时，服务端才开始该战备冷却。
-- 如果玩家在投掷前失去解锁、战备被 datapack 移除或进入冷却，服务端拒绝投掷并把物品重置为 `CALLER`。
+### 4.3 UI 主题与资源包覆盖
 
-### 冷却
+主题文件位于 `assets/cbc_stratagems/cbc_stratagems/ui/default.json`，包含两段：
 
-- 不使用 vanilla `player.getCooldowns().addCooldown(item, ticks)` 作为主要机制，因为它只能按 item 冷却，不能表达每个战备独立冷却。
-- 使用服务端玩家数据保存 `stratagem_id -> cooldown_end_game_time`。
-- 客户端 overlay 从同步数据中显示每个战备是否可用。
+- **`screen`**：10 个 ARGB 调色板键（`background_color`、`panel_color`、`panel_light_color`、`selected_color`、`hovered_color`、`text_color`、`muted_color`、`disabled_color`、`accent_color`、`danger_color`），由 `client/ui/StratagemUiTheme` 通过 `RegisterClientReloadListenersEvent` 加载并分发到 `StratagemScreen` 子类，支持 `F3+T` 热重载。
+- **`marker_overlay`**：卡片宽高、内边距、图标尺寸与 UV、文字偏移、颜色、视锥距离/角度与 `icon_placeholder`，由 `StratagemMarkerOverlay` 通过 `RegisterClientReloadListenersEvent` 加载，支持 `F3+T` 热重载（解析失败时记日志并回退默认布局）。
 
-## 5. 解锁与数据存储
+### 4.4 音效事件（`ModSoundEvents`）
 
-### 战备配置
+已注册 9 个 `SoundEvent` 并在对应客户端/服务端节点接入调用：`ui_open`、`ui_close`、`input`、`input_failed`、`input_complete`、`beacon_throw`、`beacon_land`、`strike_denied`、`strike_start`。当前 `sounds.json` 音频数组为空（静音占位），资源包可直接覆写；0.1.x 计划补充默认音频资源。
 
-- 第一版使用 datapack JSON 定义所有战备。先实现自定义/调试战备加载和执行链路；内置战备后续通过本模组资源包自带 JSON 增加，不需要改核心代码。
-- 用户和整合包可通过 datapack 覆盖或新增战备。
-- 配置 reload 时校验：
-  - command 非空，只包含 `up/down/left/right`。
-  - 全局命令满足“无前缀重复”规则。
-  - cooldown/countdown/count/interval/power/spread 等数值在合理范围内。
-  - projectile item id 能解析；是否为 CBC `ProjectileBlock` 在发射前再次检查。
+---
 
-### 战备 JSON 导出与复用
+## 5. 数据持久化、终端与编排编辑器
 
-- 自定义战备的权威存储格式仍然是 JSON，便于导出、复制、放入 datapack 或在服务器间复用。
-- 游戏内编辑器保存时生成同一份 `StratagemDefinition` 数据模型；本地单人可写入配置/导出目录，多人服务器需要由服务端决定是否允许写入世界数据或仅导出给玩家。
-- 编辑器生成的 JSON 不应包含运行时玩家数据，如解锁状态、冷却和当前输入。
+### 5.1 战备加载与合入生命周期
 
-### 许可证物品
+- **Datapack 战备**：路径 `data/<namespace>/cbc_stratagems/stratagems/*.json`，由 `StratagemReloadListener` 解析并用 `StratagemValidator` 校验；非法定义或存在指令前缀冲突的条目会被隔离并记录错误日志，不影响其他有效战备。
+- **自定义战备与禁用表**：由 `StratagemCustomManager` 持久化在世界根目录：
+  - `<world>/cbc_stratagems/stratagems/<path>.json` → 映射为 `cbc_stratagems:custom/<path>`。
+  - `<world>/cbc_stratagems/disabled_stratagems.json` → 禁用战备 ID 数组（可禁用自定义或 datapack 战备）。
+- **启动合入时序**：初始资源加载发生于服务器构造期（`ServerLifecycleHooks.getCurrentServer()` 为 `null`），此时先缓存 `datapackDefinitions` 并让 datapack 战备生效；待 `ServerStartedEvent` 世界路径可用后执行 `reloadFromDisk`，按 `datapack → custom（按 ID 排序且剔除前缀冲突项）` 合入生效注册表 `StratagemRegistry` 并向在线玩家广播。
 
-- 许可证使用单独 Item，数据组件 `stratagem_id` 绑定一个战备 ID。
-- 许可证使用规则固定为：主手持呼叫装置/信标，副手持许可证。主手装置处理本次右键，读取副手许可证上的 `stratagem_id`，服务端检查该 ID 存在，并把它加入玩家解锁集合。
-- 不扫描背包内其他呼叫装置，避免玩家有多个装置时引入归属判断规则。
-- 生存模式消耗许可证，创造模式不消耗。
-- 创造模式或命令可通过给许可证写入 `stratagem_id` 来解锁自定义 datapack 战备。
+### 5.2 玩家数据（`PlayerStratagemData`）
 
-### 玩家数据
-
-- 服务端保存：
+- 通过 NeoForge `AttachmentType`（`cbc_stratagems:player_stratagem_data`，启用 `copyOnDeath()`）保存在玩家实体上，包含：
   - `unlocked_stratagems: Set<ResourceLocation>`
-  - `cooldowns: Map<ResourceLocation, long>`
-  - 当前输入 session 可只放内存，不持久化。
-- 第一版建议用服务端持久数据按玩家 UUID 保存，登录时同步给客户端。实现计划阶段再定具体用 NeoForge attachment 还是 `SavedData`；二者都不影响 CBC 适配层。
-- 客户端缓存只用于 overlay 和预测显示，服务端始终重新校验。
+  - `cooldowns: Map<ResourceLocation, Long>`（冷却结束 `gameTime`）
+- `PlayerStratagemDataManager` 负责登录同步、解锁/冷却读写与变更广播。
+- *已知遗留*：战备被删除或改名后，旧存档玩家数据中可能残留孤儿 ID（仅占极少空间，不影响运行，后续可在同步/加载时按需清理或保留以便数据恢复）。
 
-### 创造模式自定义
+### 5.3 战略配备终端与编排编辑器
 
-- 第一版先通过 datapack JSON 创建自定义战备。
-- 第二阶段提供创造玩家专用物品 `stratagem_editor`，使用后打开编辑 GUI。
-- 编辑 GUI 能选择游戏内所有兼容炮弹物品：以注册表中 `BlockItem` 且 `Block instanceof ProjectileBlock<?>` 的物品作为候选。
-- 编辑 GUI 支持设置基础字段：名称、指令、图标、冷却、倒计时、发射次数、发射间隔、发射点高度、目标散布、发射点散布、power、spread、阻隔阈值。
-- 编辑 GUI 支持炮弹配置：选择炮弹物品、配置可用 data components，如引信、tracer、流体内容等。
-- 编辑 GUI 可以暴露“高级参数”区域，参考 CBC 炮弹属性 JSON 的概念，如爆炸威力、范围、破坏、实体伤害、穿深、阻力、重力等；这些不直接改 CBC 全局炮弹定义，而是作为本模组自定义炮击/临时覆盖的扩展字段。第一阶段不实现该覆盖机制。
-- 编辑 GUI 支持高级发射时间/位置编排：以信标落点为中心显示坐标网格，玩家点选相对位置、设置每个发射点的时间偏移、发射角度、弹速、存活时间和目标偏移。
-- 自定义图标由 resource pack/datapack 提供 texture resource；许可证通过命令、创造物品变体或编辑器导出流程绑定对应战备 ID。
+- **入口方块**：`StratagemTerminalBlock`（`stratagem_terminal`）为 2 格水平多方块（`FACING` + `BedPart`），任意一格右键均由服务端下发 `ClientboundOpenStratagemTerminalPacket`。
+- **权限控制**：服务端配置 `ModConfigs.CREATIVE_PLAYERS_ONLY_CAN_CUSTOMIZE`（默认 `true`），决定是否仅创造模式玩家允许修改自定义战备。
+- **终端屏（`StratagemTerminalScreen`）**：左侧为内置/自定义战备目录（标注禁用态），右侧展示基于 `StratagemFireSchedule` 的火力计划详情预览及管理操作（创建、编辑、复制为自定义、禁用/启用、删除）。复制操作自动分配不冲突的 `custom/` ID 且默认设为禁用，防止立刻触发指令冲突。
+- **编辑器屏（`StratagemEditorScreen`）**：基于 `StratagemScreen` 基类，按四区组织：
+  1. **基础信息区**：可编辑 `custom/` ID（新建时客户端预检合法性与冲突、服务端冲突直接报错）、显示名称、图标路径与预览、WASD 指令录入板（实时前缀冲突高亮）、冷却/倒计时、启用开关。
+  2. **炮弹与组件区**：炮弹（`CbcProjectileCatalog`）、引信（`FuzeItem`）、曳光（全物品）、流体（全流体）均采用带筛选框的模态下拉列表（物品带图标），引信计时/引爆距离与流体量采用纯数字输入。
+  3. **时间轴区**：可视化齐射时间线，拖动齐射 marker 调整 `start_ticks`，步进编辑发数/间隔/重复/重复间隔，淡色预览重复轮次。
+  4. **落点坐标系区**：切换 4 种 targeting 类型并在 2D 坐标系中直接拖动对应几何（散布圆/矢量起终点/锁定半径），不覆盖已有类型。
+- **保存与放弃保护**：客户端预检 + 服务端复验（含前缀冲突拒绝，避免“保存成功但被静默禁用”），具体错误由 `ClientboundStratagemSaveResultPacket` 逐条回显；存在未保存修改时 ESC/返回弹出放弃确认。
 
-## 6. 兼容性策略
+---
 
-### CBC 兼容入口
+## 6. 网络协议（`ModPackets`，Protocol Version `6`）
 
-- 首选入口：注册表中的炮弹物品 `ItemStack`。
-- 发射入口：`ProjectileBlock#getProjectile(Level, ItemStack)`，再执行 `setPos`、`setChargePower`、`shoot`、`addFreshEntity`。
-- 属性入口：CBC 自己的 munition properties JSON/handler，不在本模组复制炮弹伤害、爆炸、穿透等数值。
+全链路使用 NeoForge `PayloadRegistrar` 与 typed `StreamCodec`（无 JSON 字符串透传通道）：
 
-### 避免依赖
+| 方向 | Payload | 职责 |
+| --- | --- | --- |
+| S → C | `ClientboundStratagemDefinitionsPacket` | 登录、`/reload`、自定义变更后同步生效战备摘要（含完整 `StratagemFirePlan`） |
+| S → C | `ClientboundPlayerStratagemDataPacket` | 同步玩家已解锁战备集合与冷却结束时间戳 |
+| S → C | `ClientboundStratagemInputStatePacket` | 同步输入状态（`INACTIVE`/`ACTIVE`/`COMPLETE`/`FAILED`）、当前输入序列、反馈类型与提示文本 |
+| S → C | `ClientboundOpenStratagemTerminalPacket` | 打开或刷新终端界面，携带全量目录（含禁用项）与 `canCustomize` 权限标记 |
+| S → C | `ClientboundStratagemSaveResultPacket` | 回显自定义战备保存结果、新 ID 或逐条校验错误 |
+| C → S | `ServerboundStratagemInputControlPacket` | 请求开启或取消呼叫输入会话 |
+| C → S | `ServerboundStratagemInputPacket` | 上报单次方向键上升沿与递增 `sequence` |
+| C → S | `ServerboundStratagemTerminalActionPacket` | 请求执行终端管理动作（复制、禁用/启用、删除） |
+| C → S | `ServerboundSaveCustomStratagemPacket` | 提交完整 `StratagemDefinition`、禁用标记与覆盖标记 |
 
-- 不直接调用 `MountedBigCannonContraption#fireShot`。
-- 不复制 CBC 炮管装填、故障、squib、后坐和 contraption 扫描逻辑。
-- 不硬编码 `CBCEntityTypes.HE_SHELL` 等实体作为战备配置主入口；内置战备也用炮弹 item id。
-- 不为附属炮弹维护手写白名单。
+---
 
-### 必须依赖但要隔离的边界
+## 7. 已知设计缺口与后续演进方向
 
-- `ProjectileBlock` 位于 CBC 内部包 `rbasamoyai.createbigcannons.munitions.big_cannon`，但没有找到更稳定的公开发射 API。后续实现必须把所有 CBC 直接调用集中在 `compat/cbc` 适配层。
-- `BeaconRenderer.renderBeaconBeam` 是原版客户端渲染函数，签名可能随 MC 版本变化。后续渲染代码集中在 marker renderer，便于升级。
-- DataComponent 和 ItemStack JSON codec 是 1.21 系 API，Forge 1.20.1 移植时需要重做物品状态和配置序列化。
+以下议题不阻塞当前 0.1.0 核心闭环，已按优先级纳入 [`docs/implementation-plan.md`](docs/implementation-plan.md) 的下一阶段路线图：
 
-### 版本升级风险
-
-- CBC 可能调整 `ProjectileBlock#getProjectile`、munition properties handler 或包名。
-- CBC 可能改变炮弹构造时属性初始化方式。
-- NeoForge 可能改变 attachment/SavedData 推荐做法。
-- 原版 `Display`/`BeaconRenderer` 渲染接口可能改变。
-
-## 7. 代码索引
-
-- 源码调研总览：`research/cbc-source-map.md`
-- 玩法设想：`docs/stratagem-concept.md`
-- CBC 炮弹总基类：`.external/CreateBigCannons/src/main/java/rbasamoyai/createbigcannons/munitions/AbstractCannonProjectile.java`
-- CBC big cannon 炮弹基类：`.external/CreateBigCannons/src/main/java/rbasamoyai/createbigcannons/munitions/big_cannon/AbstractBigCannonProjectile.java`
-- CBC 带引信炮弹基类：`.external/CreateBigCannons/src/main/java/rbasamoyai/createbigcannons/munitions/big_cannon/FuzedBigCannonProjectile.java`
-- CBC 炮弹方块入口：`.external/CreateBigCannons/src/main/java/rbasamoyai/createbigcannons/munitions/big_cannon/ProjectileBlock.java`
-- CBC 炮管发射参考：`.external/CreateBigCannons/src/main/java/rbasamoyai/createbigcannons/cannon_control/contraption/MountedBigCannonContraption.java`
-- CBC 实体注册：`.external/CreateBigCannons/src/main/java/rbasamoyai/createbigcannons/index/CBCEntityTypes.java`
-- CBC 数据组件参考：`.external/CreateBigCannons/src/main/java/rbasamoyai/createbigcannons/index/CBCDataComponents.java`
-- CBC 弹药属性 handler：`.external/CreateBigCannons/src/main/java/rbasamoyai/createbigcannons/munitions/config/MunitionPropertiesHandler.java`
-- 原版信标光柱参考：NeoForm sources zip `net/minecraft/client/renderer/blockentity/BeaconRenderer.java`
-- 原版投掷物参考：NeoForm sources zip `net/minecraft/world/item/SnowballItem.java`、`EnderpearlItem.java`、`net/minecraft/world/entity/projectile/ThrowableItemProjectile.java`
-- 原版持续使用参考：NeoForm sources zip `net/minecraft/world/item/Item.java`、`ItemUtils.java`、`BowItem.java`、`SpyglassItem.java`
-
-## 8. 开放问题
-
-### 已确认
-
-- 第一版先实现自定义/数据驱动战备和简单调试实现，不把内置战备列表作为前置条件。
-- 许可证使用条件：主手呼叫装置/信标，副手许可证，不扫描背包。
-- 洞穴或有天花板维度直接不可用；信标落点到预设火力发射点阻隔过多时取消发射并提示，不进入冷却。
-- 第一版 marker 不要求真实图标；红色光柱 + 名称 + 倒计时 + 图标占位即可。
-- UI 非物品资源、箭头符号和图标占位都走资源包可替换资源，不写死为代码绘制。
-- 预留界面打开/关闭、输入、输入失败、输入通过、信标投掷/落地、拒绝打击和火力开始音效。
-- 战备界面打开键位可更改；界面活跃时 WASD 指令输入优先级最高，其他操作仍可打断界面。
-- 游戏内战备编辑器作为第二阶段能力，使用创造玩家专用物品打开，输出可导出复用的 JSON。
-
-### 阻塞实现计划前需要决定
-
-- 当前无阻塞实现计划的问题。
-
-### 需要游戏内验证
-
-- `max_obstruction_blocks` 先用调试默认值 `16`，后续按炮弹从高处落下的实际体验调参。
-- 阻隔统计先只计算实心阻挡方块，是否忽略树叶、草、液体等非完整阻挡方块需要实测。
-- 环境校验先使用“维度有天花板或 `!level.canSeeSky(player.blockPosition())`”判定洞穴/地狱不可用；该规则会把室内、树下和玩家头顶有方块的情况都视为不可用，需要实测确认是否过严。
-
-### 不阻塞第一版实现
-
-- 是否支持 entity-only 的 CBC 附属炮弹。
-- 是否把炮弹 owner 接入 CBC 伤害归因。CBC 炮管路径没有显式设置 owner，只设置短时间 untouchable：`MountedBigCannonContraption.java:459-462`、`AbstractCannonProjectile.java:641-650`。
-- 是否在后续加入游戏内创造模式编辑 UI。
-- Forge 1.20.1 移植时的数据组件/NBT 兼容设计。
+1. **客户端视觉与主题补齐**：输入面板 HUD 主题化与纹理化、9 个 `SoundEvent` 默认音频补齐。
+2. **内置内容与生存闭环**：设计正式的内置 HELLDIVERS 2 风格战备集（取代当前仅有的 2 个调试战备）、配套图标、生存模式合成配方与许可证获取途径。
+3. **火力与弹道机制深化**：多落点阻隔校验、结合重力/初速的抛物线弹道估算、发射失败时的冷却退还或策略配置，以及实测调整 `max_obstruction_blocks` 与洞穴深度阈值（8 格）。
+4. **自定义生态增强**：编辑器一键导入/导出独立 JSON（供数据包复用与多人分享）、更细粒度的服务端权限（OP 等级 / 权限节点）、更多 CBC 炮弹组件覆盖。
