@@ -9,5 +9,5 @@ run/
 
 .eclipse/
 .idea/
-./vscode/
+.vscode/
 *.iml

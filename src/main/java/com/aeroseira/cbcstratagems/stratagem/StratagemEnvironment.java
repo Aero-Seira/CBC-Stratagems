@@ -31,20 +31,18 @@ public final class StratagemEnvironment {
         return !level.canSeeSky(pos) && surfaceY - pos.getY() > 8;
     }
 
-    public static ObstructionResult validateObstructions(ServerLevel level, Vec3 target, StratagemDefinition definition) {
+    public static ObstructionResult validateObstructions(ServerLevel level, Vec3 target, StratagemFirePlan firePlan) {
         int worstSpan = 0;
         int strictestLimit = Integer.MAX_VALUE;
 
-        for (StratagemFirePhase phase : definition.firePlan().phases()) {
-            for (StratagemFireEntry entry : phase.entries()) {
-                FirePath path = resolveFirePath(level, target, entry);
-                int span = path.obstructionBlocks();
-                int limit = entry.trajectory().maxObstructionBlocks();
-                worstSpan = Math.max(worstSpan, span);
-                strictestLimit = Math.min(strictestLimit, limit);
-                if (span > limit) {
-                    return new ObstructionResult(false, span, limit);
-                }
+        for (StratagemFireEntry entry : firePlan.volleys()) {
+            FirePath path = resolveFirePath(level, target, entry);
+            int span = path.obstructionBlocks();
+            int limit = entry.trajectory().maxObstructionBlocks();
+            worstSpan = Math.max(worstSpan, span);
+            strictestLimit = Math.min(strictestLimit, limit);
+            if (span > limit) {
+                return new ObstructionResult(false, span, limit);
             }
         }
 

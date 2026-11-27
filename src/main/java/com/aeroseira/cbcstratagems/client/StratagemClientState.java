@@ -1,6 +1,7 @@
 package com.aeroseira.cbcstratagems.client;
 
 import com.aeroseira.cbcstratagems.network.ClientboundStratagemInputStatePacket;
+import com.aeroseira.cbcstratagems.network.ClientboundStratagemSaveResultPacket;
 import com.aeroseira.cbcstratagems.player.PlayerStratagemCooldown;
 import com.aeroseira.cbcstratagems.stratagem.StratagemCommand;
 import com.aeroseira.cbcstratagems.stratagem.StratagemDefinitionSummary;
@@ -31,6 +32,8 @@ public final class StratagemClientState {
     private static volatile Optional<ResourceLocation> selectedStratagem = Optional.empty();
     private static volatile Component inputMessage = Component.empty();
     private static volatile StratagemInputFeedback inputFeedback = StratagemInputFeedback.NONE;
+    private static volatile List<StratagemTerminalEntry> lastTerminalEntries;
+    private static volatile boolean lastTerminalCanCustomize;
     private static int inputFeedbackTicks;
     private static int inputMessageTicks;
 
@@ -76,7 +79,30 @@ public final class StratagemClientState {
     }
 
     public static void openTerminal(List<StratagemTerminalEntry> entries, boolean canCustomize) {
+        lastTerminalEntries = List.copyOf(entries);
+        lastTerminalCanCustomize = canCustomize;
         Minecraft.getInstance().setScreen(new StratagemTerminalScreen(entries, canCustomize));
+    }
+
+    public static Optional<List<StratagemTerminalEntry>> lastTerminalEntries() {
+        return Optional.ofNullable(lastTerminalEntries);
+    }
+
+    public static boolean lastTerminalCanCustomize() {
+        return lastTerminalCanCustomize;
+    }
+
+    public static void handleSaveResult(ClientboundStratagemSaveResultPacket packet) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.screen instanceof StratagemEditorScreen editor) {
+            editor.onSaveResult(packet);
+            return;
+        }
+        if (!packet.success() && minecraft.player != null) {
+            minecraft.player.displayClientMessage(packet.errors().isEmpty()
+                    ? Component.translatable("message.cbc_stratagems.terminal.action_failed")
+                    : Component.literal(packet.errors().getFirst()), true);
+        }
     }
 
     public static void beginLocalInput() {

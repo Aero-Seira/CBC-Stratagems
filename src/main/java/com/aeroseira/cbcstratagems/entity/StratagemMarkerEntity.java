@@ -8,16 +8,14 @@ import com.aeroseira.cbcstratagems.registry.ModSoundEvents;
 import com.aeroseira.cbcstratagems.stratagem.StratagemDefinition;
 import com.aeroseira.cbcstratagems.stratagem.StratagemEnvironment;
 import com.aeroseira.cbcstratagems.stratagem.StratagemFireEntry;
-import com.aeroseira.cbcstratagems.stratagem.StratagemFirePhase;
 import com.aeroseira.cbcstratagems.stratagem.StratagemFirePlan;
-import com.aeroseira.cbcstratagems.stratagem.StratagemFirePlanType;
+import com.aeroseira.cbcstratagems.stratagem.StratagemFireSchedule;
 import com.aeroseira.cbcstratagems.stratagem.StratagemRegistry;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -42,6 +40,7 @@ public class StratagemMarkerEntity extends Entity {
 
     private static final String STRATAGEM_ID_KEY = "stratagem_id";
     private static final String OWNER_UUID_KEY = "owner_uuid";
+    private static final String FIRE_PLAN_SNAPSHOT_KEY = "fire_plan_snapshot";
     private static final String REMAINING_TICKS_KEY = "remaining_ticks";
     private static final String ACTIVE_REMAINING_TICKS_KEY = "active_remaining_ticks";
     private static final String COOLDOWN_STARTED_KEY = "cooldown_started";
@@ -53,6 +52,7 @@ public class StratagemMarkerEntity extends Entity {
 
     private ResourceLocation stratagemId;
     private UUID ownerUuid;
+    private StratagemFirePlan firePlanSnapshot;
     private int remainingTicks;
     private int activeRemainingTicks;
     private boolean cooldownStarted;
@@ -72,7 +72,11 @@ public class StratagemMarkerEntity extends Entity {
         this.stratagemId = stratagemId;
         this.ownerUuid = ownerUuid;
         this.setPos(position.x(), position.y(), position.z());
-        this.remainingTicks = StratagemRegistry.get(stratagemId).map(StratagemDefinition::countdownTicks).orElse(0);
+        // 快照 countdown 与 fire plan，避免信标落地后 /reload 混入新旧配置。
+        StratagemRegistry.get(stratagemId).ifPresent(definition -> {
+            this.remainingTicks = definition.countdownTicks();
+            this.firePlanSnapshot = definition.firePlan();
+        });
         syncData();
     }
 
@@ -95,22 +99,23 @@ public class StratagemMarkerEntity extends Entity {
             this.discard();
             return;
         }
+        StratagemFirePlan firePlan = firePlanSnapshot != null ? firePlanSnapshot : definition.get().firePlan();
 
-        if (!validateEnvironment(serverLevel, definition.get())) {
+        if (!validateEnvironment(serverLevel, firePlan)) {
             return;
         }
         startCooldownIfNeeded(serverLevel, definition.get());
         if (remainingTicks > 0) {
             remainingTicks--;
-            if (remainingTicks == 0 && definition.get().firePlan().type() == StratagemFirePlanType.FIRE_GRID) {
-                activeRemainingTicks = activeDuration(definition.get().firePlan());
+            if (remainingTicks == 0) {
+                activeRemainingTicks = StratagemFireSchedule.totalDurationTicks(firePlan);
             }
             this.getEntityData().set(DATA_REMAINING_TICKS, remainingTicks);
             this.getEntityData().set(DATA_ACTIVE_REMAINING_TICKS, activeRemainingTicks);
             return;
         }
 
-        if (tickStrike(serverLevel, definition.get())) {
+        if (tickStrike(serverLevel, definition.get(), firePlan)) {
             this.discard();
         }
     }
@@ -120,6 +125,12 @@ public class StratagemMarkerEntity extends Entity {
         ResourceLocation.read(compound.getString(STRATAGEM_ID_KEY)).result().ifPresent(id -> stratagemId = id);
         if (compound.hasUUID(OWNER_UUID_KEY)) {
             ownerUuid = compound.getUUID(OWNER_UUID_KEY);
+        }
+        firePlanSnapshot = null;
+        if (compound.contains(FIRE_PLAN_SNAPSHOT_KEY)) {
+            var decoded = StratagemFirePlan.CODEC.parse(NbtOps.INSTANCE, compound.get(FIRE_PLAN_SNAPSHOT_KEY));
+            decoded.error().ifPresent(error -> CBCStratagems.LOGGER.warn("Failed to decode fire plan snapshot for {}: {}", stratagemId, error.message()));
+            firePlanSnapshot = decoded.result().orElse(null);
         }
         remainingTicks = compound.getInt(REMAINING_TICKS_KEY);
         activeRemainingTicks = compound.getInt(ACTIVE_REMAINING_TICKS_KEY);
@@ -139,6 +150,11 @@ public class StratagemMarkerEntity extends Entity {
         }
         if (ownerUuid != null) {
             compound.putUUID(OWNER_UUID_KEY, ownerUuid);
+        }
+        if (firePlanSnapshot != null) {
+            var encoded = StratagemFirePlan.CODEC.encodeStart(NbtOps.INSTANCE, firePlanSnapshot);
+            encoded.error().ifPresent(error -> CBCStratagems.LOGGER.warn("Failed to encode fire plan snapshot for {}: {}", stratagemId, error.message()));
+            encoded.result().ifPresent(tag -> compound.put(FIRE_PLAN_SNAPSHOT_KEY, tag));
         }
         compound.putInt(REMAINING_TICKS_KEY, remainingTicks);
         compound.putInt(ACTIVE_REMAINING_TICKS_KEY, activeRemainingTicks);
@@ -177,7 +193,7 @@ public class StratagemMarkerEntity extends Entity {
         }
     }
 
-    private boolean validateEnvironment(ServerLevel level, StratagemDefinition definition) {
+    private boolean validateEnvironment(ServerLevel level, StratagemFirePlan firePlan) {
         if (environmentChecked) {
             return true;
         }
@@ -188,7 +204,7 @@ public class StratagemMarkerEntity extends Entity {
             return false;
         }
 
-        StratagemEnvironment.ObstructionResult result = StratagemEnvironment.validateObstructions(level, this.position(), definition);
+        StratagemEnvironment.ObstructionResult result = StratagemEnvironment.validateObstructions(level, this.position(), firePlan);
         if (!result.clear()) {
             denyStrike(level, Component.translatable(
                     "message.cbc_stratagems.strike.obstructed",
@@ -210,24 +226,25 @@ public class StratagemMarkerEntity extends Entity {
         this.discard();
     }
 
-    private boolean tickStrike(ServerLevel level, StratagemDefinition definition) {
+    private boolean tickStrike(ServerLevel level, StratagemDefinition definition, StratagemFirePlan firePlan) {
+        int totalDuration = StratagemFireSchedule.totalDurationTicks(firePlan);
         if (!strikeStarted) {
             strikeStarted = true;
             fireTick = 0;
             nextScheduledShotIndex = 0;
-            activeRemainingTicks = activeDuration(definition.firePlan());
+            activeRemainingTicks = totalDuration;
             this.getEntityData().set(DATA_ACTIVE_REMAINING_TICKS, activeRemainingTicks);
             notifyStrikeStart(level, definition);
         }
 
-        List<ScheduledShot> shots = scheduledShots(definition.firePlan());
+        List<StratagemFireSchedule.ScheduledShot> shots = StratagemFireSchedule.schedule(firePlan);
         while (nextScheduledShotIndex < shots.size() && shots.get(nextScheduledShotIndex).fireTick() <= fireTick) {
             fireArtilleryShot(level, definition, shots.get(nextScheduledShotIndex));
             nextScheduledShotIndex++;
         }
 
         fireTick++;
-        activeRemainingTicks = activeRemainingTicks(definition.firePlan(), fireTick);
+        activeRemainingTicks = Math.max(0, totalDuration - fireTick);
         this.getEntityData().set(DATA_ACTIVE_REMAINING_TICKS, activeRemainingTicks);
         if (nextScheduledShotIndex < shots.size()) {
             return false;
@@ -244,7 +261,7 @@ public class StratagemMarkerEntity extends Entity {
         level.playSound(null, this.getX(), this.getY(), this.getZ(), ModSoundEvents.STRIKE_START.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 
-    private void fireArtilleryShot(ServerLevel level, StratagemDefinition definition, ScheduledShot shot) {
+    private void fireArtilleryShot(ServerLevel level, StratagemDefinition definition, StratagemFireSchedule.ScheduledShot shot) {
         StratagemFireEntry entry = shot.entry();
         Vec3 targetPos = entry.targeting().targetPosition(level, this.position(), shot.shotIndex(), shot.shotCount(), owner(level));
         StratagemEnvironment.FirePath firePath = StratagemEnvironment.resolveFirePath(level, targetPos, entry);
@@ -304,70 +321,6 @@ public class StratagemMarkerEntity extends Entity {
         return ownerUuid == null ? null : level.getServer().getPlayerList().getPlayer(ownerUuid);
     }
 
-    private static List<ScheduledShot> scheduledShots(StratagemFirePlan firePlan) {
-        if (firePlan.type() == StratagemFirePlanType.INSTANT) {
-            return instantScheduledShots(firePlan);
-        }
-        return timelineScheduledShots(firePlan);
-    }
-
-    private static List<ScheduledShot> instantScheduledShots(StratagemFirePlan firePlan) {
-        List<ScheduledShot> shots = new ArrayList<>();
-        int fireTick = 0;
-        int order = 0;
-
-        for (StratagemFirePhase phase : firePlan.phases()) {
-                for (StratagemFireEntry entry : phase.entries()) {
-                    for (int shot = 0; shot < entry.shots(); shot++) {
-                        shots.add(new ScheduledShot(fireTick + shot * entry.shotIntervalTicks(), order++, entry, shot, entry.shots()));
-                    }
-                    fireTick += Math.max(0, entry.shots() * entry.shotIntervalTicks());
-                }
-        }
-
-        return shots;
-    }
-
-    private static List<ScheduledShot> timelineScheduledShots(StratagemFirePlan firePlan) {
-        List<ScheduledShot> shots = new ArrayList<>();
-        int order = 0;
-
-        for (StratagemFirePhase phase : firePlan.phases()) {
-            for (int iteration = 0; iteration < phase.iterations(); iteration++) {
-                int cursor = phase.delayTicks() + iteration * phase.iterationIntervalTicks();
-                for (StratagemFireEntry entry : phase.entries()) {
-                    for (int shot = 0; shot < entry.shots(); shot++) {
-                        shots.add(new ScheduledShot(cursor + shot * entry.shotIntervalTicks(), order++, entry, shot, entry.shots()));
-                    }
-                    cursor += Math.max(0, entry.shots() * entry.shotIntervalTicks());
-                }
-            }
-        }
-
-        shots.sort(Comparator
-                .comparingInt(ScheduledShot::fireTick)
-                .thenComparingInt(ScheduledShot::order));
-        return shots;
-    }
-
-    private static int activeDuration(StratagemFirePlan firePlan) {
-        if (firePlan.type() != StratagemFirePlanType.FIRE_GRID) {
-            return 0;
-        }
-        List<ScheduledShot> shots = scheduledShots(firePlan);
-        if (shots.isEmpty()) {
-            return 0;
-        }
-        return shots.getLast().fireTick() + 1;
-    }
-
-    private static int activeRemainingTicks(StratagemFirePlan firePlan, int fireTick) {
-        if (firePlan.type() != StratagemFirePlanType.FIRE_GRID) {
-            return 0;
-        }
-        return Math.max(0, activeDuration(firePlan) - fireTick);
-    }
-
     public ResourceLocation stratagemId() {
         String encoded = this.getEntityData().get(DATA_STRATAGEM_ID);
         return encoded.isEmpty() ? null : ResourceLocation.parse(encoded);
@@ -385,8 +338,5 @@ public class StratagemMarkerEntity extends Entity {
         this.getEntityData().set(DATA_STRATAGEM_ID, stratagemId == null ? "" : stratagemId.toString());
         this.getEntityData().set(DATA_REMAINING_TICKS, remainingTicks);
         this.getEntityData().set(DATA_ACTIVE_REMAINING_TICKS, activeRemainingTicks);
-    }
-
-    private record ScheduledShot(int fireTick, int order, StratagemFireEntry entry, int shotIndex, int shotCount) {
     }
 }

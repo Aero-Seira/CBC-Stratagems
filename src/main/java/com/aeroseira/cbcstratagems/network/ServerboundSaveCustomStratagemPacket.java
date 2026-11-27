@@ -12,6 +12,7 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 public record ServerboundSaveCustomStratagemPacket(
         StratagemDefinitionSummary definition,
@@ -43,13 +44,16 @@ public record ServerboundSaveCustomStratagemPacket(
                 payload.disabled(),
                 payload.overwrite()
         );
+        PacketDistributor.sendToPlayer(player, new ClientboundStratagemSaveResultPacket(
+                result.status() == ActionStatus.SUCCESS,
+                result.id(),
+                result.errors()
+        ));
         if (result.status() == ActionStatus.SUCCESS) {
             player.displayClientMessage(Component.translatable("message.cbc_stratagems.terminal.saved", result.id().orElseThrow().toString()), true);
             StratagemCustomManager.refreshTerminal(player);
         } else if (result.status() == ActionStatus.NOT_CUSTOM) {
             player.displayClientMessage(Component.translatable("message.cbc_stratagems.terminal.not_custom"), true);
-        } else {
-            player.displayClientMessage(Component.translatable("message.cbc_stratagems.terminal.action_failed"), true);
         }
     }
 

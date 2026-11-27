@@ -3,6 +3,7 @@ package com.aeroseira.cbcstratagems;
 import com.aeroseira.cbcstratagems.client.StratagemInputClient;
 import com.aeroseira.cbcstratagems.client.StratagemMarkerOverlay;
 import com.aeroseira.cbcstratagems.client.StratagemMarkerRenderer;
+import com.aeroseira.cbcstratagems.client.ui.StratagemUiTheme;
 import com.aeroseira.cbcstratagems.registry.ModEntityTypes;
 import com.aeroseira.cbcstratagems.registry.ModKeyMappings;
 import net.minecraft.client.renderer.entity.ThrownItemRenderer;
@@ -17,6 +18,8 @@ public final class CBCStratagemsClient {
     public static void register(IEventBus modEventBus) {
         modEventBus.addListener(ModKeyMappings::register);
         modEventBus.addListener(CBCStratagemsClient::registerEntityRenderers);
+        modEventBus.addListener(StratagemUiTheme::registerReloadListener);
+        modEventBus.addListener(StratagemMarkerOverlay::registerReloadListener);
         NeoForge.EVENT_BUS.addListener(StratagemInputClient::onClientTickPre);
         NeoForge.EVENT_BUS.addListener(StratagemInputClient::onClientTick);
         NeoForge.EVENT_BUS.addListener(StratagemInputClient::onInteractionKeyMapping);

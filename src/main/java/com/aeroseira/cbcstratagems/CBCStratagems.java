@@ -11,6 +11,7 @@ import com.aeroseira.cbcstratagems.registry.ModItems;
 import com.aeroseira.cbcstratagems.registry.ModPackets;
 import com.aeroseira.cbcstratagems.registry.ModSoundEvents;
 import com.aeroseira.cbcstratagems.stratagem.StratagemCommands;
+import com.aeroseira.cbcstratagems.stratagem.StratagemCustomManager;
 import com.aeroseira.cbcstratagems.stratagem.StratagemReloadListener;
 import com.aeroseira.cbcstratagems.stratagem.input.StratagemInputManager;
 import com.mojang.logging.LogUtils;
@@ -40,6 +41,7 @@ public final class CBCStratagems {
         ModPackets.register(modEventBus);
         StratagemCommands.register();
         StratagemReloadListener.register();
+        StratagemCustomManager.register();
         PlayerStratagemDataManager.register();
         StratagemInputManager.register();
 

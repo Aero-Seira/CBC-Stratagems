@@ -7,6 +7,9 @@ import java.util.List;
 final class PlayerStratagemInputSession {
     private final List<StratagemCommand> input = new ArrayList<>();
     private boolean inputBlocked;
+    private int expectedSequence;
+    private long lastInputGameTime;
+    private int tickInputCount;
 
     PlayerStratagemInputSession(boolean inputBlocked) {
         this.inputBlocked = inputBlocked;
@@ -30,5 +33,37 @@ final class PlayerStratagemInputSession {
 
     void setInputBlocked(boolean inputBlocked) {
         this.inputBlocked = inputBlocked;
+    }
+
+    int expectedSequence() {
+        return expectedSequence;
+    }
+
+    void setExpectedSequence(int expectedSequence) {
+        this.expectedSequence = expectedSequence;
+    }
+
+    void advanceSequence() {
+        expectedSequence++;
+    }
+
+    long lastInputGameTime() {
+        return lastInputGameTime;
+    }
+
+    void setLastInputGameTime(long gameTime) {
+        this.lastInputGameTime = gameTime;
+    }
+
+    int tickInputCount() {
+        return tickInputCount;
+    }
+
+    void incrementTickInputCount() {
+        tickInputCount++;
+    }
+
+    void resetTickInputCount() {
+        tickInputCount = 0;
     }
 }

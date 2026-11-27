@@ -26,6 +26,8 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class StratagemInputManager {
     private static final Map<UUID, PlayerStratagemInputSession> SESSIONS = new ConcurrentHashMap<>();
+    private static final int MAX_INPUTS_PER_TICK = 4;
+    private static final int MAX_SEQUENCE_GAP = 16;
 
     private StratagemInputManager() {
     }
@@ -56,7 +58,7 @@ public final class StratagemInputManager {
         }
     }
 
-    public static void handleInput(ServerPlayer player, StratagemCommand command) {
+    public static void handleInput(ServerPlayer player, StratagemCommand command, int sequence) {
         PlayerStratagemInputSession session = SESSIONS.get(player.getUUID());
         if (session == null) {
             return;
@@ -68,9 +70,29 @@ public final class StratagemInputManager {
             return;
         }
         if (session.inputBlocked()) {
+            session.clear();
             syncInputState(player, session);
             return;
         }
+
+        long gameTime = player.serverLevel().getGameTime();
+        if (session.lastInputGameTime() != gameTime) {
+            session.setLastInputGameTime(gameTime);
+            session.resetTickInputCount();
+        }
+        if (session.tickInputCount() >= MAX_INPUTS_PER_TICK) {
+            return;
+        }
+        session.incrementTickInputCount();
+
+        if (sequence != session.expectedSequence()) {
+            if (sequence < session.expectedSequence() || sequence > session.expectedSequence() + MAX_SEQUENCE_GAP) {
+                cancel(player);
+                return;
+            }
+            session.setExpectedSequence(sequence);
+        }
+        session.advanceSequence();
 
         session.add(command);
         List<StratagemCommand> input = session.input();

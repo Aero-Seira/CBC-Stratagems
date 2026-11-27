@@ -6,7 +6,6 @@ import com.aeroseira.cbcstratagems.network.ServerboundStratagemInputControlPacke
 import com.aeroseira.cbcstratagems.network.ServerboundStratagemInputPacket;
 import com.aeroseira.cbcstratagems.registry.ModDataComponents;
 import com.aeroseira.cbcstratagems.registry.ModItems;
-import com.aeroseira.cbcstratagems.registry.ModKeyMappings;
 import com.aeroseira.cbcstratagems.stratagem.StratagemCommand;
 import com.aeroseira.cbcstratagems.stratagem.input.StratagemInputFeedback;
 import com.aeroseira.cbcstratagems.stratagem.input.StratagemInputStatus;
@@ -40,6 +39,7 @@ public final class StratagemInputClient {
     private static boolean wasDownDown;
     private static boolean wasLeftDown;
     private static boolean wasRightDown;
+    private static int inputSequence;
 
     private StratagemInputClient() {
     }
@@ -57,7 +57,6 @@ public final class StratagemInputClient {
         Minecraft minecraft = Minecraft.getInstance();
         StratagemClientState.tickInputFeedback();
         updateInputLifecycle(minecraft);
-        openFirePlanScreenIfRequested(minecraft);
 
         if (minecraft.player == null || minecraft.screen != null || !StratagemClientState.isInputActive()) {
             restoreMovementKeys(minecraft);
@@ -131,6 +130,7 @@ public final class StratagemInputClient {
             } else {
                 StratagemClientState.beginLocalInput();
             }
+            inputSequence = 0;
             PacketDistributor.sendToServer(new ServerboundStratagemInputControlPacket(true));
         } else if (!shouldBeOpen && controlActive) {
             closeInput(true);
@@ -138,15 +138,8 @@ public final class StratagemInputClient {
 
         if (controlActive && !StratagemClientState.isInputActive()) {
             StratagemClientState.beginLocalInput();
+            inputSequence = 0;
             PacketDistributor.sendToServer(new ServerboundStratagemInputControlPacket(true));
-        }
-    }
-
-    private static void openFirePlanScreenIfRequested(Minecraft minecraft) {
-        while (ModKeyMappings.OPEN_STRATAGEM_PANEL.consumeClick()) {
-            if (minecraft.player != null && minecraft.screen == null && !StratagemClientState.isInputActive()) {
-                minecraft.setScreen(new StratagemFirePlanScreen());
-            }
         }
     }
 
@@ -157,15 +150,6 @@ public final class StratagemInputClient {
 
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.screen != null) {
-            return;
-        }
-
-        if (isBeaconDeviceHeld(minecraft)
-                && !completedUntilRelease
-                && !inputBlockedUntilRelease
-                && !controlActive
-                && !StratagemClientState.isInputActive()) {
-            inputBlockedUntilRelease = true;
             return;
         }
 
@@ -230,6 +214,7 @@ public final class StratagemInputClient {
         wasDownDown = false;
         wasLeftDown = false;
         wasRightDown = false;
+        inputSequence = 0;
     }
 
     private static void closeInput(boolean notifyServer) {
@@ -248,7 +233,7 @@ public final class StratagemInputClient {
     private static void sendOnRisingEdge(StratagemCommand command, boolean isDown, boolean wasDown) {
         if (isDown && !wasDown) {
             StratagemClientState.clearTransientInputFeedback();
-            PacketDistributor.sendToServer(new ServerboundStratagemInputPacket(command));
+            PacketDistributor.sendToServer(new ServerboundStratagemInputPacket(command, inputSequence++));
         }
     }
 

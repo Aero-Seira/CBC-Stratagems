@@ -1,14 +1,17 @@
 {
-  "panel": "cbc_stratagems:textures/gui/stratagem/panel.png",
-  "arrow_up": "cbc_stratagems:textures/gui/stratagem/arrow_up.png",
-  "arrow_down": "cbc_stratagems:textures/gui/stratagem/arrow_down.png",
-  "arrow_left": "cbc_stratagems:textures/gui/stratagem/arrow_left.png",
-  "arrow_right": "cbc_stratagems:textures/gui/stratagem/arrow_right.png",
-  "arrow_success": "cbc_stratagems:textures/gui/stratagem/arrow_success.png",
-  "arrow_failed": "cbc_stratagems:textures/gui/stratagem/arrow_failed.png",
   "icon_placeholder": "cbc_stratagems:textures/item/stratagem_device.png",
-  "text_color": "#FFFFFF",
-  "accent_color": "#FF4040",
+  "screen": {
+    "background_color": "#E80A0C0F",
+    "panel_color": "#E016191F",
+    "panel_light_color": "#E0212530",
+    "selected_color": "#FF303A49",
+    "hovered_color": "#CC242A34",
+    "text_color": "#FFE8E8E8",
+    "muted_color": "#FF9DA5B2",
+    "disabled_color": "#FF777D86",
+    "accent_color": "#FFFFD04D",
+    "danger_color": "#FFFF6666"
+  },
   "marker_overlay": {
     "max_distance": 128.0,
     "max_angle_degrees": 12.0,

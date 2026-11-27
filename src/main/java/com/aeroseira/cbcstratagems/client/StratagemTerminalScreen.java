@@ -1,96 +1,115 @@
 package com.aeroseira.cbcstratagems.client;
 
+import com.aeroseira.cbcstratagems.CBCStratagems;
+import com.aeroseira.cbcstratagems.client.ui.StratagemScreen;
+import com.aeroseira.cbcstratagems.client.ui.StratagemUiTheme.ScreenTheme;
 import com.aeroseira.cbcstratagems.network.ServerboundStratagemTerminalActionPacket;
+import com.aeroseira.cbcstratagems.stratagem.StratagemCommand;
+import com.aeroseira.cbcstratagems.stratagem.StratagemDefinitionSummary;
+import com.aeroseira.cbcstratagems.stratagem.StratagemFireEntry;
+import com.aeroseira.cbcstratagems.stratagem.StratagemFirePlan;
+import com.aeroseira.cbcstratagems.stratagem.StratagemFireSchedule;
+import com.aeroseira.cbcstratagems.stratagem.StratagemLaunchSpec;
+import com.aeroseira.cbcstratagems.stratagem.StratagemProjectileStackSpec;
+import com.aeroseira.cbcstratagems.stratagem.StratagemTargetingSpec;
+import com.aeroseira.cbcstratagems.stratagem.StratagemTargetingType;
 import com.aeroseira.cbcstratagems.stratagem.StratagemTerminalAction;
 import com.aeroseira.cbcstratagems.stratagem.StratagemTerminalEntry;
+import com.aeroseira.cbcstratagems.stratagem.StratagemTrajectoryMode;
+import com.aeroseira.cbcstratagems.stratagem.StratagemTrajectorySpec;
+import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.neoforged.neoforge.network.PacketDistributor;
 
-public final class StratagemTerminalScreen extends Screen {
-    private static final int BACKGROUND = 0xE80A0C0F;
-    private static final int PANEL = 0xE016191F;
-    private static final int PANEL_LIGHT = 0xE0212530;
-    private static final int SELECTED = 0xFF303A49;
-    private static final int HOVERED = 0xCC252B35;
-    private static final int TEXT = 0xFFE8E8E8;
-    private static final int MUTED = 0xFF9DA5B2;
-    private static final int ACCENT = 0xFFFFD04D;
-    private static final int DISABLED = 0xFF777D86;
-    private static final int MARGIN = 18;
-    private static final int NAV_WIDTH = 136;
+/**
+ * 战略配备终端：左列为战备目录，中间为选中战备的火力计划详情预览，
+ * 右缘一列管理操作按钮（vanilla Button）。保存/删除/禁用后由服务端重发
+ * {@code ClientboundOpenStratagemTerminalPacket} 重建本屏刷新数据。
+ */
+public final class StratagemTerminalScreen extends StratagemScreen {
+    private static final int ROW_HEIGHT = 30;
+    private static final int LINE_HEIGHT = 11;
     private static final int LIST_WIDTH = 230;
-    private static final int ACTION_WIDTH = 88;
+    private static final int ACTION_WIDTH = 96;
     private static final int ACTION_HEIGHT = 20;
     private static final int ACTION_GAP = 4;
-    private static final int ROW_HEIGHT = 30;
-    private static final int DETAILS_HEIGHT = 92;
+    private static final ResourceLocation FALLBACK_ICON = CBCStratagems.id("textures/item/stratagem_device.png");
+
+    private static ResourceLocation lastSelectedId;
 
     private final List<StratagemTerminalEntry> entries;
     private final boolean canCustomize;
+    private final EnumMap<StratagemTerminalAction, Button> actionButtons = new EnumMap<>(StratagemTerminalAction.class);
     private ResourceLocation selectedId;
     private int listScroll;
+    private int detailScroll;
 
     public StratagemTerminalScreen(List<StratagemTerminalEntry> entries, boolean canCustomize) {
         super(Component.translatable("screen.cbc_stratagems.terminal.title"));
         this.entries = List.copyOf(entries);
         this.canCustomize = canCustomize;
-        if (!this.entries.isEmpty()) {
+        this.selectedId = lastSelectedId;
+        if (selectedEntry() == null && !this.entries.isEmpty()) {
             this.selectedId = this.entries.getFirst().id();
         }
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        graphics.fill(0, 0, this.width, this.height, BACKGROUND);
-        graphics.drawString(this.font, this.title, MARGIN, 10, TEXT, false);
-        graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.terminal.close_hint"), this.width - 104, 10, MUTED, false);
-
+    protected void init() {
+        clearWidgets();
+        actionButtons.clear();
         Layout layout = layout();
-        int top = layout.top();
-        int bottom = layout.bottom();
-        int navX = layout.navX();
-        int listX = layout.listX();
-        int right = layout.right();
-
-        graphics.fill(navX, top, navX + NAV_WIDTH, bottom, PANEL);
-        graphics.fill(listX, top, listX + layout.listWidth(), layout.listBottom(), PANEL);
-        if (layout.detailsHeight() > 0) {
-            graphics.fill(listX, layout.detailsTop(), listX + layout.listWidth(), bottom, PANEL);
+        int y = layout.top() + 8;
+        for (StratagemTerminalAction action : StratagemTerminalAction.values()) {
+            Button button = Button.builder(actionLabel(action), pressed -> handleAction(action))
+                    .bounds(layout.actionX(), y, ACTION_WIDTH, ACTION_HEIGHT)
+                    .build();
+            actionButtons.put(action, addRenderableWidget(button));
+            y += ACTION_HEIGHT + ACTION_GAP;
         }
-        graphics.fill(layout.actionX() - 6, top, right, bottom, PANEL);
+        updateButtonStates();
+    }
 
-        renderNavigation(graphics, navX, top, NAV_WIDTH);
-        renderList(graphics, listX, top, layout.listWidth(), layout.listHeight(), mouseX, mouseY);
-        if (layout.detailsHeight() > 0) {
-            renderDetails(graphics, selectedEntry(), listX, layout.detailsTop(), layout.listWidth(), layout.detailsHeight(), layout.listWidth() - 24);
-        }
-        renderActions(graphics, layout, mouseX, mouseY);
+    @Override
+    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        renderChrome(graphics);
+
+        ScreenTheme theme = theme();
+        Layout layout = layout();
+        graphics.fill(MARGIN, layout.top(), MARGIN + layout.listWidth(), layout.bottom(), theme.panel());
+        graphics.fill(layout.detailX(), layout.top(), layout.detailX() + layout.detailWidth(), layout.bottom(), theme.panel());
+        graphics.fill(layout.actionX() - 6, layout.top(), this.width - MARGIN, layout.bottom(), theme.panel());
+
+        renderList(graphics, layout, theme, mouseX, mouseY);
+        renderDetails(graphics, layout, theme);
+        super.render(graphics, mouseX, mouseY, partialTick);
+    }
+
+    @Override
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        // 背景由 renderChrome 统一绘制。
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         Layout layout = layout();
-        int top = layout.top();
-        int listX = layout.listX();
-        int contentTop = top + 24;
-        if (button == 0 && mouseX >= listX && mouseX < listX + layout.listWidth() && mouseY >= contentTop && mouseY < layout.listBottom()) {
-            int index = ((int)mouseY - contentTop + listScroll) / ROW_HEIGHT;
+        if (button == 0
+                && mouseX >= MARGIN && mouseX < MARGIN + layout.listWidth()
+                && mouseY >= layout.top() + 24 && mouseY < layout.bottom()) {
+            int index = ((int)mouseY - (layout.top() + 24) + listScroll) / ROW_HEIGHT;
             if (index >= 0 && index < entries.size()) {
                 selectedId = entries.get(index).id();
-                return true;
-            }
-        }
-
-        if (button == 0) {
-            StratagemTerminalAction action = actionAt(layout, mouseX, mouseY);
-            if (action != null && actionEnabled(action)) {
-                handleAction(action);
+                lastSelectedId = selectedId;
+                detailScroll = 0;
+                updateButtonStates();
                 return true;
             }
         }
@@ -100,19 +119,214 @@ public final class StratagemTerminalScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         Layout layout = layout();
-        int top = layout.top();
-        int listX = layout.listX();
-        if (mouseX >= listX && mouseX < listX + layout.listWidth() && mouseY >= top && mouseY < layout.listBottom()) {
-            int contentHeight = Math.max(0, layout.listHeight() - 24);
+        if (mouseX >= MARGIN && mouseX < MARGIN + layout.listWidth() && mouseY >= layout.top() && mouseY < layout.bottom()) {
+            int contentHeight = layout.bottom() - layout.top() - 24;
             listScroll = Mth.clamp(listScroll - (int)(scrollY * ROW_HEIGHT), 0, Math.max(0, entries.size() * ROW_HEIGHT - contentHeight));
+            return true;
+        }
+        if (mouseX >= layout.detailX() && mouseX < layout.detailX() + layout.detailWidth() && mouseY >= layout.top() + 60 && mouseY < layout.bottom()) {
+            List<DetailLine> lines = detailLines(selectedEntry());
+            int contentHeight = layout.bottom() - (layout.top() + 60) - 8;
+            detailScroll = Mth.clamp(detailScroll - (int)(scrollY * LINE_HEIGHT * 2), 0, Math.max(0, lines.size() * LINE_HEIGHT - contentHeight));
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
-    @Override
-    public boolean isPauseScreen() {
-        return false;
+    private void renderList(GuiGraphics graphics, Layout layout, ScreenTheme theme, int mouseX, int mouseY) {
+        int x = MARGIN;
+        int y = layout.top();
+        int width = layout.listWidth();
+        int bottom = layout.bottom();
+
+        graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.terminal.server_entries", entries.size()), x + 8, y + 8, theme.muted(), false);
+        int contentTop = y + 24;
+        int contentHeight = bottom - contentTop;
+        listScroll = Mth.clamp(listScroll, 0, Math.max(0, entries.size() * ROW_HEIGHT - contentHeight));
+
+        graphics.enableScissor(x, contentTop, x + width, bottom);
+        for (int i = 0; i < entries.size(); i++) {
+            StratagemTerminalEntry entry = entries.get(i);
+            int rowY = contentTop + i * ROW_HEIGHT - listScroll;
+            if (rowY > bottom || rowY + ROW_HEIGHT < contentTop) {
+                continue;
+            }
+
+            boolean selected = entry.id().equals(selectedId);
+            boolean hovered = mouseX >= x && mouseX < x + width && mouseY >= rowY && mouseY < rowY + ROW_HEIGHT;
+            if (selected) {
+                graphics.fill(x + 4, rowY + 2, x + width - 4, rowY + ROW_HEIGHT - 2, theme.selected());
+            } else if (hovered) {
+                graphics.fill(x + 4, rowY + 2, x + width - 4, rowY + ROW_HEIGHT - 2, theme.hovered());
+            }
+            ResourceLocation icon = entry.icon() == null ? FALLBACK_ICON : entry.icon();
+            graphics.blit(icon, x + 10, rowY + 7, 16, 16, 0.0F, 0.0F, 32, 32, 32, 32);
+            drawClipped(graphics, entry.name(), x + 32, rowY + 5, width - 40, entry.disabled() ? theme.disabled() : theme.text());
+            drawClipped(graphics, entry.custom()
+                    ? Component.translatable("screen.cbc_stratagems.terminal.custom")
+                    : Component.translatable("screen.cbc_stratagems.terminal.builtin"), x + 32, rowY + 17, width - 40, theme.muted());
+        }
+        graphics.disableScissor();
+
+        if (entries.isEmpty()) {
+            graphics.drawCenteredString(this.font, Component.translatable("screen.cbc_stratagems.terminal.empty"), x + width / 2, (contentTop + bottom) / 2, theme.muted());
+        }
+    }
+
+    private void renderDetails(GuiGraphics graphics, Layout layout, ScreenTheme theme) {
+        int x = layout.detailX();
+        int y = layout.top();
+        int width = layout.detailWidth();
+        StratagemTerminalEntry entry = selectedEntry();
+
+        Component permission = canCustomize
+                ? Component.translatable("screen.cbc_stratagems.terminal.permission.enabled")
+                : Component.translatable("screen.cbc_stratagems.terminal.permission.denied");
+        graphics.drawString(this.font, permission, x + width - 8 - this.font.width(permission), y + 8, canCustomize ? theme.text() : theme.disabled(), false);
+
+        if (entry == null) {
+            drawClipped(graphics, Component.translatable("screen.cbc_stratagems.terminal.empty"), x + 12, y + 12, width - 24, theme.muted());
+            return;
+        }
+
+        ResourceLocation icon = entry.icon() == null ? FALLBACK_ICON : entry.icon();
+        graphics.blit(icon, x + 12, y + 10, 24, 24, 0.0F, 0.0F, 32, 32, 32, 32);
+        drawClipped(graphics, entry.name(), x + 44, y + 10, width - 56, theme.text());
+        drawClipped(graphics, Component.literal(entry.id().toString()), x + 44, y + 22, width - 56, theme.muted());
+        drawClipped(graphics, statusText(entry.definition()), x + 44, y + 34, width - 56, statusColor(entry.definition(), theme));
+
+        List<DetailLine> lines = detailLines(entry);
+        int contentTop = y + 60;
+        int contentBottom = layout.bottom() - 8;
+        detailScroll = Mth.clamp(detailScroll, 0, Math.max(0, lines.size() * LINE_HEIGHT - (contentBottom - contentTop)));
+
+        graphics.enableScissor(x, contentTop, x + width, contentBottom);
+        int lineY = contentTop - detailScroll;
+        for (DetailLine line : lines) {
+            if (lineY + LINE_HEIGHT >= contentTop && lineY <= contentBottom) {
+                graphics.drawString(this.font, line.component(), x + 12 + line.indent(), lineY, line.color(), false);
+            }
+            lineY += LINE_HEIGHT;
+        }
+        graphics.disableScissor();
+    }
+
+    private List<DetailLine> detailLines(StratagemTerminalEntry entry) {
+        ScreenTheme theme = theme();
+        if (entry == null) {
+            return List.of();
+        }
+
+        StratagemDefinitionSummary definition = entry.definition();
+        List<DetailLine> lines = new ArrayList<>();
+        StratagemFirePlan plan = definition.firePlan();
+        addSection(lines, Component.translatable("screen.cbc_stratagems.fire_plan.overview"), theme);
+        addLine(lines, 0, Component.translatable("screen.cbc_stratagems.fire_plan.command", commandText(definition.command())), theme);
+        addLine(lines, 0, Component.translatable("screen.cbc_stratagems.fire_plan.call_time", ticks(definition.countdownTicks())), theme);
+        addLine(lines, 0, Component.translatable("screen.cbc_stratagems.fire_plan.cooldown", ticks((int)Math.min(Integer.MAX_VALUE, definition.cooldownTicks()))), theme);
+        addLine(lines, 0, Component.translatable("screen.cbc_stratagems.fire_plan.actions", StratagemFireSchedule.totalShots(plan), ticks(StratagemFireSchedule.totalDurationTicks(plan))), theme);
+
+        addSection(lines, Component.translatable("screen.cbc_stratagems.fire_plan.timeline"), theme);
+        if (plan.volleys().isEmpty()) {
+            lines.add(new DetailLine(Component.translatable("screen.cbc_stratagems.fire_plan.no_volleys"), 0, theme.danger()));
+            return lines;
+        }
+
+        for (int volleyIndex = 0; volleyIndex < plan.volleys().size(); volleyIndex++) {
+            StratagemFireEntry volley = plan.volleys().get(volleyIndex);
+            lines.add(new DetailLine(Component.translatable(
+                    "screen.cbc_stratagems.fire_plan.volley",
+                    volleyIndex + 1,
+                    ticks(volley.startTicks()),
+                    volley.repeat(),
+                    ticks(volley.repeatIntervalTicks())
+            ), 0, theme.accent()));
+            lines.add(new DetailLine(Component.translatable(
+                    "screen.cbc_stratagems.fire_plan.volley_shots",
+                    volley.shots(),
+                    ticks(volley.shotIntervalTicks())
+            ), 8, theme.text()));
+            addProjectile(lines, volley.projectileStack(), theme);
+            addTargeting(lines, volley.targeting(), theme);
+            addTrajectory(lines, volley.trajectory(), theme);
+            addLaunch(lines, volley.launch(), theme);
+        }
+        return lines;
+    }
+
+    private void addProjectile(List<DetailLine> lines, StratagemProjectileStackSpec projectile, ScreenTheme theme) {
+        lines.add(new DetailLine(Component.translatable("screen.cbc_stratagems.fire_plan.projectile", projectile.id().toString(), projectile.count()), 16, theme.text()));
+        projectile.fuze().ifPresent(fuze -> lines.add(new DetailLine(Component.translatable("screen.cbc_stratagems.fire_plan.fuze", fuze.id().toString()), 24, theme.muted())));
+        projectile.tracer().ifPresent(tracer -> lines.add(new DetailLine(Component.translatable("screen.cbc_stratagems.fire_plan.tracer", tracer.id().toString()), 24, theme.muted())));
+        projectile.fluid().ifPresent(fluid -> lines.add(new DetailLine(Component.translatable("screen.cbc_stratagems.fire_plan.fluid", fluid.id().toString(), fluid.amount()), 24, theme.muted())));
+    }
+
+    private void addTargeting(List<DetailLine> lines, StratagemTargetingSpec targeting, ScreenTheme theme) {
+        lines.add(new DetailLine(Component.translatable(
+                "screen.cbc_stratagems.fire_plan.targeting",
+                targeting.type().getSerializedName(),
+                targeting.distribution().getSerializedName(),
+                decimal(targeting.radius())
+        ), 16, theme.text()));
+        if (targeting.type() == StratagemTargetingType.VECTOR_PATH) {
+            lines.add(new DetailLine(Component.translatable(
+                    "screen.cbc_stratagems.fire_plan.vector",
+                    decimal(targeting.startOffsetX()),
+                    decimal(targeting.startOffsetZ()),
+                    decimal(targeting.endOffsetX()),
+                    decimal(targeting.endOffsetZ())
+            ), 24, theme.muted()));
+        }
+        if (targeting.type() == StratagemTargetingType.AUTO_LOCK) {
+            lines.add(new DetailLine(Component.translatable(
+                    "screen.cbc_stratagems.fire_plan.lock",
+                    decimal(targeting.lockRadius()),
+                    targeting.hostileOnly()
+            ), 24, theme.muted()));
+        }
+    }
+
+    private void addTrajectory(List<DetailLine> lines, StratagemTrajectorySpec trajectory, ScreenTheme theme) {
+        lines.add(new DetailLine(Component.translatable(
+                "screen.cbc_stratagems.fire_plan.trajectory",
+                trajectory.mode().getSerializedName(),
+                trajectory.maxObstructionBlocks(),
+                decimal(trajectory.minElevationDegrees())
+        ), 16, theme.text()));
+        addLine(lines, 24, Component.translatable(
+                "screen.cbc_stratagems.fire_plan.trajectory_samples",
+                decimal(trajectory.searchRadius()),
+                trajectory.bearingSteps(),
+                trajectory.radiusSteps()
+        ), theme);
+        if (trajectory.mode() == StratagemTrajectoryMode.FIXED) {
+            lines.add(new DetailLine(Component.translatable(
+                    "screen.cbc_stratagems.fire_plan.fixed",
+                    decimal(trajectory.spawnBearingDegrees()),
+                    decimal(trajectory.spawnDistance())
+            ), 24, theme.muted()));
+        }
+    }
+
+    private void addLaunch(List<DetailLine> lines, StratagemLaunchSpec launch, ScreenTheme theme) {
+        addLine(lines, 16, Component.translatable(
+                "screen.cbc_stratagems.fire_plan.launch",
+                launch.spawnHeight(),
+                decimal(launch.spawnScatter()),
+                decimal(launch.power()),
+                decimal(launch.spread())
+        ), theme);
+    }
+
+    private void addSection(List<DetailLine> lines, Component component, ScreenTheme theme) {
+        if (!lines.isEmpty()) {
+            lines.add(new DetailLine(Component.literal(""), 0, theme.muted()));
+        }
+        lines.add(new DetailLine(component, 0, theme.accent()));
+    }
+
+    private void addLine(List<DetailLine> lines, int indent, Component component, ScreenTheme theme) {
+        lines.add(new DetailLine(component, indent, theme.text()));
     }
 
     private void sendAction(StratagemTerminalAction action) {
@@ -150,116 +364,11 @@ public final class StratagemTerminalScreen extends Screen {
         };
     }
 
-    private void renderNavigation(GuiGraphics graphics, int x, int y, int width) {
-        graphics.fill(x + 6, y + 8, x + width - 6, y + 32, PANEL_LIGHT);
-        graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.terminal.customization"), x + 12, y + 16, ACCENT, false);
-        graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.terminal.unlocked_reserved"), x + 12, y + 42, DISABLED, false);
-        graphics.drawString(this.font, canCustomize
-                ? Component.translatable("screen.cbc_stratagems.terminal.permission.enabled")
-                : Component.translatable("screen.cbc_stratagems.terminal.permission.denied"), x + 12, y + 70, canCustomize ? TEXT : DISABLED, false);
-    }
-
-    private void renderList(GuiGraphics graphics, int x, int y, int width, int height, int mouseX, int mouseY) {
-        graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.terminal.server_entries", entries.size()), x + 8, y + 8, MUTED, false);
-        int contentTop = y + 24;
-        int contentHeight = height - 24;
-        listScroll = Mth.clamp(listScroll, 0, Math.max(0, entries.size() * ROW_HEIGHT - contentHeight));
-        graphics.enableScissor(x, contentTop, x + width, y + height);
-        for (int i = 0; i < entries.size(); i++) {
-            StratagemTerminalEntry entry = entries.get(i);
-            int rowY = contentTop + i * ROW_HEIGHT - listScroll;
-            if (rowY > y + height || rowY + ROW_HEIGHT < contentTop) {
-                continue;
-            }
-
-            boolean selected = entry.id().equals(selectedId);
-            boolean hovered = mouseX >= x && mouseX < x + width && mouseY >= rowY && mouseY < rowY + ROW_HEIGHT;
-            if (selected) {
-                graphics.fill(x + 4, rowY + 2, x + width - 4, rowY + ROW_HEIGHT - 2, SELECTED);
-            } else if (hovered) {
-                graphics.fill(x + 4, rowY + 2, x + width - 4, rowY + ROW_HEIGHT - 2, HOVERED);
-            }
-            graphics.blit(entry.icon(), x + 10, rowY + 7, 16, 16, 0.0F, 0.0F, 32, 32, 32, 32);
-            drawClipped(graphics, entry.name(), x + 32, rowY + 5, width - 40, entry.disabled() ? DISABLED : TEXT);
-            drawClipped(graphics, entry.custom()
-                    ? Component.translatable("screen.cbc_stratagems.terminal.custom")
-                    : Component.translatable("screen.cbc_stratagems.terminal.builtin"), x + 32, rowY + 17, width - 40, MUTED);
-        }
-        graphics.disableScissor();
-
-        if (entries.isEmpty()) {
-            graphics.drawCenteredString(this.font, Component.translatable("screen.cbc_stratagems.terminal.empty"), x + width / 2, y + height / 2, MUTED);
-        }
-    }
-
-    private void renderDetails(GuiGraphics graphics, StratagemTerminalEntry entry, int x, int y, int width, int height, int textWidth) {
-        if (entry == null) {
-            drawClipped(graphics, Component.translatable("screen.cbc_stratagems.terminal.empty"), x + 12, y + 12, textWidth, MUTED);
-            return;
-        }
-
-        int flowX = x + Math.max(210, width / 2);
-        int selectedWidth = Math.max(120, flowX - x - 18);
-        int flowWidth = Math.max(0, width - (flowX - x) - 12);
-
-        graphics.blit(entry.icon(), x + 12, y + 14, 24, 24, 0.0F, 0.0F, 32, 32, 32, 32);
-        drawClipped(graphics, entry.name(), x + 44, y + 12, selectedWidth - 32, TEXT);
-        drawClipped(graphics, Component.literal(entry.id().toString()), x + 44, y + 24, selectedWidth - 32, MUTED);
-        drawClipped(graphics, entry.custom()
-                ? Component.translatable("screen.cbc_stratagems.terminal.custom")
-                : Component.translatable("screen.cbc_stratagems.terminal.builtin"), x + 44, y + 36, selectedWidth - 32, entry.custom() ? ACCENT : MUTED);
-
-        if (flowWidth >= 120) {
-            drawClipped(graphics, Component.translatable("screen.cbc_stratagems.terminal.flow.title"), flowX, y + 12, flowWidth, ACCENT);
-            drawClipped(graphics, Component.translatable("screen.cbc_stratagems.terminal.flow.ammo"), flowX, y + 26, flowWidth, TEXT);
-            drawClipped(graphics, Component.translatable("screen.cbc_stratagems.terminal.flow.type"), flowX, y + 38, flowWidth, TEXT);
-            drawClipped(graphics, Component.translatable("screen.cbc_stratagems.terminal.flow.arrange"), flowX, y + 50, flowWidth, TEXT);
-            drawClipped(graphics, Component.translatable("screen.cbc_stratagems.terminal.flow.reserved"), flowX, y + 66, flowWidth, MUTED);
-        }
-    }
-
-    private void renderActions(GuiGraphics graphics, Layout layout, int mouseX, int mouseY) {
-        StratagemTerminalAction[] actions = StratagemTerminalAction.values();
-        for (int i = 0; i < actions.length; i++) {
-            StratagemTerminalAction action = actions[i];
-            int x = layout.actionX();
-            int y = actionY(layout, i);
-            boolean enabled = actionEnabled(action);
-            boolean hovered = enabled
-                    && mouseX >= x
-                    && mouseX < x + layout.actionWidth()
-                    && mouseY >= y
-                    && mouseY < y + ACTION_HEIGHT;
-
-            int fill = enabled ? (hovered ? SELECTED : 0xFF262C36) : 0xFF1A1D23;
-            int border = enabled ? (hovered ? ACCENT : 0xFF404957) : 0xFF2A2E36;
-            int text = enabled ? TEXT : DISABLED;
-            graphics.fill(x, y, x + layout.actionWidth(), y + ACTION_HEIGHT, border);
-            graphics.fill(x + 1, y + 1, x + layout.actionWidth() - 1, y + ACTION_HEIGHT - 1, fill);
-
-            Component label = actionLabel(action);
-            int labelX = x + (layout.actionWidth() - this.font.width(label)) / 2;
-            graphics.drawString(this.font, label, labelX, y + 6, text, false);
-        }
-    }
-
-    private StratagemTerminalAction actionAt(Layout layout, double mouseX, double mouseY) {
-        StratagemTerminalAction[] actions = StratagemTerminalAction.values();
-        for (int i = 0; i < actions.length; i++) {
-            int x = layout.actionX();
-            int y = actionY(layout, i);
-            if (mouseX >= x
-                    && mouseX < x + layout.actionWidth()
-                    && mouseY >= y
-                    && mouseY < y + ACTION_HEIGHT) {
-                return actions[i];
-            }
-        }
-        return null;
-    }
-
-    private int actionY(Layout layout, int index) {
-        return layout.top() + 38 + index * (ACTION_HEIGHT + ACTION_GAP);
+    private void updateButtonStates() {
+        actionButtons.forEach((action, button) -> {
+            button.active = actionEnabled(action);
+            button.setMessage(actionLabel(action));
+        });
     }
 
     private Component actionLabel(StratagemTerminalAction action) {
@@ -277,6 +386,31 @@ public final class StratagemTerminalScreen extends Screen {
         };
     }
 
+    private Component statusText(StratagemDefinitionSummary definition) {
+        if (!StratagemClientState.isUnlocked(definition.id())) {
+            return Component.translatable("screen.cbc_stratagems.fire_plan.locked");
+        }
+        long cooldownEnd = StratagemClientState.cooldownEnd(definition.id());
+        long remainingTicks = cooldownEnd <= 0L || this.minecraft == null || this.minecraft.level == null
+                ? 0L
+                : Math.max(0L, cooldownEnd - this.minecraft.level.getGameTime());
+        if (remainingTicks > 0L) {
+            return Component.translatable("screen.cbc_stratagems.fire_plan.cooling", ticks((int)Math.min(Integer.MAX_VALUE, remainingTicks)));
+        }
+        return Component.translatable("screen.cbc_stratagems.fire_plan.ready");
+    }
+
+    private int statusColor(StratagemDefinitionSummary definition, ScreenTheme theme) {
+        if (!StratagemClientState.isUnlocked(definition.id())) {
+            return theme.disabled();
+        }
+        long cooldownEnd = StratagemClientState.cooldownEnd(definition.id());
+        long remainingTicks = cooldownEnd <= 0L || this.minecraft == null || this.minecraft.level == null
+                ? 0L
+                : Math.max(0L, cooldownEnd - this.minecraft.level.getGameTime());
+        return remainingTicks > 0L ? theme.accent() : theme.text();
+    }
+
     private StratagemTerminalEntry selectedEntry() {
         if (selectedId == null) {
             return null;
@@ -292,24 +426,50 @@ public final class StratagemTerminalScreen extends Screen {
     private Layout layout() {
         int top = 30;
         int bottom = this.height - MARGIN;
-        int navX = MARGIN;
-        int listX = navX + NAV_WIDTH + 8;
-        int right = this.width - MARGIN;
-        int actionWidth = Math.min(ACTION_WIDTH, Math.max(68, (right - listX) / 5));
-        int actionX = right - actionWidth - 12;
-        int listWidth = Math.max(150, actionX - listX - 10);
-        int detailsHeight = bottom - top >= 260 ? DETAILS_HEIGHT : 0;
-        int detailsTop = detailsHeight > 0 ? bottom - detailsHeight : bottom;
-        int listBottom = detailsHeight > 0 ? detailsTop - 8 : bottom;
-        int listHeight = Math.max(80, listBottom - top);
-        return new Layout(top, bottom, navX, listX, listWidth, right, actionX, actionWidth, listBottom, listHeight, detailsTop, detailsHeight);
+        int listWidth = Math.min(LIST_WIDTH, Math.max(150, this.width / 4));
+        int actionX = this.width - MARGIN - ACTION_WIDTH - 8;
+        int detailX = MARGIN + listWidth + 8;
+        int detailWidth = Math.max(120, actionX - detailX - 8);
+        return new Layout(top, bottom, listWidth, detailX, detailWidth, actionX);
+    }
+
+    private String commandText(List<StratagemCommand> command) {
+        if (command.isEmpty()) {
+            return "-";
+        }
+        StringBuilder builder = new StringBuilder();
+        for (StratagemCommand direction : command) {
+            if (!builder.isEmpty()) {
+                builder.append(' ');
+            }
+            builder.append(switch (direction) {
+                case UP -> "↑";
+                case DOWN -> "↓";
+                case LEFT -> "←";
+                case RIGHT -> "→";
+            });
+        }
+        return builder.toString();
+    }
+
+    private String ticks(int ticks) {
+        if (ticks <= 0) {
+            return "0t";
+        }
+        return ticks + "t / " + decimal(ticks / 20.0D) + "s";
+    }
+
+    private String decimal(double value) {
+        if (Math.abs(value - Math.rint(value)) < 0.01D) {
+            return Integer.toString((int)Math.rint(value));
+        }
+        return String.format(Locale.ROOT, "%.1f", value);
     }
 
     private void drawClipped(GuiGraphics graphics, Component component, int x, int y, int maxWidth, int color) {
         if (maxWidth <= 0) {
             return;
         }
-
         String text = component.getString();
         if (this.font.width(text) > maxWidth) {
             String ellipsis = "...";
@@ -318,19 +478,9 @@ public final class StratagemTerminalScreen extends Screen {
         graphics.drawString(this.font, text, x, y, color, false);
     }
 
-    private record Layout(
-            int top,
-            int bottom,
-            int navX,
-            int listX,
-            int listWidth,
-            int right,
-            int actionX,
-            int actionWidth,
-            int listBottom,
-            int listHeight,
-            int detailsTop,
-            int detailsHeight
-    ) {
+    private record DetailLine(Component component, int indent, int color) {
+    }
+
+    private record Layout(int top, int bottom, int listWidth, int detailX, int detailWidth, int actionX) {
     }
 }

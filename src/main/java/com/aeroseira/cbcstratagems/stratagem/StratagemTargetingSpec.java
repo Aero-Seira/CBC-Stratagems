@@ -3,6 +3,9 @@ package com.aeroseira.cbcstratagems.stratagem;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.util.Optional;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -47,6 +50,38 @@ public record StratagemTargetingSpec(
             Codec.DOUBLE.optionalFieldOf("lock_radius", DEFAULT.lockRadius()).forGetter(StratagemTargetingSpec::lockRadius),
             Codec.BOOL.optionalFieldOf("hostile_only", DEFAULT.hostileOnly()).forGetter(StratagemTargetingSpec::hostileOnly)
     ).apply(instance, StratagemTargetingSpec::new));
+
+    public static final StreamCodec<RegistryFriendlyByteBuf, StratagemTargetingSpec> STREAM_CODEC = new StreamCodec<>() {
+        @Override
+        public StratagemTargetingSpec decode(RegistryFriendlyByteBuf buffer) {
+            return new StratagemTargetingSpec(
+                    StratagemTargetingType.STREAM_CODEC.decode(buffer),
+                    StratagemTargetMode.STREAM_CODEC.decode(buffer),
+                    StratagemTargetDistribution.STREAM_CODEC.decode(buffer),
+                    ByteBufCodecs.DOUBLE.decode(buffer),
+                    ByteBufCodecs.DOUBLE.decode(buffer),
+                    ByteBufCodecs.DOUBLE.decode(buffer),
+                    ByteBufCodecs.DOUBLE.decode(buffer),
+                    ByteBufCodecs.DOUBLE.decode(buffer),
+                    ByteBufCodecs.DOUBLE.decode(buffer),
+                    ByteBufCodecs.BOOL.decode(buffer)
+            );
+        }
+
+        @Override
+        public void encode(RegistryFriendlyByteBuf buffer, StratagemTargetingSpec value) {
+            StratagemTargetingType.STREAM_CODEC.encode(buffer, value.type());
+            StratagemTargetMode.STREAM_CODEC.encode(buffer, value.mode());
+            StratagemTargetDistribution.STREAM_CODEC.encode(buffer, value.distribution());
+            ByteBufCodecs.DOUBLE.encode(buffer, value.radius());
+            ByteBufCodecs.DOUBLE.encode(buffer, value.startOffsetX());
+            ByteBufCodecs.DOUBLE.encode(buffer, value.startOffsetZ());
+            ByteBufCodecs.DOUBLE.encode(buffer, value.endOffsetX());
+            ByteBufCodecs.DOUBLE.encode(buffer, value.endOffsetZ());
+            ByteBufCodecs.DOUBLE.encode(buffer, value.lockRadius());
+            ByteBufCodecs.BOOL.encode(buffer, value.hostileOnly());
+        }
+    };
 
     public StratagemTargetingSpec {
         if (type == StratagemTargetingType.PRECISE && distribution == StratagemTargetDistribution.RANDOM_DISC) {

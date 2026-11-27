@@ -2,6 +2,9 @@ package com.aeroseira.cbcstratagems.stratagem;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.phys.Vec3;
 
 public record StratagemTrajectorySpec(
@@ -41,6 +44,34 @@ public record StratagemTrajectorySpec(
             Codec.INT.optionalFieldOf("bearing_steps", DEFAULT.bearingSteps()).forGetter(StratagemTrajectorySpec::bearingSteps),
             Codec.INT.optionalFieldOf("radius_steps", DEFAULT.radiusSteps()).forGetter(StratagemTrajectorySpec::radiusSteps)
     ).apply(instance, StratagemTrajectorySpec::new));
+
+    public static final StreamCodec<RegistryFriendlyByteBuf, StratagemTrajectorySpec> STREAM_CODEC = new StreamCodec<>() {
+        @Override
+        public StratagemTrajectorySpec decode(RegistryFriendlyByteBuf buffer) {
+            return new StratagemTrajectorySpec(
+                    StratagemTrajectoryMode.STREAM_CODEC.decode(buffer),
+                    ByteBufCodecs.VAR_INT.decode(buffer),
+                    ByteBufCodecs.DOUBLE.decode(buffer),
+                    ByteBufCodecs.DOUBLE.decode(buffer),
+                    ByteBufCodecs.DOUBLE.decode(buffer),
+                    ByteBufCodecs.DOUBLE.decode(buffer),
+                    ByteBufCodecs.VAR_INT.decode(buffer),
+                    ByteBufCodecs.VAR_INT.decode(buffer)
+            );
+        }
+
+        @Override
+        public void encode(RegistryFriendlyByteBuf buffer, StratagemTrajectorySpec value) {
+            StratagemTrajectoryMode.STREAM_CODEC.encode(buffer, value.mode());
+            ByteBufCodecs.VAR_INT.encode(buffer, value.maxObstructionBlocks());
+            ByteBufCodecs.DOUBLE.encode(buffer, value.spawnBearingDegrees());
+            ByteBufCodecs.DOUBLE.encode(buffer, value.spawnDistance());
+            ByteBufCodecs.DOUBLE.encode(buffer, value.searchRadius());
+            ByteBufCodecs.DOUBLE.encode(buffer, value.minElevationDegrees());
+            ByteBufCodecs.VAR_INT.encode(buffer, value.bearingSteps());
+            ByteBufCodecs.VAR_INT.encode(buffer, value.radiusSteps());
+        }
+    };
 
     public static StratagemTrajectorySpec legacy(StratagemArtilleryEntry entry) {
         return new StratagemTrajectorySpec(

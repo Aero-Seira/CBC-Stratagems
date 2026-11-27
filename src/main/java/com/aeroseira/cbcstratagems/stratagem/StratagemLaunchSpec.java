@@ -2,6 +2,9 @@ package com.aeroseira.cbcstratagems.stratagem;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 
 public record StratagemLaunchSpec(
         int spawnHeight,
@@ -27,6 +30,18 @@ public record StratagemLaunchSpec(
             Codec.FLOAT.optionalFieldOf("power", DEFAULT.power()).forGetter(StratagemLaunchSpec::power),
             Codec.FLOAT.optionalFieldOf("spread", DEFAULT.spread()).forGetter(StratagemLaunchSpec::spread)
     ).apply(instance, StratagemLaunchSpec::new));
+
+    public static final StreamCodec<RegistryFriendlyByteBuf, StratagemLaunchSpec> STREAM_CODEC = StreamCodec.composite(
+            ByteBufCodecs.VAR_INT,
+            StratagemLaunchSpec::spawnHeight,
+            ByteBufCodecs.DOUBLE,
+            StratagemLaunchSpec::spawnScatter,
+            ByteBufCodecs.FLOAT,
+            StratagemLaunchSpec::power,
+            ByteBufCodecs.FLOAT,
+            StratagemLaunchSpec::spread,
+            StratagemLaunchSpec::new
+    );
 
     public static StratagemLaunchSpec legacy(StratagemArtilleryEntry entry) {
         return new StratagemLaunchSpec(entry.spawnHeight(), entry.spawnScatter(), entry.power(), entry.spread());

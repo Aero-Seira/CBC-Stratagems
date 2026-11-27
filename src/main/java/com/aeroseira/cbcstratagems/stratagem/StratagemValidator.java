@@ -1,5 +1,6 @@
 package com.aeroseira.cbcstratagems.stratagem;
 
+import com.aeroseira.cbcstratagems.compat.cbc.CbcProjectileCatalog;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -7,14 +8,30 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.material.Fluids;
-import rbasamoyai.createbigcannons.munitions.big_cannon.ProjectileBlock;
-import rbasamoyai.createbigcannons.munitions.fuzes.FuzeItem;
 
 public final class StratagemValidator {
+    private static final int MAX_COOLDOWN_TICKS = 72000;
+    private static final int MAX_COUNTDOWN_TICKS = 72000;
+    private static final int MAX_COMMAND_LENGTH = 16;
+    private static final int MAX_VOLLEYS = 64;
+    private static final int MAX_TOTAL_SHOTS = 1024;
+    private static final int MAX_PLAN_DURATION_TICKS = 72000;
+    private static final int MAX_SHOTS = 256;
+    private static final int MAX_INTERVAL_TICKS = 6000;
+    private static final int MAX_START_TICKS = 6000;
+    private static final int MAX_REPEAT = 64;
+    private static final int MAX_SPAWN_HEIGHT = 512;
+    private static final double MAX_HORIZONTAL_DISTANCE = 512.0D;
+    private static final int MAX_BEARING_STEPS = 64;
+    private static final int MAX_RADIUS_STEPS = 16;
+    private static final float MAX_POWER = 128.0F;
+    private static final float MAX_SPREAD = 32.0F;
+    private static final int MAX_OBSTRUCTION_BLOCKS = 512;
+    private static final double MAX_TARGETING_RADIUS = 512.0D;
+
     private StratagemValidator() {
     }
 
@@ -23,19 +40,37 @@ public final class StratagemValidator {
 
         if (definition.command().isEmpty()) {
             errors.add("command must not be empty");
+        } else if (definition.command().size() > MAX_COMMAND_LENGTH) {
+            errors.add("command must not exceed " + MAX_COMMAND_LENGTH + " inputs");
         }
         if (definition.cooldownTicks() < 0) {
             errors.add("cooldown_ticks must be >= 0");
+        } else if (definition.cooldownTicks() > MAX_COOLDOWN_TICKS) {
+            errors.add("cooldown_ticks must be <= " + MAX_COOLDOWN_TICKS);
         }
         if (definition.countdownTicks() < 0) {
             errors.add("countdown_ticks must be >= 0");
-        }
-        if (definition.firePlan().phases().isEmpty()) {
-            errors.add("fire_plan.phases must not be empty");
+        } else if (definition.countdownTicks() > MAX_COUNTDOWN_TICKS) {
+            errors.add("countdown_ticks must be <= " + MAX_COUNTDOWN_TICKS);
         }
 
-        for (int i = 0; i < definition.firePlan().phases().size(); i++) {
-            validateFirePhase("fire_plan.phases[" + i + "]", definition.firePlan().phases().get(i), errors);
+        StratagemFirePlan firePlan = definition.firePlan();
+        if (firePlan.volleys().isEmpty()) {
+            errors.add("fire_plan.volleys must not be empty");
+        } else if (firePlan.volleys().size() > MAX_VOLLEYS) {
+            errors.add("fire_plan.volleys must not exceed " + MAX_VOLLEYS);
+        }
+        int totalShots = StratagemFireSchedule.totalShots(firePlan);
+        if (totalShots > MAX_TOTAL_SHOTS) {
+            errors.add("fire_plan must not schedule more than " + MAX_TOTAL_SHOTS + " shots in total");
+        }
+        int totalDuration = StratagemFireSchedule.totalDurationTicks(firePlan);
+        if (totalDuration > MAX_PLAN_DURATION_TICKS) {
+            errors.add("fire_plan must not span more than " + MAX_PLAN_DURATION_TICKS + " ticks in total");
+        }
+
+        for (int i = 0; i < firePlan.volleys().size(); i++) {
+            validateFireEntry("fire_plan.volleys[" + i + "]", firePlan.volleys().get(i), errors);
         }
 
         return errors;
@@ -74,33 +109,33 @@ public final class StratagemValidator {
         errorsByDefinition.computeIfAbsent(id, ignored -> new ArrayList<>()).add(message);
     }
 
-    private static void validateFirePhase(String path, StratagemFirePhase phase, List<String> errors) {
-        if (phase.delayTicks() < 0) {
-            errors.add(path + ".delay_ticks must be >= 0");
-        }
-        if (phase.iterations() < 1) {
-            errors.add(path + ".iterations must be >= 1");
-        }
-        if (phase.iterationIntervalTicks() < 0) {
-            errors.add(path + ".iteration_interval_ticks must be >= 0");
-        }
-        if (phase.entries().isEmpty()) {
-            errors.add(path + ".elements must not be empty");
-        }
-
-        for (int i = 0; i < phase.entries().size(); i++) {
-            validateFireEntry(path + ".elements[" + i + "]", phase.entries().get(i), errors);
-        }
-    }
-
     private static void validateFireEntry(String path, StratagemFireEntry entry, List<String> errors) {
         validateProjectileStack(path + ".projectile_stack", entry.projectileStack(), errors);
 
+        if (entry.startTicks() < 0) {
+            errors.add(path + ".start_ticks must be >= 0");
+        } else if (entry.startTicks() > MAX_START_TICKS) {
+            errors.add(path + ".start_ticks must be <= " + MAX_START_TICKS);
+        }
         if (entry.shots() < 1) {
             errors.add(path + ".shots must be >= 1");
+        } else if (entry.shots() > MAX_SHOTS) {
+            errors.add(path + ".shots must be <= " + MAX_SHOTS);
         }
         if (entry.shotIntervalTicks() < 0) {
             errors.add(path + ".shot_interval_ticks must be >= 0");
+        } else if (entry.shotIntervalTicks() > MAX_INTERVAL_TICKS) {
+            errors.add(path + ".shot_interval_ticks must be <= " + MAX_INTERVAL_TICKS);
+        }
+        if (entry.repeat() < 1) {
+            errors.add(path + ".repeat must be >= 1");
+        } else if (entry.repeat() > MAX_REPEAT) {
+            errors.add(path + ".repeat must be <= " + MAX_REPEAT);
+        }
+        if (entry.repeatIntervalTicks() < 0) {
+            errors.add(path + ".repeat_interval_ticks must be >= 0");
+        } else if (entry.repeatIntervalTicks() > MAX_INTERVAL_TICKS) {
+            errors.add(path + ".repeat_interval_ticks must be <= " + MAX_INTERVAL_TICKS);
         }
 
         validateTargeting(path + ".targeting", entry.targeting(), errors);
@@ -113,11 +148,15 @@ public final class StratagemValidator {
             errors.add(path + ".count must be >= 1");
         }
 
-        BuiltInRegistries.ITEM.getOptional(spec.id()).ifPresentOrElse(item -> validateProjectileItem(path + ".id", spec.id().toString(), item, errors),
-                () -> errors.add(path + ".id is not a registered item: " + spec.id()));
+        BuiltInRegistries.ITEM.getOptional(spec.id()).ifPresentOrElse(item -> {
+            validateProjectileItem(path + ".id", spec.id().toString(), item, errors);
+            if (spec.count() > item.getDefaultMaxStackSize()) {
+                errors.add(path + ".count must be <= " + item.getDefaultMaxStackSize() + " for item " + spec.id());
+            }
+        }, () -> errors.add(path + ".id is not a registered item: " + spec.id()));
 
         spec.fuze().ifPresent(fuze -> BuiltInRegistries.ITEM.getOptional(fuze.id()).ifPresentOrElse(item -> {
-            if (!(item instanceof FuzeItem)) {
+            if (!CbcProjectileCatalog.isFuzeItem(item)) {
                 errors.add(path + ".fuze.id is not a CBC fuze item: " + fuze.id());
             }
             fuze.timerTicks().ifPresent(timerTicks -> {
@@ -155,7 +194,7 @@ public final class StratagemValidator {
             errors.add(path + " must not be minecraft:air");
             return;
         }
-        if (!(item instanceof BlockItem blockItem) || !(blockItem.getBlock() instanceof ProjectileBlock<?>)) {
+        if (!CbcProjectileCatalog.isProjectileItem(item)) {
             errors.add(path + " is not a CBC big cannon projectile item: " + encodedId);
         }
     }
@@ -163,48 +202,80 @@ public final class StratagemValidator {
     private static void validateTargeting(String path, StratagemTargetingSpec targeting, List<String> errors) {
         if (targeting.radius() < 0.0D) {
             errors.add(path + ".radius must be >= 0");
+        } else if (targeting.radius() > MAX_TARGETING_RADIUS) {
+            errors.add(path + ".radius must be <= " + MAX_TARGETING_RADIUS);
         }
         if (targeting.lockRadius() < 0.0D) {
             errors.add(path + ".lock_radius must be >= 0");
+        } else if (targeting.lockRadius() > MAX_TARGETING_RADIUS) {
+            errors.add(path + ".lock_radius must be <= " + MAX_TARGETING_RADIUS);
         }
         if (targeting.type() == StratagemTargetingType.AUTO_LOCK && targeting.lockRadius() <= 0.0D) {
             errors.add(path + ".lock_radius must be > 0 for auto_lock targeting");
+        }
+        validateOffset(path + ".start_offset_x", targeting.startOffsetX(), errors);
+        validateOffset(path + ".start_offset_z", targeting.startOffsetZ(), errors);
+        validateOffset(path + ".end_offset_x", targeting.endOffsetX(), errors);
+        validateOffset(path + ".end_offset_z", targeting.endOffsetZ(), errors);
+    }
+
+    private static void validateOffset(String path, double offset, List<String> errors) {
+        if (!Double.isFinite(offset) || Math.abs(offset) > MAX_TARGETING_RADIUS) {
+            errors.add(path + " must be a finite number within +/-" + MAX_TARGETING_RADIUS);
         }
     }
 
     private static void validateTrajectory(String path, StratagemTrajectorySpec trajectory, List<String> errors) {
         if (trajectory.maxObstructionBlocks() < 0) {
             errors.add(path + ".max_obstruction_blocks must be >= 0");
+        } else if (trajectory.maxObstructionBlocks() > MAX_OBSTRUCTION_BLOCKS) {
+            errors.add(path + ".max_obstruction_blocks must be <= " + MAX_OBSTRUCTION_BLOCKS);
         }
         if (trajectory.spawnDistance() < 0.0D) {
             errors.add(path + ".spawn_distance must be >= 0");
+        } else if (trajectory.spawnDistance() > MAX_HORIZONTAL_DISTANCE) {
+            errors.add(path + ".spawn_distance must be <= " + MAX_HORIZONTAL_DISTANCE);
         }
         if (trajectory.searchRadius() < 0.0D) {
             errors.add(path + ".search_radius must be >= 0");
+        } else if (trajectory.searchRadius() > MAX_HORIZONTAL_DISTANCE) {
+            errors.add(path + ".search_radius must be <= " + MAX_HORIZONTAL_DISTANCE);
         }
         if (trajectory.minElevationDegrees() <= 0.0D || trajectory.minElevationDegrees() >= 90.0D) {
             errors.add(path + ".min_elevation_degrees must be > 0 and < 90");
         }
         if (trajectory.bearingSteps() < 1) {
             errors.add(path + ".bearing_steps must be >= 1");
+        } else if (trajectory.bearingSteps() > MAX_BEARING_STEPS) {
+            errors.add(path + ".bearing_steps must be <= " + MAX_BEARING_STEPS);
         }
         if (trajectory.radiusSteps() < 1) {
             errors.add(path + ".radius_steps must be >= 1");
+        } else if (trajectory.radiusSteps() > MAX_RADIUS_STEPS) {
+            errors.add(path + ".radius_steps must be <= " + MAX_RADIUS_STEPS);
         }
     }
 
     private static void validateLaunch(String path, StratagemLaunchSpec launch, List<String> errors) {
         if (launch.spawnHeight() <= 0) {
             errors.add(path + ".spawn_height must be > 0");
+        } else if (launch.spawnHeight() > MAX_SPAWN_HEIGHT) {
+            errors.add(path + ".spawn_height must be <= " + MAX_SPAWN_HEIGHT);
         }
         if (launch.spawnScatter() < 0.0D) {
             errors.add(path + ".spawn_scatter must be >= 0");
+        } else if (launch.spawnScatter() > MAX_HORIZONTAL_DISTANCE) {
+            errors.add(path + ".spawn_scatter must be <= " + MAX_HORIZONTAL_DISTANCE);
         }
         if (launch.power() <= 0.0F) {
             errors.add(path + ".power must be > 0");
+        } else if (launch.power() > MAX_POWER) {
+            errors.add(path + ".power must be <= " + MAX_POWER);
         }
         if (launch.spread() < 0.0F) {
             errors.add(path + ".spread must be >= 0");
+        } else if (launch.spread() > MAX_SPREAD) {
+            errors.add(path + ".spread must be <= " + MAX_SPREAD);
         }
     }
 

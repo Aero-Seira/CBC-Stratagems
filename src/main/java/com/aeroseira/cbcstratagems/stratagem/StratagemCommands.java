@@ -3,7 +3,10 @@ package com.aeroseira.cbcstratagems.stratagem;
 import com.aeroseira.cbcstratagems.registry.ModDataComponents;
 import com.aeroseira.cbcstratagems.registry.ModItems;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -25,6 +28,7 @@ public final class StratagemCommands {
                 .requires(source -> source.hasPermission(2))
                 .then(Commands.literal("license")
                         .then(Commands.argument("stratagem", ResourceLocationArgument.id())
+                                .suggests(STRATAGEM_ID_SUGGESTIONS)
                                 .executes(context -> giveLicense(context.getSource().getPlayerOrException(), ResourceLocationArgument.getId(context, "stratagem"), 1))
                                 .then(Commands.argument("count", IntegerArgumentType.integer(1, 64))
                                         .executes(context -> giveLicense(
@@ -37,6 +41,12 @@ public final class StratagemCommands {
                 )
         );
     }
+
+    private static final SuggestionProvider<CommandSourceStack> STRATAGEM_ID_SUGGESTIONS = (context, builder) ->
+            SharedSuggestionProvider.suggestResource(
+                    StratagemRegistry.definitions().stream().map(StratagemDefinition::id),
+                    builder
+            );
 
     private static int giveLicense(ServerPlayer player, ResourceLocation stratagemId, int count) {
         if (!StratagemRegistry.contains(stratagemId)) {

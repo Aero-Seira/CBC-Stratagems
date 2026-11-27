@@ -6,6 +6,7 @@ import com.aeroseira.cbcstratagems.network.ClientboundOpenStratagemTerminalPacke
 import com.aeroseira.cbcstratagems.network.ClientboundPlayerStratagemDataPacket;
 import com.aeroseira.cbcstratagems.network.ClientboundStratagemInputStatePacket;
 import com.aeroseira.cbcstratagems.network.ClientboundStratagemDefinitionsPacket;
+import com.aeroseira.cbcstratagems.network.ClientboundStratagemSaveResultPacket;
 import com.aeroseira.cbcstratagems.network.ServerboundSaveCustomStratagemPacket;
 import com.aeroseira.cbcstratagems.network.ServerboundStratagemInputControlPacket;
 import com.aeroseira.cbcstratagems.network.ServerboundStratagemInputPacket;
@@ -17,7 +18,7 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
 public final class ModPackets {
-    public static final String PROTOCOL_VERSION = "4";
+    public static final String PROTOCOL_VERSION = "6";
 
     private ModPackets() {
     }
@@ -31,33 +32,40 @@ public final class ModPackets {
         registrar.playToClient(
                 ClientboundStratagemDefinitionsPacket.TYPE,
                 ClientboundStratagemDefinitionsPacket.STREAM_CODEC,
-                (payload, context) -> StratagemClientState.replaceDefinitions(payload.definitions())
+                (payload, context) -> context.enqueueWork(() -> StratagemClientState.replaceDefinitions(payload.definitions()))
         );
         registrar.playToClient(
                 ClientboundPlayerStratagemDataPacket.TYPE,
                 ClientboundPlayerStratagemDataPacket.STREAM_CODEC,
-                (payload, context) -> StratagemClientState.replacePlayerData(payload.unlockedStratagems(), payload.cooldowns())
+                (payload, context) -> context.enqueueWork(() -> StratagemClientState.replacePlayerData(payload.unlockedStratagems(), payload.cooldowns()))
         );
         registrar.playToClient(
                 ClientboundStratagemInputStatePacket.TYPE,
                 ClientboundStratagemInputStatePacket.STREAM_CODEC,
-                (payload, context) -> StratagemClientState.replaceInputState(payload)
+                (payload, context) -> context.enqueueWork(() -> StratagemClientState.replaceInputState(payload))
+        );
+        registrar.playToClient(
+                ClientboundStratagemSaveResultPacket.TYPE,
+                ClientboundStratagemSaveResultPacket.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> StratagemClientState.handleSaveResult(payload))
         );
         registrar.playToClient(
                 ClientboundOpenStratagemTerminalPacket.TYPE,
                 ClientboundOpenStratagemTerminalPacket.STREAM_CODEC,
-                (payload, context) -> StratagemClientState.openTerminal(payload.entries(), payload.canCustomize())
+                (payload, context) -> context.enqueueWork(() -> StratagemClientState.openTerminal(payload.entries(), payload.canCustomize()))
         );
         registrar.playToServer(
                 ServerboundStratagemInputControlPacket.TYPE,
                 ServerboundStratagemInputControlPacket.STREAM_CODEC,
                 (payload, context) -> {
                     if (context.player() instanceof ServerPlayer player) {
-                        if (payload.active()) {
-                            StratagemInputManager.start(player);
-                        } else {
-                            StratagemInputManager.cancel(player);
-                        }
+                        context.enqueueWork(() -> {
+                            if (payload.active()) {
+                                StratagemInputManager.start(player);
+                            } else {
+                                StratagemInputManager.cancel(player);
+                            }
+                        });
                     }
                 }
         );
@@ -66,7 +74,7 @@ public final class ModPackets {
                 ServerboundStratagemInputPacket.STREAM_CODEC,
                 (payload, context) -> {
                     if (context.player() instanceof ServerPlayer player) {
-                        StratagemInputManager.handleInput(player, payload.direction());
+                        context.enqueueWork(() -> StratagemInputManager.handleInput(player, payload.direction(), payload.sequence()));
                     }
                 }
         );
@@ -75,7 +83,7 @@ public final class ModPackets {
                 ServerboundStratagemTerminalActionPacket.STREAM_CODEC,
                 (payload, context) -> {
                     if (context.player() instanceof ServerPlayer player) {
-                        ServerboundStratagemTerminalActionPacket.handle(player, payload);
+                        context.enqueueWork(() -> ServerboundStratagemTerminalActionPacket.handle(player, payload));
                     }
                 }
         );
@@ -84,7 +92,7 @@ public final class ModPackets {
                 ServerboundSaveCustomStratagemPacket.STREAM_CODEC,
                 (payload, context) -> {
                     if (context.player() instanceof ServerPlayer player) {
-                        ServerboundSaveCustomStratagemPacket.handle(player, payload);
+                        context.enqueueWork(() -> ServerboundSaveCustomStratagemPacket.handle(player, payload));
                     }
                 }
         );

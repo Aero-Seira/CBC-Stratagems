@@ -25,7 +25,10 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.storage.LevelResource;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import org.jetbrains.annotations.Nullable;
 
 public final class StratagemCustomManager {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -41,9 +44,27 @@ public final class StratagemCustomManager {
     private StratagemCustomManager() {
     }
 
-    public static void replaceDatapackDefinitions(MinecraftServer server, Map<ResourceLocation, StratagemDefinition> definitions) {
+    public static void replaceDatapackDefinitions(@Nullable MinecraftServer server, Map<ResourceLocation, StratagemDefinition> definitions) {
         datapackDefinitions = Map.copyOf(definitions);
+        if (server != null) {
+            reloadFromDisk(server);
+        } else {
+            // 初始资源加载发生在服务器构造期（getCurrentServer() 为 null），此时世界路径不可用：
+            // 先只让 datapack 战备生效，自定义战备待 onServerStarted 时合入。
+            // 必须在此缓存 datapackDefinitions，否则后续 reloadFromDisk 会把 datapack 战备从注册表抹掉。
+            StratagemRegistry.replaceDefinitions(datapackDefinitions);
+        }
+    }
+
+    /**
+     * 服务器启动完成、世界路径可用后调用：从磁盘合入自定义战备与禁用列表。
+     */
+    public static void onServerStarted(MinecraftServer server) {
         reloadFromDisk(server);
+    }
+
+    public static void register() {
+        NeoForge.EVENT_BUS.addListener((ServerStartedEvent event) -> onServerStarted(event.getServer()));
     }
 
     public static Optional<StratagemDefinition> getKnownDefinition(ResourceLocation id) {
@@ -145,14 +166,37 @@ public final class StratagemCustomManager {
             return ActionResult.failed();
         }
 
-        ResourceLocation resolvedId = overwrite ? id : nextCustomId(server, id);
+        ResourceLocation resolvedId = id;
+        if (!overwrite) {
+            // 新建使用用户指定的 id；冲突直接报错而不是自动加后缀，保证 id 可预期、可复用。
+            if (datapackDefinitions.containsKey(id) || customDefinitions.containsKey(id) || Files.exists(customFile(server, id))) {
+                return ActionResult.failed(List.of("stratagem id already exists: " + id));
+            }
+        }
         StratagemDefinition resolvedDefinition = definition.withId(resolvedId);
         List<String> errors = StratagemValidator.validateDefinition(resolvedDefinition);
         if (!errors.isEmpty()) {
             for (String error : errors) {
                 CBCStratagems.LOGGER.error("Refused to save custom stratagem {}: {}", resolvedId, error);
             }
-            return ActionResult.failed();
+            return ActionResult.failed(errors);
+        }
+
+        // 保存前预检指令前缀冲突，拒绝保存而不是写入后被静默禁用。
+        List<StratagemDefinition> peers = new ArrayList<>();
+        for (StratagemDefinition existing : StratagemRegistry.definitions()) {
+            if (!existing.id().equals(resolvedId)) {
+                peers.add(existing);
+            }
+        }
+        peers.add(resolvedDefinition);
+        List<String> conflicts = StratagemValidator.validatePrefixConflictsByDefinition(peers)
+                .getOrDefault(resolvedId, List.of());
+        if (!conflicts.isEmpty()) {
+            for (String conflict : conflicts) {
+                CBCStratagems.LOGGER.error("Refused to save custom stratagem {}: {}", resolvedId, conflict);
+            }
+            return ActionResult.failed(conflicts);
         }
 
         try {
@@ -340,15 +384,24 @@ public final class StratagemCustomManager {
     }
 
     private static Path customFile(MinecraftServer server, ResourceLocation id) {
-        String path = id.getPath();
-        if (path.startsWith(CUSTOM_PATH_PREFIX)) {
-            path = path.substring(CUSTOM_PATH_PREFIX.length());
+        if (!isCustomPath(id)) {
+            throw new IllegalArgumentException("Not a valid custom stratagem id: " + id);
         }
+        String path = id.getPath().substring(CUSTOM_PATH_PREFIX.length());
         return customDirectory(server).resolve(path + ".json");
     }
 
     private static boolean isCustomPath(ResourceLocation id) {
-        return CBCStratagems.MOD_ID.equals(id.getNamespace()) && id.getPath().startsWith(CUSTOM_PATH_PREFIX);
+        if (!CBCStratagems.MOD_ID.equals(id.getNamespace()) || !id.getPath().startsWith(CUSTOM_PATH_PREFIX)) {
+            return false;
+        }
+        String path = id.getPath().substring(CUSTOM_PATH_PREFIX.length());
+        for (String segment : path.split("/")) {
+            if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static Path customDirectory(MinecraftServer server) {
@@ -370,21 +423,25 @@ public final class StratagemCustomManager {
         FAILED
     }
 
-    public record ActionResult(ActionStatus status, Optional<ResourceLocation> id) {
+    public record ActionResult(ActionStatus status, Optional<ResourceLocation> id, List<String> errors) {
         public static ActionResult success(ResourceLocation id) {
-            return new ActionResult(ActionStatus.SUCCESS, Optional.of(id));
+            return new ActionResult(ActionStatus.SUCCESS, Optional.of(id), List.of());
         }
 
         public static ActionResult unknown() {
-            return new ActionResult(ActionStatus.UNKNOWN, Optional.empty());
+            return new ActionResult(ActionStatus.UNKNOWN, Optional.empty(), List.of());
         }
 
         public static ActionResult notCustom() {
-            return new ActionResult(ActionStatus.NOT_CUSTOM, Optional.empty());
+            return new ActionResult(ActionStatus.NOT_CUSTOM, Optional.empty(), List.of());
         }
 
         public static ActionResult failed() {
-            return new ActionResult(ActionStatus.FAILED, Optional.empty());
+            return new ActionResult(ActionStatus.FAILED, Optional.empty(), List.of());
+        }
+
+        public static ActionResult failed(List<String> errors) {
+            return new ActionResult(ActionStatus.FAILED, Optional.empty(), List.copyOf(errors));
         }
     }
 }

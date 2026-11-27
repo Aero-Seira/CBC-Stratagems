@@ -87,11 +87,7 @@ public final class StratagemReloadListener extends SimpleJsonResourceReloadListe
         }
 
         MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
-        if (server == null) {
-            StratagemRegistry.replaceDefinitions(filteredLoaded);
-        } else {
-            StratagemCustomManager.replaceDatapackDefinitions(server, filteredLoaded);
-        }
+        StratagemCustomManager.replaceDatapackDefinitions(server, filteredLoaded);
         CBCStratagems.LOGGER.info("Loaded {} stratagem definitions", StratagemRegistry.definitions().size());
     }
 }

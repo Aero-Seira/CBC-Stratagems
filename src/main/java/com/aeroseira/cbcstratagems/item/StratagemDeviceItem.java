@@ -87,7 +87,20 @@ public class StratagemDeviceItem extends Item {
 
         StratagemRegistry.get(stratagemId).ifPresentOrElse(definition -> {
             if (StratagemEnvironment.blocksCallerInput(player.serverLevel(), player.blockPosition())) {
+                resetDevice(deviceStack);
                 player.displayClientMessage(Component.translatable("message.cbc_stratagems.input.no_sky"), true);
+                return;
+            }
+            if (!PlayerStratagemDataManager.isUnlocked(player, stratagemId)) {
+                resetDevice(deviceStack);
+                player.displayClientMessage(Component.translatable("message.cbc_stratagems.input.locked", definition.name()), true);
+                return;
+            }
+            long gameTime = player.serverLevel().getGameTime();
+            long cooldownEnd = PlayerStratagemDataManager.getCooldownEnd(player, stratagemId);
+            if (cooldownEnd > gameTime) {
+                resetDevice(deviceStack);
+                player.displayClientMessage(Component.translatable("message.cbc_stratagems.input.cooldown", (cooldownEnd - gameTime + 19L) / 20L), true);
                 return;
             }
 

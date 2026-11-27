@@ -6,23 +6,26 @@ import com.aeroseira.cbcstratagems.stratagem.StratagemDefinitionSummary;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import java.io.BufferedReader;
-import java.io.IOException;
+import java.io.Reader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.Mth;
+import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 
 public final class StratagemMarkerOverlay {
     private static final ResourceLocation THEME = CBCStratagems.id("cbc_stratagems/ui/default.json");
     private static final ResourceLocation FALLBACK_ICON = CBCStratagems.id("textures/item/stratagem_device.png");
 
-    private static MarkerOverlayLayout layout;
+    private static MarkerOverlayLayout layout = MarkerOverlayLayout.DEFAULT;
 
     private StratagemMarkerOverlay() {
     }
@@ -33,7 +36,7 @@ public final class StratagemMarkerOverlay {
             return;
         }
 
-        MarkerOverlayLayout currentLayout = layout(minecraft);
+        MarkerOverlayLayout currentLayout = layout;
         StratagemMarkerEntity marker = findFocusedMarker(minecraft, currentLayout);
         if (marker == null) {
             return;
@@ -193,29 +196,23 @@ public final class StratagemMarkerOverlay {
         return totalSeconds / 60 + ":" + (seconds < 10 ? "0" : "") + seconds;
     }
 
-    private static MarkerOverlayLayout layout(Minecraft minecraft) {
-        if (layout == null) {
-            layout = loadLayout(minecraft);
-        }
-        return layout;
-    }
+    public static void registerReloadListener(RegisterClientReloadListenersEvent event) {
+        event.registerReloadListener(new SimplePreparableReloadListener<MarkerOverlayLayout>() {
+            @Override
+            protected MarkerOverlayLayout prepare(ResourceManager resourceManager, ProfilerFiller profiler) {
+                try (Reader reader = resourceManager.openAsReader(THEME)) {
+                    return MarkerOverlayLayout.fromJson(JsonParser.parseReader(reader).getAsJsonObject());
+                } catch (Exception exception) {
+                    CBCStratagems.LOGGER.warn("Failed to load stratagem marker overlay theme {}, using default values", THEME, exception);
+                    return MarkerOverlayLayout.DEFAULT;
+                }
+            }
 
-    private static MarkerOverlayLayout loadLayout(Minecraft minecraft) {
-        try {
-            return minecraft.getResourceManager().getResource(THEME)
-                    .map(resource -> {
-                        try (BufferedReader reader = resource.openAsReader()) {
-                            return MarkerOverlayLayout.fromJson(JsonParser.parseReader(reader).getAsJsonObject());
-                        } catch (IOException | RuntimeException exception) {
-                            CBCStratagems.LOGGER.warn("Failed to parse stratagem UI theme {}", THEME, exception);
-                            return MarkerOverlayLayout.DEFAULT;
-                        }
-                    })
-                    .orElse(MarkerOverlayLayout.DEFAULT);
-        } catch (RuntimeException exception) {
-            CBCStratagems.LOGGER.warn("Failed to load stratagem UI theme {}", THEME, exception);
-            return MarkerOverlayLayout.DEFAULT;
-        }
+            @Override
+            protected void apply(MarkerOverlayLayout prepared, ResourceManager resourceManager, ProfilerFiller profiler) {
+                layout = prepared;
+            }
+        });
     }
 
     private record MarkerOverlayLayout(
