@@ -20,6 +20,18 @@ public final class ModSoundEvents {
     public static final DeferredHolder<SoundEvent, SoundEvent> STRIKE_DENIED = register("strike_denied");
     public static final DeferredHolder<SoundEvent, SoundEvent> STRIKE_START = register("strike_start");
 
+    public static final DeferredHolder<SoundEvent, SoundEvent> IMPACT_HEAVY = impact("impact_heavy");
+    public static final DeferredHolder<SoundEvent, SoundEvent> IMPACT_SUPER_HEAVY = impact("impact_super_heavy");
+    public static final DeferredHolder<SoundEvent, SoundEvent> IMPACT_FISSION = impact("impact_fission");
+    public static final DeferredHolder<SoundEvent, SoundEvent> IMPACT_FUSION = impact("impact_fusion");
+    public static final DeferredHolder<SoundEvent, SoundEvent> IMPACT_FUSION_PLASMA = impact("impact_fusion_plasma");
+
+    public static final DeferredHolder<SoundEvent, SoundEvent> IMPACT_TINNITUS = register("impact_tinnitus");
+
+    private static DeferredHolder<SoundEvent, SoundEvent> impact(String name) {
+        return SOUND_EVENTS.register(name, () -> SoundEvent.createFixedRangeEvent(CBCStratagems.id(name), 384F));
+    }
+
     private ModSoundEvents() {
     }
 

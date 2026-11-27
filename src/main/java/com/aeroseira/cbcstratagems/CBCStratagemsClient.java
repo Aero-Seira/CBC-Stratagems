@@ -1,4 +1,5 @@
 package com.aeroseira.cbcstratagems;
+import com.aeroseira.cbcstratagems.client.vfx.StrikeImpactVfx;
 
 import com.aeroseira.cbcstratagems.client.StratagemInputClient;
 import com.aeroseira.cbcstratagems.client.StratagemMarkerOverlay;
@@ -16,6 +17,7 @@ public final class CBCStratagemsClient {
     }
 
     public static void register(IEventBus modEventBus) {
+        StrikeImpactVfx.register(modEventBus);
         modEventBus.addListener(ModKeyMappings::register);
         modEventBus.addListener(CBCStratagemsClient::registerEntityRenderers);
         modEventBus.addListener(StratagemUiTheme::registerReloadListener);

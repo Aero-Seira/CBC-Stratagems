@@ -1,4 +1,22 @@
 {
+  "impact_heavy": {
+    "sounds": [{"name": "cbc_stratagems:impact_heavy", "attenuation_distance": 384, "preload": true}]
+  },
+  "impact_super_heavy": {
+    "sounds": [{"name": "cbc_stratagems:impact_super_heavy", "attenuation_distance": 384, "preload": true}]
+  },
+  "impact_fission": {
+    "sounds": [{"name": "cbc_stratagems:impact_fission", "attenuation_distance": 384, "preload": true}]
+  },
+  "impact_fusion": {
+    "sounds": [{"name": "cbc_stratagems:impact_fusion", "attenuation_distance": 384, "preload": true}]
+  },
+  "impact_fusion_plasma": {
+    "sounds": [{"name": "cbc_stratagems:impact_fusion_plasma", "attenuation_distance": 384, "preload": true}]
+  },
+  "impact_tinnitus": {
+    "sounds": [{"name": "cbc_stratagems:impact_tinnitus", "preload": true}]
+  },
   "ui_open": {
     "subtitle": "subtitles.cbc_stratagems.ui_open",
     "sounds": []

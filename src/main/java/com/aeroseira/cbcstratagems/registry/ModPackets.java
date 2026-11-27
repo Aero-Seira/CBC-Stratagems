@@ -1,4 +1,6 @@
 package com.aeroseira.cbcstratagems.registry;
+import com.aeroseira.cbcstratagems.network.ClientboundStratagemImpactFxPacket;
+import com.aeroseira.cbcstratagems.client.vfx.StrikeImpactVfx;
 
 import com.aeroseira.cbcstratagems.CBCStratagems;
 import com.aeroseira.cbcstratagems.client.StratagemClientState;
@@ -18,7 +20,7 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
 public final class ModPackets {
-    public static final String PROTOCOL_VERSION = "6";
+    public static final String PROTOCOL_VERSION = "9";
 
     private ModPackets() {
     }
@@ -29,6 +31,8 @@ public final class ModPackets {
 
     private static void registerPayloadHandlers(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar(CBCStratagems.MOD_ID).versioned(PROTOCOL_VERSION);
+        registrar.playToClient(ClientboundStratagemImpactFxPacket.TYPE, ClientboundStratagemImpactFxPacket.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> StrikeImpactVfx.start(payload)));
         registrar.playToClient(
                 ClientboundStratagemDefinitionsPacket.TYPE,
                 ClientboundStratagemDefinitionsPacket.STREAM_CODEC,

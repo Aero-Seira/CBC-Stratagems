@@ -1,6 +1,7 @@
 package com.aeroseira.cbcstratagems.compat.cbc;
 
 import com.aeroseira.cbcstratagems.stratagem.StratagemProjectileStackSpec;
+import com.aeroseira.cbcstratagems.stratagem.StrikeImpactVfxPreset;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -40,11 +41,24 @@ public final class CbcProjectileLauncher {
             float spread,
             Entity owner
     ) {
+        return launch(level, projectileSpec, spawnPos, targetPos, power, spread, owner, StrikeImpactVfxPreset.HEAVY);
+    }
+
+    public static CbcProjectileLaunchResult launch(
+            ServerLevel level,
+            StratagemProjectileStackSpec projectileSpec,
+            Vec3 spawnPos,
+            Vec3 targetPos,
+            float power,
+            float spread,
+            Entity owner,
+            StrikeImpactVfxPreset preset
+    ) {
         ItemStack projectileStack = createProjectileStack(level, projectileSpec);
         if (projectileStack.isEmpty()) {
             return CbcProjectileLaunchResult.CREATE_FAILED;
         }
-        return launch(level, projectileStack, spawnPos, targetPos, power, spread, owner);
+        return launch(level, projectileStack, spawnPos, targetPos, power, spread, owner, preset);
     }
 
     public static CbcProjectileLaunchResult launch(
@@ -55,6 +69,19 @@ public final class CbcProjectileLauncher {
             float power,
             float spread,
             Entity owner
+    ) {
+        return launch(level, projectileStack, spawnPos, targetPos, power, spread, owner, StrikeImpactVfxPreset.HEAVY);
+    }
+
+    public static CbcProjectileLaunchResult launch(
+            ServerLevel level,
+            ItemStack projectileStack,
+            Vec3 spawnPos,
+            Vec3 targetPos,
+            float power,
+            float spread,
+            Entity owner,
+            StrikeImpactVfxPreset preset
     ) {
         if (!(projectileStack.getItem() instanceof BlockItem blockItem)) {
             return CbcProjectileLaunchResult.NOT_BLOCK_ITEM;
@@ -74,6 +101,7 @@ public final class CbcProjectileLauncher {
             return CbcProjectileLaunchResult.INVALID_DIRECTION;
         }
 
+        CbcExplosionCompat.mark(projectile, preset);
         projectile.setOwner(owner);
         projectile.setPos(spawnPos);
         projectile.setChargePower(power);
