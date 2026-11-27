@@ -1,6 +1,6 @@
 # CBC-Stratagems 实现与迭代规划
 
-> 本文档维护仓库的**实际代码地图、已完成里程碑归档、下一阶段路线图与验收清单**。
+> 本文档维护仓库的**实际代码地图、已完成里程碑归档、v0.2.0 初版可玩版本开发计划、后续路线图与验收清单**。
 > 系统架构与协议规范见 [`design.md`](../design.md)；当前会话动态进度见 [`docs/session-handoff.md`](session-handoff.md)。
 
 ---
@@ -28,7 +28,7 @@ com.aeroseira.cbcstratagems
   compat/cbc/
     CbcProjectileLauncher.java       # CBC 炮弹构造、组件写入与发射适配
     CbcProjectileLaunchResult.java   # 发射结果枚举
-    CbcProjectileCatalog.java        # 注册表 CBC 炮弹候选扫描
+    CbcProjectileCatalog.java        # 注册表 CBC 炮弹/引信候选扫描与类型判定
   entity/
     StratagemBeaconProjectile.java   # 可投掷战略配备信标实体
     StratagemMarkerEntity.java       # 落点标记、阻隔校验、倒计时与打击调度
@@ -64,11 +64,11 @@ com.aeroseira.cbcstratagems
 - `assets/cbc_stratagems/cbc_stratagems/ui/default.json`：屏幕配色与 Marker 悬浮卡片主题。
 - `assets/cbc_stratagems/textures/icon/`：战备图标纹理（现有 `orbital_precision_strike.png`、`orbital_380mm_he_barrage.png`）。
 - `assets/cbc_stratagems/sounds.json`：9 个音效事件占位定义。
-- `data/cbc_stratagems/cbc_stratagems/stratagems/`：内置调试战备（`debug_test.json`、`debug_380mm_he_barrage.json`）。
+- `data/cbc_stratagems/cbc_stratagems/stratagems/`：内置战备 JSON（当前为 `debug_test.json`、`debug_380mm_he_barrage.json`）。
 
 ---
 
-## 2. 已注册内容清单（现状）
+## 2. 已注册内容清单（v0.1.x 现状）
 
 | 类型 | 注册项 | 说明 |
 | --- | --- | --- |
@@ -78,139 +78,167 @@ com.aeroseira.cbcstratagems
 | DataComponent | `device_mode`, `selected_stratagem`, `license_stratagem` | 持久化 + 网络同步 |
 | Attachment | `player_stratagem_data` | `copyOnDeath()`，存解锁与冷却 |
 | KeyMapping | `open_stratagem_panel` | 可选辅助打开键，默认未绑定 |
-| SoundEvent | `ui_open`, `ui_close`, `input`, `input_failed`, `input_complete`, `beacon_throw`, `beacon_land`, `strike_denied`, `strike_start` | 全部已接入调用点，音频待补齐 |
+| SoundEvent | `ui_open`, `ui_close`, `input`, `input_failed`, `input_complete`, `beacon_throw`, `beacon_land`, `strike_denied`, `strike_start` | 全部已接入调用点，待补音频 |
 | Config (SERVER) | `terminal.creativePlayersOnlyCanCustomize` | 默认 `true` |
 | Command | `/cbcstratagems license <stratagem> [count]` | 权限等级 2，支持战备 ID 自动补全 |
 | Network | Protocol `6`，9 个 Payload | 详见 [`design.md` §6](../design.md#6-网络协议modpacketsprotocol-version-6) |
 
 ---
 
-## 3. 已完成里程碑归档（M1–M12）
+## 3. 已完成里程碑归档（M1–M12 + P1.2）
 
 | 里程碑 | 内容摘要 | 状态 |
 | --- | --- | --- |
-| M1–M2 | NeoForge 1.21.1 模组骨架与基础注册层（物品、方块、实体、组件、附件、网络、音效、按键、创造栏） | 已完成 |
-| M3–M4 | 数据驱动战备加载、校验与冲突隔离；玩家解锁/冷却持久化及主手装置 + 副手许可证解锁流程 | 已完成 |
-| M5–M6 | 呼叫装置状态机、WASD 边沿输入与移动抑制、服务端会话校验；信标投掷、Marker 落地、环境与阻隔校验 | 已完成 |
-| M7–M8 | Marker 红色光柱渲染与 2D 屏幕投影卡片；`CbcProjectileLauncher` 与组件适配（引信/曳光/流体） | 已完成 |
-| M9–M10 | 非法战备隔离、调试战备（`debug_test` / `debug_380mm_he_barrage`）验证链路 | 已完成 |
-| M11 | `stratagem_terminal` 方块与终端管理界面（目录、详情预览、复制/禁用/删除、世界目录 JSON 持久化） | 已完成 |
-| M12 | 统一时间线模型（`fire_plan.volleys` + `StratagemFireSchedule`）与四区编排编辑器（含可编辑 `custom/` ID、下拉组件选择器、typed `StreamCodec`、错误回显） | 已完成（待游戏内全量验收） |
+| M1–M2 | NeoForge 1.21.1 模组骨架与基础注册层 | 已完成 |
+| M3–M4 | 数据驱动战备加载、校验与冲突隔离；玩家解锁/冷却持久化与副手许可证解锁 | 已完成 |
+| M5–M6 | 呼叫装置状态机、WASD 边沿输入与移动抑制、服务端会话校验；信标/Marker 环境与阻隔校验 | 已完成 |
+| M7–M8 | Marker 红色光柱 + 2D 屏幕投影卡片；`CbcProjectileLauncher` 与引信/曳光/流体组件适配 | 已完成 |
+| M9–M11 | 非法战备隔离、`stratagem_terminal` 方块与终端管理界面、世界目录 JSON 持久化 | 已完成 |
+| M12 | 统一时间线模型（`fire_plan.volleys` + `StratagemFireSchedule`）与四区编排编辑器（协议版本 `6`） | 已完成 |
+| P1.2 | `StratagemMarkerOverlay` 接入 `F3+T` 热重载；`compat/cbc/` 严格包隔离；Marker NBT 持久化 `fire_plan_snapshot`；清理死纹理引用 | 已完成 |
 
 ---
 
-## 4. 下一阶段路线图（Roadmap）
+## 4. v0.2.0 初版可玩版本开发计划（内容展示优先）
 
-### Phase 1（P0）：0.1.x 稳定性收尾与打磨
+### 4.1 已确认的版本策略与范围边界
 
-**目标**：完成当前 0.1.0 全部未验证改动的手工回归，清理已知技术债，补齐基础客户端表现，形成可稳定游玩的基线版本。
-
-- **P1.1 全量手工验收**
-  - 按 §5 验证清单在游戏内完成回归测试（重点：新世界无 `/reload` 保存自定义战备、Legacy 格式转换、连续 20+ 次输入面板开关、编辑器下拉选择器与冲突校验、`F3+T` 热重载与 Marker 存档恢复）。
-- **P1.2 已知技术债清理（已完成）**
-  - [x] **`StratagemMarkerOverlay` 热重载**：注册独立 `RegisterClientReloadListenersEvent`，`F3+T` 同时刷新 `screen` 与 `marker_overlay`，解析失败安全回退默认布局。
-  - [x] **恢复 `compat/cbc/` 严格隔离**：在 `CbcProjectileCatalog` 提供 `isProjectileItem` / `isFuzeItem` 供 `StratagemValidator` 复用，`compat/cbc/` 之外实现零 `rbasamoyai.createbigcannons.*` 导入。
-  - [x] **Marker 存档健壮性**：`StratagemMarkerEntity` NBT 通过 `StratagemFirePlan.CODEC` + `NbtOps.INSTANCE` 持久化 `fire_plan_snapshot`，解码失败安全回退注册表。
-  - [x] **清理死纹理引用**：移除 `StratagemMarkerRenderer` 中不存在的 `textures/entity/stratagem_marker.png` 引用，改为返回 `BeaconRenderer.BEAM_LOCATION`。
-- **P1.3 输入面板 HUD 主题化与基础音画补齐**
-  - 升级 `StratagemInputClient.onRenderGui`：接入 `StratagemUiTheme` 与可替换纹理/样式，展示已解锁战备列表、指令箭头、高亮已匹配前缀、冷却倒计时与阻隔提示（贴近 HD2 体验）。
-  - 为 `sounds.json` 的 9 个事件补齐默认基础音效（或合法免费/自制短音），确保无资源包时也有清晰听觉反馈。
-
-**完成标准（DoD）**：`./gradlew clean build` 通过；§5 清单全绿；`compat/cbc/` 之外零 `rbasamoyai.createbigcannons.*` 导入；`F3+T` 可同时刷新屏幕配色、输入面板与 Marker 卡片。
+- **内容展示优先**：聚焦创造模式开箱即用体验、HD2 标志性呼叫手感、震撼火力演出与丰富的内置战备库。
+- **暂不做生存模式闭环**：呼叫装置/终端/许可证的生存合成配方与资源获取流程延后至 v0.3+。
+- **全战备独立冷却**：轨道与飞鹰系列均采用现有独立冷却机制（飞鹰设较短冷却以体现高频特性）；飞鹰共享弹药池与重新武装留待 v0.3+。
+- **Debug 模式无冷却**：服务端提供 `debug.noCooldown` 配置开关（及命令快速切换），开启后所有战备免冷却或立即就绪，便于展示与高频实机调参。
+- **爆炸与重型弹药可选联动**：保持核心强依赖精简（仅依赖 Create + CBC + RPL），同时引入可选爆炸/弹药联动生态（优先调研并对接 `Warium CE` + `CBC: Warium Projectiles` + `GeckoLib`），通过条件加载实现“**纯 CBC 基座全量可玩，装入 Warium 联动自动解锁高规格冲击波/毒气/燃烧/集束/超重型演出**”。
 
 ---
 
-### Phase 2（P1）：内置战备内容与生存玩法闭环
+### 4.2 HD2 × CBC 内置战备规划表（13 个基座战备 + Warium 联动增强）
 
-**目标**：从“仅有两个调试战备 + 命令行发许可证”演进为“开箱即用的内置战备包 + 完整生存获取链路”。
+所有指令码均沿用《绝地潜兵 2》原版并已校验**全局零前缀冲突**；所有 CBC 弹药 ID 均已在本地 `createbigcannons 5.11.6` 核实存在。
 
-- **P2.1 内置战备集设计与参数调优**
-  - 将 `debug_test` / `debug_380mm_he_barrage` 整理为正式内置战备集（按需保留或移出纯 debug 条目），覆盖本模组全部落点与齐射能力，例如：
-    - 轨道精准打击（`precise`，单发高爆/穿甲）
-    - 轨道 120mm / 380mm 高爆弹幕（`random_area`，多轮重复齐射）
-    - 轨道推进/步行弹幕（`vector_path`，沿线推进）
-    - 轨道自动锁定精准打击（`auto_lock`，优先敌对目标）
-    - 轨道流体/烟雾/曳光特种弹幕（展示 fluid/tracer/延时或近炸引信组合）
-  - 统一校验全部内置指令的“无前缀冲突”与手感顺畅度。
-- **P2.2 美术与本地化补齐**
-  - 为内置战备补齐统一风格的 32×32 图标纹理。
-  - 完善 `en_us.json`、`zh_cn.json` 以及物品/方块模型与纹理。
-  - 创造模式标签页动态列出已注册战备对应的绑定 `stratagem_license` 变体，减少对 `/cbcstratagems license` 命令的依赖。
-- **P2.3 生存模式玩法闭环**
-  - 设计并添加 `stratagem_device`、`stratagem_terminal` 的生存模式合成配方（贴合 Create / CBC 科技线）。
-  - 明确生存模式获取 `stratagem_license` 的机制（如工作台/机械动力合成配方、结构战利品、或通过终端消耗资源兑换），开工前先定方案并同步回 `design.md`。
+#### 轨道系列（Orbital，均以 `→` 开头）
 
-**完成标准（DoD）**：玩家在纯生存世界无需指令即可获得呼叫装置与首批战备许可证，内置战备覆盖 4 种 targeting 且全部通过无冲突校验与实测。
+| ID (`cbc_stratagems:*`) | 名称 | 指令 | CBC 本体弹药与组件 | 落点与齐射编排 | 呼叫 / 冷却 | Warium 可选增强映射 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `orbital_precision_strike` | 轨道精准攻击 | `→ → ↑` | `he_shell` + `impact_fuze` + `tracer_tip` | `precise`，1 发重炮直击 | 3s / 60s | Heavy Ordinance Shell（更强冲击波与烟柱） |
+| `orbital_gatling_barrage` | 轨道加特林火力网 | `→ ↓ ← ↑ ↑` | `drop_mortar_shell` + `impact_fuze` + `tracer_tip` | `random_area(r=10)`，24 发快射（间隔 5t） | 2s / 50s | Light/Artillery 速射弹幕 |
+| `orbital_airburst_strike` | 轨道空爆攻击 | `→ → →` | `shrapnel_shell` + `proximity_fuze(dist=8)` + `tracer_tip` | `random_area(r=5)`，3 轮 × 1 发（轮间隔 50t） | 3s / 75s | Cluster Ordinance Shell 强化空爆 |
+| `orbital_smoke_strike` | 轨道烟雾攻击 | `→ → ↓ ↑` | `smoke_shell` + `impact_fuze` | `vector_path`（相对朝向横向 `-10 → +10`，3 发） | 2s / 50s | 沿用 CBC `smoke_shell` |
+| `orbital_120mm_he_barrage` | 轨道 120mm 高爆弹火力网 | `→ → ↓ ← → ↓` | `he_shell` + `impact_fuze` + `tracer_tip` | `random_area(r=18)`，5 轮 × 3 发 | 3.5s / 120s | Ordinance Shell 弹幕 |
+| `orbital_napalm_barrage` | 轨道凝固汽油弹火力网 | `→ → ↓ ← → ↑` | `fluid_shell`（`minecraft:lava`, `1000mB`）+ `impact_fuze` + `tracer_tip` | `random_area(r=22)`，5 轮 × 3 发 | 3s / 120s | **Fire Ordinance Shell**（燃烧火海，不留永久岩浆块） |
+| `orbital_walking_barrage` | 轨道步行火力网 | `→ ↓ → ↓ → ↓` | `he_shell` + `impact_fuze` + `tracer_tip` | `vector_path`（相对朝向向前 `0 → +45`，双齐射 6 轮推进） | 3.5s / 150s | Heavy Ordinance Shell 推进火力网 |
+| `orbital_380mm_he_barrage` | 轨道 380mm 高爆弹火力网 | `→ ↓ ↑ ↑ ← ↓ ↓` | `he_shell` + `ap_shell`(`delayed_impact_fuze`) 双齐射 | `random_area(r=32)`，6 轮 × 3 发 | 3.5s / 180s | Heavy / Super Heavy Ordinance 弹幕 |
+| `orbital_railcannon_strike` | 轨道磁轨炮攻击 | `→ ↑ ↓ ↓ →` | `ap_shot`(`power=28`) + 同 tick 补 `ap_shell`(`delayed_impact_fuze`) + `tracer_tip` | `auto_lock(lock_radius=24, hostile_only=true)` | 1.5s / 120s | **Kinetic Ordinance Shell** 高动能直击 |
+| `orbital_gas_strike` *(Warium 联动专属)* | 轨道毒气攻击 | `→ → ↓ →` | *(仅 Warium 联动加载时启用)* | `precise` + `random_area(r=4)`，1–2 发毒气覆盖 | 2s / 50s | **Toxic Gas Shell** |
 
----
+#### 飞鹰系列（Eagle，均以 `↑ →` 开头，低仰角快速掠过）
 
-### Phase 3（P2）：火力与弹道机制深化
+| ID (`cbc_stratagems:*`) | 名称 | 指令 | CBC 本体弹药与组件 | 落点与齐射编排 | 呼叫 / 冷却 | Warium 可选增强映射 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `eagle_strafing_run` | 飞鹰机枪扫射 | `↑ → →` | `drop_mortar_shell` + `impact_fuze` + `tracer_tip` | `vector_path`（相对朝向向前 `0 → +32`，10 发、间隔 2t），固定顺向低角切入 | 2s / 25s | 轻型机炮/高爆速射 |
+| `eagle_airstrike` | 飞鹰空袭 | `↑ → ↓ →` | `he_shell` + `impact_fuze` + `tracer_tip` | `vector_path`（相对朝向横向 `-14 → +14`，5 发、间隔 3t），固定侧向掠过 | 2.5s / 35s | Ordinance Shell 横向地毯轰炸 |
+| `eagle_cluster_bomb` | 飞鹰集束炸弹 | `↑ → ↓ ↓ →` | `shrapnel_shell` + `proximity_fuze(dist=6)` | `vector_path`（相对朝向横向 `-20 → +20`，7 发、间隔 2t） | 2.5s / 35s | **Cluster Ordinance Shell** 集束爆裂 |
+| `eagle_500kg_bomb` | 飞鹰 500kg 炸弹 | `↑ → ↓ ↓ ↓` | 齐射 1：`ap_shell`(`delayed_impact_fuze`)；齐射 2（+6t）：3 发 `he_shell` 同点叠爆 | `precise`，固定斜射入角，两段滞后巨爆 | 2s / 60s | **Super Heavy (Block Buster) Ordinance Shell**（单发巨型冲击波与蘑菇云） |
 
-**目标**：提升复杂地形与多落点战备的打击可靠性与真实感。
-
-- **P3.1 多落点阻隔校验**
-  - 改进 `StratagemEnvironment.validateObstructions`：针对 `random_area`、`vector_path`、`auto_lock` 采样多个代表性目标点（而非只检查 `markerPos` 单点），或支持“落地初筛 + 逐发动态寻路”组合策略。
-- **P3.2 弹道模型与环境判定调优**
-  - 结合 CBC 炮弹重力与初速建立近似抛物线弹道估算，改善长距离/低仰角斜射落点偏差与阻隔误判。
-  - 基于游戏内实测微调默认 `max_obstruction_blocks`、洞穴深度判定阈值（当前 `8` 格）以及非完整方块（树叶、液体、栅栏等）的计入规则，必要时开放为服务端配置项。
-- **P3.3 冷却与异常恢复策略**
-  - 评估并实现发射失败时的冷却处理策略（例如首发射击即因配置/加载异常失败时自动退还冷却，或提供配置开关）。
-  - 明确已删除战备在 `PlayerStratagemData` 中孤儿 ID 的清理/保留策略，避免旧存档冷却显示异常。
-
-**完成标准（DoD）**：在山地、树林、建筑群与洞穴边缘场景中，阻隔提示与实际炮弹落点表现一致，无误扣冷却的明显痛点。
+> 可选展示彩蛋（Warium 联动）：可追加战术核打击 / 地狱火炸弹（Fission / Fusion Shell），默认作为演示战备或由玩家在终端启用。
 
 ---
 
-### Phase 4（P3）：自定义生态增强
+### 4.3 开发迭代拆解（Sprint 1–5）
 
-**目标**：让整合包作者、服主和玩家更方便地制作、分享和管理自定义战备。
+#### Sprint 1：投掷朝向相对坐标 + Debug 无冷却 + 调试体验增强
+- **投掷朝向传递与相对坐标系**：
+  - `StratagemBeaconProjectile` 捕获投掷者水平朝向 `throwerYaw` 并传入 `StratagemMarkerEntity`（持久化到 NBT）。
+  - `StratagemTargetingSpec` 与 `StratagemTrajectorySpec`（`fixed` 模式）新增可选字段 `relative_to_thrower`（默认 `false`，兼容旧 JSON）：开启后落点矢量与固定入射方位按 `throwerYaw` 旋转。
+  - `StratagemEditorScreen` 落点坐标系与弹道区同步支持 `relative_to_thrower` 开关及“前方 ↑”方向提示。
+  - 网络协议递增至 `PROTOCOL_VERSION = "7"`。
+- **Debug 无冷却与倍率配置**：
+  - `ModConfigs` 新增：
+    - `debug.noCooldown`（默认 `false`；开发/演示环境或命令开启后跳过冷却写入与冷却拦截）
+    - `gameplay.cooldownMultiplier`（默认 `1.0`，支持全局缩放内置与自定义战备冷却）
+- **开箱即用便利性**：
+  - `ModCreativeTabs` 动态遍历 `StratagemRegistry` 列出全部已加载战备的绑定 `stratagem_license`。
+  - `StratagemCommands` 补充：
+    - `/cbcstratagems unlock <targets> <stratagem|all>`（一键解锁单个或全部战备）
+    - `/cbcstratagems resetcooldown <targets>`（立即清空冷却）
+    - `/cbcstratagems debug nocooldown <true|false>`（运行时切换无冷却模式）
 
-- **P4.1 JSON 导入/导出与数据包复用**
-  - 编辑器/终端支持将单个或全部自定义战备导出为标准 datapack 目录结构或剪贴板 JSON，并支持从 JSON 导入草稿进行二次编辑。
-- **P4.2 多人服务器权限细分**
-  - 在 `terminal.creativePlayersOnlyCanCustomize` 之外增加服务端 OP 权限等级门槛或自定义权限配置，区分“只读浏览”、“创建个人草稿”与“写入服务器生效战备”。
-- **P4.3 炮弹与附属兼容扩展**
-  - 针对主流 CBC 附属模组进行炮弹/引信/流体兼容性验证，补齐组件参数编辑能力与容错日志。
+#### Sprint 2：HD2 风格左侧呼叫面板 HUD、物品表现与基础音效
+- **左侧战备呼叫面板（核心体验升级）**：
+  - 重构 `StratagemInputClient.onRenderGui`：
+    - 左侧面板列出玩家所有已解锁战备（32×32 图标 + 战备名 + 方向箭头序列 + 就绪/冷却秒数状态）。
+    - 输入期间实时高亮已匹配前缀、淡化非候选战备、错误或环境阻隔时给出清晰红色反馈。
+    - 面板布局、配色与方向箭头纹理统一纳入 `assets/cbc_stratagems/cbc_stratagems/ui/default.json`（新增 `input_overlay` 段）并接入 `RegisterClientReloadListenersEvent` 支持 `F3+T` 热重载。
+- **视听资产补齐**：
+  - 为 `sounds.json` 的 9 个事件补齐轻量化默认音效（`.ogg`），确保默认开箱有完整按键、确认、信标与打击听觉反馈。
+  - 为全部 13+ 内置战备制作统一风格的 32×32 图标纹理；完善 `stratagem_device`（区分 `CALLER` / `BEACON` 态外观）、`stratagem_license`、`stratagem_terminal` 贴图与物品 Tooltip。
+
+#### Sprint 3：爆炸依赖调研与 Warium 可选联动层
+- **前置源码/制品调研（记录至 `research/`）**：
+  - 核实 NeoForge `1.21.1` 上 `Warium CE`、`CBC: Warium Projectiles`（`cbcwariumce-*`）及 `GeckoLib` 的精确 Maven/CurseMaven 坐标、Mod ID、炮弹 Item ID 及 `ProjectileBlock` 继承关系。
+  - 评估是否需在 `build.gradle` 中以 `compileOnly` / 可选开发运行依赖方式引入（确保不把 Warium 变成硬依赖，且单装 CBC 可无报错启动运行）。
+- **条件战备加载机制**：
+  - 在 `StratagemReloadListener` / `StratagemDefinition` 中支持可选 `required_mods`（或 `neoforge:conditions`）与可选优先级覆写策略，实现：
+    - 未装 Warium 时加载纯 CBC 基座版 13 战备；
+    - 装入 `CBC: Warium Projectiles` 时自动解锁毒气打击等专属战备，并可选启用 Warium 高规格爆炸弹种版本（燃烧弹、集束弹、动能弹、超重型 500kg、核弹演示）。
+- **爆炸视觉与听觉增强（独立于 Warium 也有效）**：
+  - 评估在 `StratagemMarkerEntity` / 客户端补充基础打击氛围（如高空来袭呼啸/冲击提示、可选轻度屏幕震动或光柱收束反馈），让纯 CBC 模式也有出色的视听张力。
+
+#### Sprint 4：内置战备数据包制作与实机弹道调参
+- 编写全部 13 个纯 CBC 基座战备 JSON 与对应 Warium 联动战备 JSON，移除旧 `debug_test` 与 `debug_380mm_he_barrage`。
+- 补全 `en_us.json` 与 `zh_cn.json` 全量中英文词条。
+- 实机逐一验证并调优参数：
+  - `shrapnel_shell` + `proximity_fuze` 高空俯射空爆高度与弹片覆盖；
+  - `fluid_shell`（熔岩）爆裂半径与客户端帧率开销；
+  - `eagle_500kg_bomb` 两段叠爆（以及 Warium 超重型单发）的破坏表现与延迟节奏；
+  - `orbital_walking_barrage`、`eagle_airstrike`、`eagle_strafing_run` 在不同朝向（东南西北斜角）下的相对坐标系精准度；
+  - `orbital_railcannon_strike`（`auto_lock`）对敌对生物的命中表现。
+
+#### Sprint 5：v0.2.0 展示级验收与发布整理
+- 完成单人 + 专用服务端全量演示回归测试（纯 CBC 环境 + 装入 Warium 联动环境双配置验收）。
+- 同步更新 `README.md`、`design.md`、`docs/implementation-plan.md` 与 `docs/session-handoff.md`，清理过渡文案，标记 `v0.2.0` 里程碑。
 
 ---
 
-### 长期方向（当前非目标，暂不排期）
+## 5. v0.3.x+ 后续规划（本阶段暂缓）
 
-- 支援炮台与装备补给类非火力战备（保留 `StratagemDefinition` 架构扩展空间）。
-- Forge `1.20.1` 移植（待 1.21.1 架构与数据模型完全稳定后再评估）。
+以下能力按依赖关系排在 v0.2.0 之后，不阻塞初版展示发布：
 
----
-
-## 5. 核心验收与回归测试清单
-
-### 数据加载与兼容
-- [ ] `debug_test` 与 `debug_380mm_he_barrage` 正常加载并同步至客户端。
-- [ ] 将任一 JSON 临时改为旧 `fire_plan.phases` 或顶层 `artillery` 格式，确认按旧时序逐 tick 等价执行。
-- [ ] 非法 JSON、越界参数或存在前缀冲突的战备被隔离并记日志，不影响其他有效战备。
-- [ ] 新世界进入后**不执行 `/reload`** 直接保存自定义战备，确认内置/datapack 战备不丢失；重进世界确认自定义战备自动生效。
-
-### 许可证、输入闭环与状态机
-- [ ] `/cbcstratagems license <id>` 支持 Tab 自动补全当前生效战备 ID。
-- [ ] 主手装置 + 副手许可证可解锁（生存消耗 1 个，创造不消耗），不扫描背包其他槽位。
-- [ ] 主手右键长按（及绑定可选键 `open_stratagem_panel`）打开面板，WASD 仅输入指令不移动角色；连续开关输入面板 20+ 次不丢会话。
-- [ ] 切换槽位、打开其他界面、松键、换维度会取消未完成输入；输入完成切为 `BEACON` 态；投掷不消耗物品且立刻回到 `CALLER` 态。
-
-### 环境、阻隔、Marker 与 CBC 发射
-- [ ] 下界与地下深度 > 8 格洞穴无法输入/投掷；露天与浅屋檐正常可用。
-- [ ] 落点路径阻隔超 `max_obstruction_blocks` 时取消打击、播 `strike_denied` 且不进入冷却。
-- [ ] 信标落地显示红色光柱；准星看向光柱显示 2D 投影卡片（图标、名称、抵达倒计时、打击中倒计时）；打击结束后光柱按估算时长隐去。
-- [ ] 炮弹从高空按 `volleys` 时序发射，引信（含计时/引爆距离）、曳光、流体组件与 CBC 爆炸/穿透正常生效。
-
-### 终端、编辑器与主题热重载
-- [ ] 创造模式右键 `stratagem_terminal` 可浏览目录、查看火力计划详情，执行复制/启用/禁用/删除后界面刷新且状态正确；生存模式受 `creativePlayersOnlyCanCustomize` 限制。
-- [ ] 编辑器新建时可改 `custom/` ID（非法/重复报错）；炮弹/引信/曳光/流体下拉列表筛选与图标正常；拖动时间轴与落点坐标系正常；故意制造校验错误/指令前缀冲突时红字逐条回显且拒绝保存；未保存 ESC 弹放弃确认。
-- [ ] 修改 `assets/cbc_stratagems/cbc_stratagems/ui/default.json` 后按 `F3+T`，验证主题热重载生效。
+1. **生存模式玩法闭环**：呼叫装置、终端方块及战备许可证的 Create/CBC 风格合成配方或终端兑换解锁机制。
+2. **飞鹰完整机库机制**：飞鹰共享弹药次数、`↑ ↑ ← ↑ →` 飞鹰重新武装指令与 HUD 剩余次数显示。
+3. **火力与弹道机制深化**：多落点阻隔校验（覆盖 `random_area`/`vector_path`/`auto_lock`）、结合重力/初速的抛物线弹道估算、发射失败冷却退还策略、玩家数据孤儿战备 ID 清理策略。
+4. **自定义生态增强**：编辑器 JSON 一键导入/导出、多人服务端 OP 等级/细粒度权限配置、更多 CBC 附属模组兼容验证。
+5. **长期方向（当前非目标）**：支援炮台、装备补给、Forge `1.20.1` 移植。
 
 ---
 
-## 6. 持续风险与关注项
+## 6. 核心验收与回归测试清单
 
-- **CBC 内部类变更风险**：`ProjectileBlock`、`FuzedProjectileBlock`、`FuzeItem`、`CBCDataComponents`、`EndFluidStack` 属 CBC 内部实现，升级 CBC 时须第一时间核对 `compat/cbc/`。
-- **双端状态同步风险**：长按输入会话、序号同步、玩家冷却与 Marker 倒计时跨客户端/服务端，高延迟下需保持服务端权威并容忍合理序号抖动。
-- **渲染与版本升级风险**：`BeaconRenderer.renderBeaconBeam` 与屏幕投影矩阵依赖客户端渲染接口，MC 小版本升级时需回归测试。
-- **玩法参数平衡风险**：`max_obstruction_blocks=16`、洞穴 8 格深度阈值及炮弹初速 `power` 需通过实战反馈持续调参。
+### 数据加载、条件联动与兼容
+- [ ] 纯 CBC 环境下：全部 13 个内置基座战备正常加载、无前缀冲突，未装 Warium 时的联动战备被静默跳过不报错。
+- [ ] Warium 联动环境下：`CBC: Warium Projectiles` 炮弹自动出现在编辑器炮弹下拉列表，且联动战备（含毒气/燃烧/集束/超重型 500kg）正常发射与引爆。
+- [ ] 旧格式 `fire_plan.phases` 与顶层 `artillery` JSON 仍可按旧时序等价转换。
+- [ ] 新世界进入后不做 `/reload` 直接保存自定义战备，内置战备不丢失；重进世界自定义战备自动生效。
+
+### Debug 模式、许可证与呼叫 HUD
+- [ ] 创造栏直接包含所有已加载战备的绑定许可证；`/cbcstratagems unlock @s all` 与 `resetcooldown` 正常生效。
+- [ ] 开启 `debug.noCooldown` 后所有战备无冷却，可连续呼叫展示；关闭后恢复独立冷却与 `cooldownMultiplier` 缩放。
+- [ ] 主手右键长按（及可选快捷键 `open_stratagem_panel`）显示左侧 HD2 风格战备列表 HUD：图标、名称、箭头前缀高亮、冷却状态与阻隔提示正常，WASD 不移动角色，连续开关 20+ 次不丢会话。
+- [ ] 9 个 `SoundEvent` 均有清晰基础音效且可被资源包替换。
+
+### 相对朝向、Marker 与 CBC 发射
+- [ ] 玩家朝东/南/西/北及斜角投掷 `eagle_airstrike` / `eagle_cluster_bomb` 时，弹着线始终垂直于投掷视线；投掷 `eagle_strafing_run` / `orbital_walking_barrage` 时始终沿视线向前推进。
+- [ ] 下界与地下深度 > 8 格洞穴无法输入/投掷；落点路径阻隔超阈值取消打击且不扣冷却。
+- [ ] 信标落地显示红光柱与 2D 投影卡片（图标、名称、抵达/打击倒计时）；打击中途重进世界可从 NBT 恢复 `fire_plan_snapshot` 与 `throwerYaw`。
+- [ ] `F3+T` 可同时热重载 `screen`、`marker_overlay` 与 `input_overlay` 主题配置。
+
+### 终端与编辑器
+- [ ] `stratagem_terminal` 目录、详情预览、复制/启用/禁用/删除正常；编辑器四区（含 `relative_to_thrower`、自定义 ID、下拉组件选择器、时间轴、落点坐标系、错误回显、脏标记放弃确认）全部正常。
+
+---
+
+## 7. 持续风险与关注项
+
+- **CBC 与 Warium 内部依赖变更风险**：`ProjectileBlock`、`FuzeItem`、`CBCDataComponents`、`EndFluidStack` 及 Warium 弹药 ID 可能随上游更新变化，必须隔离在 `compat/cbc/` 与条件数据包中，且严禁将可选联动模组变成硬依赖。
+- **大型爆炸性能与兼容风险**：`fluid_shell` 熔岩、`eagle_500kg_bomb` 叠爆及 Warium 核弹在高并发时开销大，需在实机测试中控制发数/间隔并注意避免与冲突类爆炸大改模组混用。
+- **双端状态同步风险**：协议升级至 `7` 时需保持全 typed `StreamCodec` 一致性，高延迟下服务端始终保持权威裁决。
+- **玩法参数调优风险**：`proximity_fuze` 空爆距离、`max_obstruction_blocks=16` 与洞穴 8 格深度阈值需在内置战备实战中持续校准。

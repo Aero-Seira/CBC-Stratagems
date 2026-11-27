@@ -286,9 +286,14 @@ BEACON_THROWN
 
 ## 7. 已知设计缺口与后续演进方向
 
-以下议题不阻塞当前 0.1.0 核心闭环，已按优先级纳入 [`docs/implementation-plan.md`](docs/implementation-plan.md) 的下一阶段路线图：
+以下议题不阻塞当前 0.1.0 核心闭环，已按最新确定的 **v0.2.0 初版可玩（内容展示优先）** 与 **v0.3+ 后续规划** 写入 [`docs/implementation-plan.md`](docs/implementation-plan.md)：
 
-1. **客户端视觉与主题补齐**：输入面板 HUD 主题化与纹理化、9 个 `SoundEvent` 默认音频补齐。
-2. **内置内容与生存闭环**：设计正式的内置 HELLDIVERS 2 风格战备集（取代当前仅有的 2 个调试战备）、配套图标、生存模式合成配方与许可证获取途径。
-3. **火力与弹道机制深化**：多落点阻隔校验、结合重力/初速的抛物线弹道估算、发射失败时的冷却退还或策略配置，以及实测调整 `max_obstruction_blocks` 与洞穴深度阈值（8 格）。
-4. **自定义生态增强**：编辑器一键导入/导出独立 JSON（供数据包复用与多人分享）、更细粒度的服务端权限（OP 等级 / 权限节点）、更多 CBC 炮弹组件覆盖。
+1. **v0.2.0 近期演进（内容展示优先）**：
+   - **投掷朝向相对坐标系**：`StratagemBeaconProjectile` → `StratagemMarkerEntity` 持久化 `throwerYaw`，`targeting` 与 `fixed` 弹道支持 `relative_to_thrower`（协议升级至 `7`），以原生支撑飞鹰横向扫炸与纵向推进弹幕。
+   - **HD2 左侧呼叫 HUD 与音画补齐**：输入面板接入 `StratagemUiTheme`（新增 `input_overlay` 段）、展示已解锁战备列表/箭头高亮/冷却，补齐 9 个默认音效与内置战备图标。
+   - **Debug 无冷却与展示便利**：新增服务端 `debug.noCooldown`、`gameplay.cooldownMultiplier`、创造栏动态绑定许可证与 `unlock`/`resetcooldown` 管理命令。
+   - **内置 13 战备库与可选爆炸依赖联动**：基于纯 CBC 弹药交付 13 个零前缀冲突 HD2 战备，并增加条件加载机制对接 `Warium CE` + `CBC: Warium Projectiles`（可选软联动，解锁毒气/燃烧/集束/超重型 500kg 等高规格爆炸演出）。
+2. **v0.3+ 中期演进（暂缓）**：
+   - **生存模式闭环与飞鹰机库**：Create/CBC 合成配方、生存许可证解锁路径，以及飞鹰共享弹药次数与重新武装指令。
+   - **火力与弹道深化**：多落点阻隔校验、结合重力/初速的抛物线弹道估算、发射失败冷却退还与孤儿战备数据策略。
+   - **自定义生态增强**：编辑器一键导入/导出独立 JSON、更细粒度的服务端权限（OP 等级 / 权限节点）、更多附属炮弹组件覆盖。

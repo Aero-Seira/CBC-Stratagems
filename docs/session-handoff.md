@@ -2,32 +2,32 @@
 
 > 本文件仅记录**当前工作区动态状态与下一次会话的即时切入点**。
 > - 架构与技术规范：[`design.md`](../design.md)
-> - 代码地图、路线图与完整验收清单：[`docs/implementation-plan.md`](implementation-plan.md)
+> - 代码地图、v0.2.0 开发计划与验收清单：[`docs/implementation-plan.md`](implementation-plan.md)
 > - 开发红线与协作规则：[`AGENT.md`](../AGENT.md)
 
 ---
 
 ## 当前仓库状态
 
-- **分支**：`main`（已包含统一时间线火力调度重建、四区编辑器二轮迭代、文档体系重构及 P1.2 技术债清理）。
-- **构建状态**：`./gradlew clean build` 已通过；`compat/cbc/` 之外零 CBC 内部类导入。
-
-### 本轮已完成事项
-
-1. **规划与文档重构**：新建 `README.md`，重构 `AGENT.md`、`design.md`、`docs/implementation-plan.md` 与本交接文档，全部与当前代码实现对齐并确立 Phase 1–4 路线图。
-2. **Phase 1（P1.2）技术债清理**：
-   - `StratagemMarkerOverlay` 接入 `RegisterClientReloadListenersEvent`，`F3+T` 同步热重载 `marker_overlay`。
-   - `StratagemValidator` 的 CBC `ProjectileBlock`/`FuzeItem` 判定收口到 `CbcProjectileCatalog`，恢复 `compat/cbc/` 严格包隔离。
-   - `StratagemMarkerEntity` 使用 `StratagemFirePlan.CODEC` + `NbtOps.INSTANCE` 持久化 `fire_plan_snapshot`。
-   - `StratagemMarkerRenderer` 移除失效的 `stratagem_marker.png` 引用，改为返回 `BeaconRenderer.BEAM_LOCATION`。
+- **分支**：`main`（已推送基线 `00eb707`，含统一时间线重建、四区编辑器、文档重构与 P1.2 技术债清理）。
+- **构建状态**：`./gradlew clean build` 通过；`compat/cbc/` 之外零 CBC 内部类导入。
+- **规划状态**：已确立 **v0.2.0 初版可玩版本（内容展示优先）** 开发计划（全战备独立冷却、Debug 无冷却模式、暂缓生存模式闭环、支持纯 CBC 13 战备基座 + Warium 可选爆炸联动）。
 
 ## 下一次会话建议切入点
 
-1. **执行 0.1.0 游戏内手工验收（P1.1）**
-   - 对照 [`docs/implementation-plan.md` §5](implementation-plan.md#5-核心验收与回归测试清单) 过一遍游戏内回归测试（包含 `F3+T` 热重载与 Marker 存档恢复）。
-2. **推进 Phase 1（P1.3）：输入面板 HUD 主题化与基础音频补齐**
-   - 升级 `StratagemInputClient.onRenderGui` 接入 `StratagemUiTheme` 并展示候选战备列表、前缀高亮与冷却状态。
-   - 补齐 `sounds.json` 的 9 个默认音效资源。
+按 [`docs/implementation-plan.md` §4.3](implementation-plan.md#43-开发迭代拆解sprint-15) 顺序推进 **v0.2.0**：
+
+1. **Sprint 1**：实现 `throwerYaw` 传递与 `relative_to_thrower` 相对坐标系（协议升至 `7`）、`debug.noCooldown` / `cooldownMultiplier` 服务端配置、创造栏动态绑定许可证及 `unlock` / `resetcooldown` 命令。
+2. **Sprint 2**：重构 `StratagemInputClient` 为 HD2 风格左侧战备呼叫列表 HUD（接入 `StratagemUiTheme` + `F3+T` 热重载），补齐 9 个默认音效与战备图标。
+3. **Sprint 3**：完成 NeoForge `1.21.1` 上 `Warium CE` / `CBC: Warium Projectiles` 制品与炮弹 ID 调研，接入条件加载机制。
+4. **Sprint 4–5**：落地 13 个纯 CBC 内置战备与 Warium 联动战备 JSON，完成弹道实机调参与 v0.2.0 验收。
+
+## 爆炸视听回归的实机复核
+
+- 固定音量，在同一听点依次预览 `500kg`、`fission`、`fusion`。聚变可用 `/cbcstratagems debug impactfx fusion ~80 ~ ~` 区分闪光时的短促电弧噼啪声和随后抵达的雷击爆音。听完整段裂变（15 秒）和聚变（20 秒），确认冲击波抵达时只有一次雷击，随后低频余震连续衰减至消失。
+- 在平地执行 `/cbcstratagems debug impactfx 500kg ~30 ~ ~`，从侧面观察。约第 5 秒看烟头是否连贯、略向下风侧偏，暖灰烟是否仍占主体。约第 9–12 秒看下部烟柱是否逐渐收窄、贴地扬尘是否先于上部烟团散去。
+- 第一人称静止时执行 `/execute anchored eyes positioned ^ ^ ^ run cbcstratagems debug impactfx fission ~110 ~ ~`，再将预设和距离换为 `fusion ~155 ~ ~`。耳鸣应紧接在爆音峰值之后出现，两种核爆均在冲击波抵达后第 4 tick（200 毫秒）开始耳鸣。向外再移一格应只听见爆音。连续触发并将「屏幕效果」从 100% 调到 50%、0%，检查音量变化和单实例播放。分别在耳鸣开始前和播放中退出世界或按 F3+T，检查清理后是否安静。
+- 在平地预览 `380mm`、`500kg`，观察向上消散的火线、落地碎屑及 380mm 的黑烟尾迹（8–12 秒）。并排对照核爆的白色蘑菇云与凝结环，观察白屏恢复时星芒是否连续，及其在裂变约 230 tick、聚变约 285 tick 时的收尾。爆炸过程中可转动视角经过画面边缘，并用 F3+T 检查重载。
 
 ## 常用构建命令
 
