@@ -4,11 +4,14 @@
 #moj_import <fog.glsl>
 
 uniform sampler2D Sampler0;
+uniform sampler2D WorldDepth;
+uniform mat4 ProjMat;
+uniform int HasWorldDepth;
 uniform float FogStart;
 uniform float FogEnd;
 uniform vec4 FogColor;
 in vec4 pages;
-in vec2 phase;
+in vec3 phase;
 in vec4 lighting;
 in float distanceToEye;
 out vec4 pixel;
@@ -19,8 +22,18 @@ void main() {
     // Interpolate covered area and radiance together to keep torn edges free of dark fringes.
     vec2 weights = vec2(older.a * (1.0-phase.x), newer.a * phase.x);
     float area = weights.x + weights.y;
+    if (area <= 0.0) discard;
     float alpha = area * lighting.a * transmission();
-    if (alpha < 0.001) discard;
+    if (HasWorldDepth != 0) {
+        // Compare in view-space blocks. The copied depth is independent of these color-only quads.
+        float worldZ = texelFetch(WorldDepth, ivec2(gl_FragCoord.xy), 0).r;
+        if (worldZ < 1.0) {
+            float surface = ProjMat[3][2] / (2.0 * worldZ - 1.0 + ProjMat[2][2]);
+            float gap = surface - 1.0 / gl_FragCoord.w;
+            alpha *= smoothstep(0.0, max(0.12, 3.0 * phase.z), gap);
+        }
+    }
+    if (alpha <= 0.0) discard;
     vec3 pigment = (older.rgb*weights.x + newer.rgb*weights.y) / area;
     vec3 skyFill = mix(pigment, vec3(.81, .83, .86), .30 * phase.y);
     pixel = linear_fog(vec4(skyFill * lighting.rgb, alpha), distanceToEye, FogStart, FogEnd, FogColor);

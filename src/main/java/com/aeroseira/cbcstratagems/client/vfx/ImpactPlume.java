@@ -75,8 +75,9 @@ final class ImpactPlume {
         Vec3 eye = mc.gameRenderer.getMainCamera().getPosition();
         arrivalTick = preset.nuclear() ? Integer.MAX_VALUE : (int) Math.ceil(pos.distanceTo(eye) / SOUND_SPEED);
         checkArrival(eye);
-        // Include the early camera-facing corona even when the impact center is off-screen.
+        // Include the early camera-facing corona and the outermost sampled debris arc.
         double extent = Math.max(groundRing + 10, radius * (preset.nuclear() ? 11 : 4));
+        for (var trail : trails) extent = Math.max(extent, trail.extent());
         bounds = new AABB(pos, pos.add(0, height, 0)).inflate(extent);
     }
 
@@ -124,6 +125,15 @@ final class ImpactPlume {
         return preset == StrikeImpactVfxPreset.HEAVY ? 38 * variation.durationScale : duration * .59;
     }
 
+    double debrisFloor(double angle, double distance) {
+        // The large landing arcs continue beyond the dust ring's sampled terrain.
+        if (preset != StrikeImpactVfxPreset.HEAVY && distance > groundRing) {
+            double surface = ground.surfaceHeight(level, pos, Math.cos(angle)*distance, Math.sin(angle)*distance);
+            if (Double.isFinite(surface)) return surface;
+        }
+        return ground.offset(angle, distance);
+    }
+
     private double superHeavyBaseDecay() {
         return smooth(((double) age / duration - .32) / .48);
     }
@@ -131,6 +141,10 @@ final class ImpactPlume {
     double rise(double tick) {
         if (preset == StrikeImpactVfxPreset.SUPER_HEAVY) {
             return .42*easeOut(tick/48) + .58*easeOut(tick/(duration*.53));
+        }
+        if (preset.nuclear()) {
+            // The initial thermal lift leads into the same long climb to full height.
+            return .30*easeOut(tick/(duration*.30)) + .70*easeOut(tick/(duration*.51));
         }
         return easeOut(tick / (duration * .51));
     }
@@ -142,16 +156,17 @@ final class ImpactPlume {
         boolean superHeavy = preset == StrikeImpactVfxPreset.SUPER_HEAVY;
         double fire = Math.clamp(1.0 - (double) age/fireTicks, 0, 1);
         double release = .09 + .91*(1-smooth((t-.46)/.52));
+        if (superHeavy) release = 1 - smooth((t-.46)/.54);
         double plumeAge = age / variation.durationScale;
         double afterStrike = smooth((age-6)/13.);
         weights[Layer.FIREBALL.ordinal()] = mushroom ? (9+36*afterStrike)*fire : 24*(1-easeOut(age/(24*variation.burnScale)));
         weights[Layer.SPARKS.ordinal()] = 11*(1-easeOut(age/19.)) + (preset.nuclear() && t>.50 ? .65*release : 0);
-        double dust = mushroom ? 12*(1-easeOut(age/waveTicks())) : 12*(1-easeOut(plumeAge/42.));
+        double dust = mushroom ? 12*(1-easeOut(age/waveTicks())) : 12*(1-easeOut(plumeAge/35.));
         weights[Layer.SKIRT.ordinal()] = ground.connected ? dust : 0;
         // 380mm sends most residual smoke upward in a tall rising plume instead of pooling in a flat heap on the ground.
         double base = superHeavy ? 4.2*(1-superHeavyBaseDecay()) : 2.5;
-        weights[Layer.BASE.ordinal()] = heavy ? 3.5*(1-easeOut(plumeAge/36.)) : (ground.connected && mushroom ? base*release : 0);
-        weights[Layer.COLUMN.ordinal()] = heavy ? 17*smooth((age-1)/6.)*(1-easeOut(plumeAge/52.))
+        weights[Layer.BASE.ordinal()] = heavy ? 3.5*(1-easeOut(plumeAge/30.)) : (ground.connected && mushroom ? base*release : 0);
+        weights[Layer.COLUMN.ordinal()] = heavy ? 17*smooth((age-1)/6.)*(1-easeOut(plumeAge/42.))
                 : mushroom ? afterStrike*((superHeavy ? 11 : 7)+10*fire)*release : 0;
         weights[Layer.CROWN.ordinal()] = superHeavy ? (5.5+4*fire)*smooth((t-.05)/.11)*(1-smooth((t-.38)/.42))
                 : preset.nuclear() ? (9.5+5*fire)*smooth((t-.056)/.12)*release : 0;
@@ -208,7 +223,7 @@ final class ImpactPlume {
         int trailBudget = requests == 0 ? 0 : (count*trailRequests + requests/2)/requests;
         if (trailBudget>0) {
             int slot = age%trails.length;
-            // Give each live streak its base puffs before spending extra slots on tip interpolation and sparks.
+            // Give each live streak one sample before filling in its wake.
             for (int pass=0; pass<3 && trailBudget>0; pass++) {
                 for (int i=0; i<trails.length && trailBudget>0; i++) {
                     var trail = trails[(slot+i)%trails.length];
@@ -249,12 +264,14 @@ final class ImpactPlume {
         // Occasional larger rolls break the silhouette of the plume.
         double scale = .55 + 1.35*Math.pow(random.nextDouble(), 2.1);
         int ticks = preset == StrikeImpactVfxPreset.HEAVY ? life : (int)Math.round(life*between(.65,1.35));
+        // Late upper rolls may outlive the emitter, up to 2.8 seconds after release ends.
+        if (preset == StrikeImpactVfxPreset.SUPER_HEAVY) ticks = Math.min(ticks, duration + 56 - age);
         return particle(type, angle, radius, y, speed, lift, wind, Math.min(24,size*scale), ticks);
     }
 
     private int gunpowderLife() {
-        // Stagger the final wisps over 8–12 seconds from the impact, including late column births.
-        return 160 + random.nextInt(81) - age;
+        // Share a strike-wide clearing time. Later column births get the remainder of the tail.
+        return duration - age - random.nextInt(preset.tailTicks / 2);
     }
 
     ImpactParticle particle(SimpleParticleType type, double angle, double radius, double y,
@@ -262,9 +279,12 @@ final class ImpactPlume {
         double c = Math.cos(angle), s = Math.sin(angle);
         var p = ImpactParticle.create(level, type, pos.x + c*radius, pos.y + y, pos.z + s*radius,
                 c*speed + windX*wind, lift, s*speed + windZ*wind);
+        if (preset == StrikeImpactVfxPreset.HEAVY) life = Math.min(life, duration - age);
         p.configure(size, life, windX, windZ);
         variation.tint(p, 1, 1, 1);
-        p.weather(smooth(((double)age/duration-.48)/.52));
+        double maturity = (double) age / duration;
+        p.weather(preset == StrikeImpactVfxPreset.SUPER_HEAVY
+                ? smooth((maturity-.42)/.51) : smooth((maturity-.48)/.52));
         StrikeImpactVfx.track(p);
         return p;
     }
@@ -384,7 +404,7 @@ final class ImpactPlume {
                 : ModParticleTypes.DUST;
         var p = puff(type.get(), angle, r, ground.offset(angle, r) + size*(.38+.46*bank),
                 between(.001, .025), between(.012, .054), .22, size,
-                (capRadius==0 ? (int) between(82, 128) : (int)(preset.tailTicks*.56)));
+                (capRadius==0 ? (int) between(58, 86) : (int)(preset.tailTicks*.56)));
         if (type == ModParticleTypes.SMOKE) {
             float soot = (float) between(.38, .52);
             variation.tint(p, soot, soot * .96f, soot * .93f);
@@ -432,7 +452,7 @@ final class ImpactPlume {
             double y = (ground.connected ? ground.offset(angle, r) : 0) + between(1.2, 4.8);
             var type = random.nextDouble() < .82 ? ModParticleTypes.SMOKE.get() : ModParticleTypes.DUST.get();
             var p = puff(type, angle, r, y, between(.06, .22), between(.16, .42), .55,
-                    between(1.85, 3.4), (int) between(125, 195));
+                    between(1.85, 3.4), (int) between(78, 117));
             if (type == ModParticleTypes.SMOKE.get()) {
                 float soot = (float) between(.34, .48);
                 variation.tint(p, soot, soot * .98f, soot * .96f);
@@ -580,7 +600,9 @@ final class ImpactPlume {
         double y = height*rise*vault + .72*tube*Math.sin(phase);
         boolean hero = !lower && random.nextDouble() < .095;
         double size = outer*(hero ? between(.24, .33) : lower ? between(.095,.18) : between(.13,.24));
-        boolean glowing = lower && random.nextDouble() < .92*(1-smooth((t-.26)/.67));
+        // Let heat show through the filled center while the upper rim stays ivory.
+        double hotShare = lower ? .92 : rim ? 0 : (fusion ? .18 : .32);
+        boolean glowing = hotShare > 0 && random.nextDouble() < hotShare*(1-smooth((t-.26)/.67));
         double sunlight = .56*Math.sin(phase) + .29*Math.cos(angle-bearing) + .12*scallop;
         // Nuclear caps favor bright ivory/white cloud mass (highest on fusion).
         double whiteCut = fusion ? -.48 : -.28;

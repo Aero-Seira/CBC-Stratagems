@@ -78,7 +78,7 @@ final class ImpactGeometry extends RenderType {
     static void render(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_WEATHER
                 && event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) return;
-        SCENE_COPY.discardIfResized(Minecraft.getInstance().getMainRenderTarget(), shockShader);
+        if (SCENE_COPY.resized(Minecraft.getInstance().getMainRenderTarget())) releaseSceneCopy();
         if (StrikeImpactVfx.active.isEmpty() && !StrikeImpactVfx.hasParticles()) return;
         var renderer = event.getLevelRenderer();
         var scene = renderer.getParticlesTarget();
@@ -126,17 +126,15 @@ final class ImpactGeometry extends RenderType {
     }
 
     private static void setForegroundLayers(RenderTarget clouds, RenderTarget translucent) {
+        // Vanilla leaves the previous cloud target intact when the player disables clouds.
+        if (Minecraft.getInstance().options.getCloudsType() == CloudStatus.OFF) clouds = null;
         setForegroundLayers(cloudShader, clouds, translucent);
         setForegroundLayers(opticalShader, clouds, translucent);
         setForegroundLayers(shockShader, clouds, translucent);
-        // Vanilla leaves the previous cloud target intact when the player disables clouds.
-        if (clouds != null && Minecraft.getInstance().options.getCloudsType() == CloudStatus.OFF) {
-            shockShader.safeGetUniform("ResolvedScene").set(2);
-        }
     }
 
     private static void setForegroundLayers(ShaderInstance shader, RenderTarget clouds, RenderTarget translucent) {
-        shader.safeGetUniform("ResolvedScene").set(clouds == null ? 0 : 1);
+        shader.safeGetUniform("ResolvedScene").set(clouds != null ? 1 : translucent != null ? 2 : 0);
         shader.setSampler("CloudDepth", clouds == null ? null : clouds.getDepthTextureId());
         shader.setSampler("CloudColor", clouds == null ? null : clouds.getColorTextureId());
         shader.setSampler("TranslucentDepth", translucent == null ? null : translucent.getDepthTextureId());
@@ -146,8 +144,12 @@ final class ImpactGeometry extends RenderType {
     private static void draw(RenderLevelStageEvent event) {
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         var poses = event.getPoseStack();
-        if (StrikeImpactVfx.hasParticles()) {
-            StrikeImpactVfx.renderParticles(BUFFER.getBuffer(PARTICLES), event.getCamera(), event.getFrustum(), partial);
+        int depth = 0;
+        if (StrikeImpactVfx.collectVisible(event.getCamera(), event.getFrustum(), partial)) {
+            depth = SCENE_COPY.captureDepth(Minecraft.getInstance().getMainRenderTarget());
+            cloudShader.setSampler("WorldDepth", depth != 0 ? depth : null);
+            cloudShader.safeGetUniform("HasWorldDepth").set(depth != 0 ? 1 : 0);
+            StrikeImpactVfx.renderParticles(BUFFER.getBuffer(PARTICLES), event.getCamera(), partial);
             BUFFER.endBatch(PARTICLES);
         }
         for (var fx : StrikeImpactVfx.active) {
@@ -173,9 +175,9 @@ final class ImpactGeometry extends RenderType {
                 double energy = ImpactFeedback.pulse(fx.preset, age)*gain;
                 if (energy > .001) {
                     double u = age/fx.preset.glareTicks;
-                    double scale = radius*(1.9+1.35*(1-ImpactPlume.smooth(u)))*(.58+.42*ImpactPlume.easeOut(age/7));
-                    double height = fx.preset.capRadius == 0 ? radius*.24 : fx.fireballHeight(age);
-                    Vec3 near = offset.normalize().scale(-radius*.60);
+                    double scale = radius*(.65 + .45*(1-ImpactPlume.smooth(u)));
+                    double height = radius*.18;
+                    Vec3 near = offset.normalize().scale(-Math.min(radius*.05, offset.length()*.1));
                     poses.translate(near.x, height+near.y, near.z);
                     poses.mulPose(event.getCamera().rotation());
                     var m = poses.last().pose();
@@ -190,7 +192,12 @@ final class ImpactGeometry extends RenderType {
         // The snapshot now includes the fireball, suspended dust, glare and clouds.
         for (int i = 0; i < StrikeImpactVfx.active.size(); i++) {
             var fx = StrikeImpactVfx.active.get(i);
-            if (fx.preset.nuclear() && event.getFrustum().isVisible(fx.bounds)) dome(event, fx, partial);
+            if (fx.preset.nuclear() && event.getFrustum().isVisible(fx.bounds)) {
+                double radius = fx.shockRadius(Math.max(0, fx.age-1+partial));
+                if (radius < .05 || radius >= fx.shockRange) continue;
+                if (depth == 0) depth = SCENE_COPY.captureDepth(Minecraft.getInstance().getMainRenderTarget());
+                dome(event, fx, radius, depth);
+            }
         }
     }
 
@@ -267,24 +274,31 @@ final class ImpactGeometry extends RenderType {
         }
     }
 
+    private static void releaseSceneCopy() {
+        if (cloudShader != null) cloudShader.setSampler("WorldDepth", null);
+        if (shockShader != null) {
+            shockShader.setSampler("SceneDepth", null);
+            shockShader.setSampler("SceneColor", null);
+        }
+        SCENE_COPY.release();
+    }
+
     static void releaseShockwave() {
-        SCENE_COPY.release(shockShader);
+        releaseSceneCopy();
         if (screenTriangle != null) screenTriangle.close();
         screenTriangle = null;
     }
 
-    private static void dome(RenderLevelStageEvent event, ImpactPlume fx, float partial) {
-        // Like a moving entity the shell interpolates from the previous simulation tick to this one.
-        // Thus the whole sub-tick crossing is displayed on the tick that dispatched the sound.
-        double radius = fx.shockRadius(Math.max(0, fx.age-1+partial));
-        if (radius < .05 || radius >= fx.shockRange) return;
+    private static void dome(RenderLevelStageEvent event, ImpactPlume fx, double radius, int depth) {
         var eye = event.getCamera().getPosition();
         double inside = radius - eye.distanceTo(fx.pos);
         double opacity = fx.intensity * (1-ImpactPlume.smooth(inside/6))
                 * (1-ImpactPlume.smooth((radius/fx.shockRange-.90)/.10));
         if (opacity <= 0) return;
         var target = Minecraft.getInstance().getMainRenderTarget();
-        boolean copied = SCENE_COPY.capture(target, shockShader);
+        int color = depth != 0 ? SCENE_COPY.captureColor() : 0;
+        shockShader.setSampler("SceneDepth", depth != 0 ? depth : null);
+        shockShader.setSampler("SceneColor", color != 0 ? color : null);
         if (screenTriangle == null) {
             var vertices = Tesselator.getInstance().begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION);
             vertices.addVertex(-1, -1, 0);
@@ -306,7 +320,7 @@ final class ImpactGeometry extends RenderType {
             shockShader.safeGetUniform("GrainPhase").set(fx.variation.grainX, fx.variation.grainY);
             shockShader.safeGetUniform("Strength").set((float)opacity);
             shockShader.safeGetUniform("Fusion").set(fx.preset == StrikeImpactVfxPreset.FUSION ? 1f : 0f);
-            shockShader.safeGetUniform("HasScene").set(copied ? 1 : 0);
+            shockShader.safeGetUniform("HasScene").set(color != 0 ? 1 : 0);
             shockShader.apply();
             screenTriangle.draw();
         } finally {

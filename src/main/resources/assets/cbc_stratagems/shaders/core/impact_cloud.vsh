@@ -13,13 +13,13 @@ uniform mat4 ModelViewMat;
 uniform mat4 ProjMat;
 uniform int FogShape;
 out vec4 pages;
-out vec2 phase;
+out vec3 phase;
 out vec4 lighting;
 out float distanceToEye;
 
 void main() {
     pages = vec4(UV0, vec2(UV1) / 32767.0);
-    phase = Normal.xy;
+    phase = Normal;
     lighting = Color * texelFetch(Sampler2, UV2 / 16, 0);
     distanceToEye = fog_distance(Position, FogShape);
     gl_Position = (ProjMat * ModelViewMat) * vec4(Position, 1.0);

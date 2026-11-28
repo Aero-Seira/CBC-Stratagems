@@ -37,8 +37,15 @@ final class ImpactVariation {
         lobePhase = random.nextDouble(TAU);
         scallopPhase = random.nextDouble(TAU);
 
-        trailCount = random.nextInt(preset == StrikeImpactVfxPreset.HEAVY ? 12 : 10, 17);
-        landingCount = random.nextInt((int) Math.ceil(.15 * trailCount), trailCount / 4 + 1);
+        trailCount = switch (preset) {
+            case HEAVY -> random.nextInt(4, 10);
+            case SUPER_HEAVY -> random.nextInt(5, 12);
+            case FISSION -> random.nextInt(10, 19);
+            case FUSION -> random.nextInt(13, 23);
+        };
+        int minLanding = (15 * trailCount + 99) / 100;
+        int maxLanding = 30 * trailCount / 100;
+        landingCount = random.nextInt(minLanding, maxLanding + 1);
         landingOffset = random.nextInt(trailCount);
         fanElevation = random.nextDouble(-.075, .075);
         fanSpread = random.nextDouble(.86, 1.14);
@@ -69,6 +76,11 @@ final class ImpactVariation {
         };
         blastPitch = (float) random.nextDouble(1 - detune, 1 + detune);
         plasmaPitch = (float) random.nextDouble(.94, 1.06);
+    }
+
+    // Evenly space the sampled landing clods around the fan, with a per-strike offset.
+    boolean landingTrail(int index) {
+        return (index * landingCount + landingOffset) % trailCount < landingCount;
     }
 
     // Closed harmonics keep the silhouette continuous around the full circumference.

@@ -23,8 +23,10 @@ public final class StrikeImpactVfx {
     static final List<ImpactPlume> active = new ArrayList<>(MAX_INSTANCES);
     private static final List<ImpactParticle> particles = new ArrayList<>(MAX_PARTICLES);
     private static final List<ImpactParticle> visible = new ArrayList<>(MAX_PARTICLES);
+    private static final ImpactDensity density = new ImpactDensity();
     private static final Comparator<ImpactParticle> FAR_FIRST =
-            Comparator.comparingDouble(ImpactParticle::sortDistance).reversed();
+            Comparator.comparingDouble(ImpactParticle::viewDepth).reversed().thenComparingLong(p -> p.id);
+    private static final Comparator<ImpactParticle> BIRTH_ORDER = Comparator.comparingLong(p -> p.id);
     private static final int[] requests = new int[MAX_INSTANCES];
     private static ClientLevel world;
     static long clock;
@@ -49,6 +51,7 @@ public final class StrikeImpactVfx {
         ImpactGeometry.releaseShockwave();
         ImpactFeedback.clearSound();
         particles.clear();
+        density.clear();
         visible.clear();
         active.clear();
         clock = 0;
@@ -74,17 +77,30 @@ public final class StrikeImpactVfx {
     }
 
     static void enqueue(ImpactParticle particle, Camera camera, float partial) {
-        particle.measureDistance(camera.getPosition(), partial);
-        visible.add(particle);
+        particle.measureDepth(camera, partial);
+        if (particle.viewDepth() > .05) visible.add(particle);
     }
 
-    static void renderParticles(VertexConsumer out, Camera camera, Frustum frustum, float partial) {
+    static boolean collectVisible(Camera camera, Frustum frustum, float partial) {
         for (var p : particles) {
             if (p.isAlive() && frustum.isVisible(p.getRenderBoundingBox(partial))) {
                 enqueue(p, camera, partial);
             }
         }
+        return !visible.isEmpty();
+    }
+
+    static void renderParticles(VertexConsumer out, Camera camera, float partial) {
         visible.sort(FAR_FIRST);
+        // Group almost coplanar planes after the exact sort. A pairwise epsilon comparator is
+        // non-transitive, and rounding camera-relative depth changes bins as the camera travels.
+        for (int first = 0; first < visible.size();) {
+            double far = visible.get(first).viewDepth();
+            int end = first + 1;
+            while (end < visible.size() && far - visible.get(end).viewDepth() < 1.0 / 32) end++;
+            if (end > first + 1) visible.subList(first, end).sort(BIRTH_ORDER);
+            first = end;
+        }
         for (var p : visible) p.draw(out, camera, partial);
         visible.clear();
     }
@@ -99,7 +115,13 @@ public final class StrikeImpactVfx {
             p.tick();
             return !p.isAlive();
         });
-        if (active.isEmpty()) return;
+        if (!active.isEmpty()) tickPlumes(mc);
+        density.clear();
+        for (var puff : particles) puff.deposit(density);
+        for (var puff : particles) puff.sample(density);
+    }
+
+    private static void tickPlumes(Minecraft mc) {
         int divisor = switch (mc.options.particles().get()) {
             case ALL -> 1;
             case DECREASED -> 2;

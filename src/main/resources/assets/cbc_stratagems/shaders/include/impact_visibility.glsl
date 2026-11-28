@@ -9,9 +9,9 @@ uniform sampler2D TranslucentColor;
 // contributed its color in the Fabulous resolve. Preserve its coverage.
 float transmissionAt(ivec2 p, float depth) {
     if (ResolvedScene == 0) return 1.0;
-    float cloud = ResolvedScene == 1 && depth > texelFetch(CloudDepth,p,0).r ? texelFetch(CloudColor,p,0).a : 0.0;
+    if (ResolvedScene == 1 && depth > texelFetch(CloudDepth,p,0).r && texelFetch(CloudColor,p,0).a > 0.0) return 0.0;
     float glass = depth > texelFetch(TranslucentDepth,p,0).r ? texelFetch(TranslucentColor,p,0).a : 0.0;
-    return (1.0-cloud)*(1.0-glass);
+    return 1.0-glass;
 }
 
 float transmission() {

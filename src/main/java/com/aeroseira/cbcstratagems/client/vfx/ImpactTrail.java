@@ -11,67 +11,112 @@ import java.util.SplittableRandom;
  * while a small subset (~20%) are heavy ballistic clods that arc back to the ground.
  */
 final class ImpactTrail {
-    private final int launch, flightTicks;
-    private final double angle, startRadius, startY, speed, lift, drag, bend;
-    private final boolean stone, ember, lands;
+    private final int launch, flightTicks, sparkPeriod, sparkPhase, sparkBurst;
+    private final double angle, startRadius, startY, speed, lift, drag, bend, widthScale;
+    private final boolean heavy, stone, lands, lofted, initialNuclear;
+
+    private final double wakeWidthScale, wakeLifeScale, heat, burnDuration;
+    private final float wakeShade, warmth;
 
     ImpactTrail(int index, int count, ImpactPlume plume, SplittableRandom random) {
-        boolean heavy = plume.preset == StrikeImpactVfxPreset.HEAVY;
+        heavy = plume.preset == StrikeImpactVfxPreset.HEAVY;
         boolean grounded = plume.ground.connected;
         var variation = plume.variation;
-        // Distribute the exact sampled number of landing clods evenly through the fan.
-        lands = grounded && (index * variation.landingCount + variation.landingOffset) % count < variation.landingCount;
-        // Punch almost all streaks out immediately on detonation so impact feels violent and instantaneous.
-        launch = lands ? 1 + random.nextInt(3) : (index < (count * 3) / 4 ? 0 : 1 + random.nextInt(2));
+        lands = grounded && variation.landingTrail(index);
+        // Reserve the last skyward ray for a secondary ejection. Landing slots are never adjacent.
+        int lastSkyward = grounded && variation.landingTrail(count - 1) ? count - 2 : count - 1;
+        lofted = !heavy && index == lastSkyward;
+        boolean nuclear = plume.preset.nuclear();
+        if (lofted) launch = nuclear ? random.nextInt(20, 33) : random.nextInt(12, 22);
+        else if (lands) launch = 1 + random.nextInt(heavy ? 3 : 9);
+        else launch = heavy && index >= (count * 3) / 4 ? 1 + random.nextInt(2) : 0;
+        initialNuclear = nuclear && launch == 0;
         // The golden angle separates the leading rays as well as the full fan.
         angle = plume.bearing + index * 2.3999632297 + (random.nextDouble() - .5) * .22;
         double tierScale = switch (plume.preset) {
             case HEAVY -> 1.00;
-            case SUPER_HEAVY -> 1.32;
-            case FISSION -> 1.65;
-            case FUSION -> 1.95;
+            case SUPER_HEAVY -> 1.68;
+            case FISSION -> 2.35;
+            case FUSION -> 3.00;
         };
+        widthScale = heavy ? 1 : .32 + .72 * tierScale;
         stone = random.nextBoolean();
-        ember = random.nextDouble() < (heavy ? .55 : .70);
+        boolean ember = lofted || random.nextDouble() < (heavy ? .55 : .58 + .14 * tierScale);
+        // Derive appearance from the sampled bearing without advancing the shared trajectory RNG.
+        var profile = new SplittableRandom(Double.doubleToLongBits(angle));
+        wakeWidthScale = profile.nextDouble(.72, 1.32);
+        wakeLifeScale = profile.nextDouble(.78, 1.24);
+        wakeShade = (float) profile.nextDouble(.87, 1.08);
+        warmth = (float) profile.nextDouble(-.035, .055);
+        heat = ember && (lofted || profile.nextDouble() >= .16) ? profile.nextDouble(.30, 1.0) : 0;
+        burnDuration = profile.nextDouble(.24, .47) + .25 * heat;
+        sparkPeriod = profile.nextInt(3, 8);
+        sparkPhase = profile.nextInt(sparkPeriod);
+        sparkBurst = heat > .72 ? 2 : 1;
 
         if (lands) {
-            double elevation = .65 + variation.fanElevation + (random.nextDouble() - .5) * .42 * variation.fanSpread;
-            double velocity = (1.75 + random.nextDouble() * .95) * Math.sqrt(tierScale);
+            double elevation = (heavy ? .65 : .97) + variation.fanElevation
+                    + (random.nextDouble() - .5) * .42 * variation.fanSpread;
+            double launchRoll = random.nextDouble();
             startRadius = .6 + random.nextDouble() * .9;
             startY = .85;
-            speed = velocity * Math.cos(elevation);
-            lift = velocity * Math.sin(elevation);
+            if (heavy) {
+                bend = .135 + random.nextDouble() * .04;
+                double velocity = 1.75 + .95 * launchRoll;
+                speed = velocity * Math.cos(elevation);
+                lift = velocity * Math.sin(elevation);
+            } else {
+                // Stretch time along the same arc. At hangTime the clod returns to launch height.
+                double range = plume.preset.ring * (1.35 + .45 * launchRoll);
+                double hangTime = nuclear ? random.nextDouble(96, 145) : random.nextDouble(65, 96);
+                speed = range / hangTime;
+                lift = speed * Math.tan(elevation);
+                bend = 2 * lift / hangTime;
+            }
             drag = 1.0;
-            bend = .135 + random.nextDouble() * .04;
             int t = 1;
-            while (height(t) > plume.ground.offset(angle, radius(t))) {
+            while (height(t) > plume.debrisFloor(angle, radius(t))) {
                 t++;
             }
             flightTicks = t;
             return;
         }
 
+        if (lofted) {
+            // Emerge from the rising fireball and burn out while still climbing above its crown.
+            flightTicks = nuclear ? random.nextInt(130, 148) : random.nextInt(85, 98);
+            startRadius = plume.radius * random.nextDouble(.18, .35);
+            startY = plume.fireballHeight(launch) * .65;
+            double climb = plume.height * random.nextDouble(1.05, 1.35);
+            speed = plume.preset.ring * random.nextDouble(.85, 1.15) / flightTicks;
+            drag = 1;
+            bend = 1.7 * climb / (flightTicks * flightTicks);
+            lift = climb / flightTicks + .5 * bend * flightTicks;
+            return;
+        }
+
         // Strongly skyward fan on ground strikes, matching CBC's upward slamming splash; wider fan in mid-air.
-        double center = grounded ? (heavy ? 1.03 : .97) : .475;
-        double spread = grounded ? (heavy ? .74 : .78) : 1.45;
+        double center = grounded ? (heavy ? 1.03 : .90) : (heavy ? .475 : .72);
+        double spread = grounded ? (heavy ? .74 : .82) : (heavy ? 1.45 : 1.02);
         double elevation = center + variation.fanElevation + (random.nextDouble() - .5) * spread * variation.fanSpread;
         double velocity = (2.55 + random.nextDouble() * 1.75) * tierScale;
         startRadius = (.45 + random.nextDouble() * 1.15) * (heavy ? 1.0 : 1.15);
         startY = grounded ? .65 + random.nextDouble() * .85 : (random.nextDouble() - .5) * 1.6;
         speed = velocity * Math.cos(elevation) * (heavy ? .84 : .94);
-        lift = velocity * Math.sin(elevation);
-        drag = .84 + random.nextDouble() * .05;
+        lift = velocity * Math.sin(elevation) * (initialNuclear ? 1.07 : 1);
+        drag = (heavy ? .84 + random.nextDouble() * .05 : .912 + random.nextDouble() * .031)
+                + (initialNuclear ? .004 : 0);
         bend = .042 + random.nextDouble() * .026;
 
         int maxTicks = switch (plume.preset) {
             case HEAVY -> 6 + random.nextInt(4);
-            case SUPER_HEAVY -> 7 + random.nextInt(4);
-            case FISSION -> 8 + random.nextInt(4);
-            case FUSION -> 9 + random.nextInt(4);
+            case SUPER_HEAVY -> 14 + random.nextInt(4);
+            case FISSION -> 22 + random.nextInt(4);
+            case FUSION -> 27 + random.nextInt(4);
         };
         int t = 1;
         // Stop emitting before the trajectory ever turns downward toward the ground.
-        while (t < maxTicks && (!grounded || height(t + 1) > height(t) + .12)) {
+        while (t < maxTicks && ((!grounded && lift <= 0) || height(t + 1) > height(t) + .12)) {
             t++;
         }
         flightTicks = t;
@@ -91,6 +136,13 @@ final class ImpactTrail {
         return startY + lift * travel(tick) - .5 * bend * tick * tick;
     }
 
+    double extent() {
+        double top = startY + (lands ? lift * lift / (2 * bend) : Math.max(0, lift) * travel(flightTicks));
+        if (lofted) top = height(flightTicks);
+        // Leave room for free-moving tip sparks, wind drift and billboard edges.
+        return Math.max(Math.max(radius(flightTicks), -height(flightTicks)), top) + 32;
+    }
+
     boolean active(ImpactPlume plume) {
         int t = plume.age - launch;
         return t >= 0 && t < flightTicks;
@@ -98,44 +150,47 @@ final class ImpactTrail {
 
     int steps(int age) {
         int t = age - launch;
-        if (lands) return t == 0 || t % 3 == 0 ? 2 : 1;
-        return ember && t <= flightTicks / 2 ? 3 : 2;
+        if (lands) return t == 0 || brightTip(t) ? 2 : 1;
+        if (lofted) return brightTip(t) ? 2 : 1;
+        return brightTip(t) ? 3 : 2;
+    }
+
+    private boolean brightTip(int t) {
+        return heat > 0 && t < flightTicks * burnDuration && (t + sparkPhase) % sparkPeriod < sparkBurst;
     }
 
     void shed(ImpactPlume plume, SplittableRandom random, int pass) {
         int t = plume.age - launch;
-        boolean heavy = plume.preset == StrikeImpactVfxPreset.HEAVY;
         boolean superHeavy = plume.preset == StrikeImpactVfxPreset.SUPER_HEAVY;
 
         if (lands) {
+            // Reserve the first slot for the clod at launch and its intermittent sparks in flight.
+            if (!heavy && (t == 0 || brightTip(t))) pass = 1 - pass;
             double r = radius(t);
             double y = height(t);
             if (pass == 1 && t == 0) {
-                var type = stone ? ModParticleTypes.DUST : ModParticleTypes.UNDERLIT_SMOKE;
+                var type = stone ? ModParticleTypes.DUST : heat > 0 ? ModParticleTypes.UNDERLIT_SMOKE : ModParticleTypes.SMOKE;
                 var clod = plume.particle(type.get(), angle, startRadius, startY, speed, lift + bend * .5, 0,
-                        1.05, flightTicks);
-                clod.ballistic(bend, plume.pos.y + plume.ground.offset(angle, radius(flightTicks)));
+                        1.05 * widthScale, flightTicks);
+                clod.ballistic(bend, plume.pos.y + plume.debrisFloor(angle, radius(flightTicks)));
                 if (heavy || superHeavy) plume.variation.tint(clod, .46f, .43f, .41f);
                 return;
             }
             if (pass == 1) {
                 var spark = plume.particle(ModParticleTypes.SPARK.get(), angle, r, y, speed * .35,
-                        (lift - bend * t) * .42, 0, .44, 11);
-                spark.ballistic(.12, plume.pos.y + plume.ground.offset(angle, r));
+                        (lift - bend * t) * .42, 0, .44 * widthScale, 11);
+                spark.ballistic(.12, plume.pos.y + plume.debrisFloor(angle, r));
                 return;
             }
-            var type = stone && random.nextFloat() < .25f ? ModParticleTypes.DUST : ModParticleTypes.SMOKE;
-            double width = (1.55 + .45 * random.nextDouble()) * (heavy ? .82 : 1.0);
-            var smoke = plume.particle(type.get(), angle, r, y, speed * .06, .035, 1.0,
-                    width, (heavy ? 52 : 42) + random.nextInt(18));
-            if (type == ModParticleTypes.SMOKE) {
-                float tint = heavy ? .42f : superHeavy ? .48f : .78f;
-                plume.variation.tint(smoke, tint, tint * .97f, tint * .95f);
-            }
-            smoke.expandFrom(.36f, .86f);
+            double width = (1.55 + .45 * random.nextDouble()) * (heavy ? .82 : widthScale);
+            var puff = wake(plume, random, (double) t / flightTicks, r, y, speed * .06, .035, 1.0,
+                    width, (heavy ? 34 : 42) + random.nextInt(18), .25, heavy ? .42f : superHeavy ? .48f : .78f);
+            puff.expandFrom(.36f, .86f);
             return;
         }
 
+        // Stagger bright tips across the fan; even a single allocated pass can show them.
+        if (!heavy && brightTip(t)) pass = (pass + 2) % 3;
         double frac = switch (pass) {
             case 0 -> .35;
             case 1 -> .85;
@@ -145,36 +200,55 @@ final class ImpactTrail {
         double r = radius(sample);
         double y = height(sample);
         double decay = Math.pow(drag, sample);
+        double tipLift = lofted ? lift - bend * sample : lift * decay;
 
         if (pass == 2) {
             // Fast skyward spark at the leading tip that brakes and burns out high in the air.
             var spark = plume.particle(ModParticleTypes.SPARK.get(), angle, r, y,
-                    speed * decay * .68, Math.max(.22, lift * decay * .72), 0, .52 + random.nextDouble() * .28,
+                    speed * decay * .68, Math.max(.22, tipLift * .72), 0, (.52 + random.nextDouble() * .28) * widthScale,
                     7 + random.nextInt(6));
-            spark.skyward(.86f, .022);
+            spark.skyward(.86f, lofted ? 0 : .022);
             return;
         }
 
         double progress = sample / Math.max(1.0, flightTicks);
         // Conventional rounds skew heavily toward dark black soot; nukes carry paler dust/condensation.
-        var type = (plume.preset.nuclear() && stone && random.nextFloat() < .42f)
-                || (!plume.preset.nuclear() && stone && random.nextFloat() < .16f)
-                ? ModParticleTypes.DUST : ModParticleTypes.SMOKE;
-        double width = (2.15 - .60 * progress + .45 * random.nextDouble()) * (heavy ? .84 : 1.08);
-        int baseLife = heavy ? 72 : superHeavy ? 64 : 52;
-        var smoke = plume.particle(type.get(), angle, r, y,
-                speed * decay * .13, Math.max(.03, lift * decay * .10), .92,
-                width, baseLife + random.nextInt(32));
-        if (type == ModParticleTypes.SMOKE) {
-            if (heavy) {
-                float s = .37f + random.nextFloat() * .13f;
-                plume.variation.tint(smoke, s, s * .98f, s * .96f);
-            } else if (superHeavy) {
-                float s = .44f + random.nextFloat() * .15f;
-                plume.variation.tint(smoke, s, s * .97f, s * .94f);
+        double width = (2.15 - .60 * progress + .45 * random.nextDouble()) * (heavy ? .84 : widthScale);
+        int baseLife = heavy ? 43 : superHeavy ? 40 : 32;
+        float shade = heavy ? .37f + random.nextFloat() * .13f
+                : superHeavy ? .44f + random.nextFloat() * .15f : 1f;
+        var puff = wake(plume, random, progress, r, y, speed * decay * .13, Math.max(.03, tipLift * .10), .92,
+                width, baseLife + random.nextInt(heavy ? 20 : 32), plume.preset.nuclear() ? .42 : .16, shade);
+        puff.skyward(.93f, 0);
+        puff.expandFrom(.34f, (float) (.93 - .16 * progress));
+    }
+
+    private ImpactParticle wake(ImpactPlume plume, SplittableRandom random, double progress, double r, double y,
+            double drift, double rise, double wind, double width, int life, double dustChance, float shade) {
+        width *= wakeWidthScale;
+        life = (int) Math.round(life * wakeLifeScale);
+        // A small angular offset displaces just the wake sideways, bounded even near launch.
+        double jitter = random.nextDouble(-.18, .18) * width / Math.max(Math.abs(r), width);
+        double glow = heat * Math.max(0, 1 - progress / burnDuration);
+        var type = ModParticleTypes.SMOKE;
+        if (random.nextDouble() < glow) {
+            if (glow > .48 && random.nextDouble() < glow) {
+                type = plume.preset == StrikeImpactVfxPreset.FUSION ? ModParticleTypes.FUSION_FIRE : ModParticleTypes.FIRE;
+                width *= .64;
+                life = random.nextInt(5, 10);
+            } else {
+                type = ModParticleTypes.UNDERLIT_SMOKE;
+                life = Math.min(life, random.nextInt(10, 18));
             }
+        } else if (stone && random.nextDouble() < dustChance) {
+            type = ModParticleTypes.DUST;
         }
-        smoke.skyward(.93f, 0);
-        smoke.expandFrom(.34f, (float) (.93 - .16 * progress));
+        if (initialNuclear) life = (int) Math.round(life * 1.20);
+        var puff = plume.particle(type.get(), angle + jitter, r, y, drift, rise, wind, width, life);
+        if (type == ModParticleTypes.SMOKE || type == ModParticleTypes.DUST) {
+            float tint = wakeShade * (type == ModParticleTypes.DUST ? 1f : shade);
+            plume.variation.tint(puff, tint * (1 + warmth), tint * .98f, tint * (.96f - warmth));
+        }
+        return puff;
     }
 }

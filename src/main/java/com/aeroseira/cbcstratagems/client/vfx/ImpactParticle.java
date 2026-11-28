@@ -44,7 +44,10 @@ final class ImpactParticle extends TextureSheetParticle {
     private double riseHeight, spreadRadius;
     private int lightAge = -1;
     private int surfaceLight;
-    private double sortDistance;
+    private static long nextId;
+    final long id = nextId++;
+    private double viewDepth;
+    private float previousDensity, density;
     private float initialScale = .78f;
     private double floor = Double.NEGATIVE_INFINITY;
 
@@ -56,7 +59,7 @@ final class ImpactParticle extends TextureSheetParticle {
         boolean fire = type == ModParticleTypes.FIRE.get() || type == ModParticleTypes.FUSION_FIRE.get();
         boolean underlit = type == ModParticleTypes.UNDERLIT_SMOKE.get();
         emissive = spark || fire || underlit || type == ModParticleTypes.BRIGHT_CLOUD.get();
-        fadeInTicks = emissive ? 2 : 6;
+        fadeInTicks = spark ? 1.5f : fire ? 2.5f : 7;
         frames = spark ? 4 : fire || underlit ? 10 : 12;
         spin = (random.nextFloat() - .5f) * (fire ? .027f : .005f);
         roll = oRoll = (random.nextFloat() - .5f) * (fire ? 2.8f : .68f);
@@ -81,12 +84,37 @@ final class ImpactParticle extends TextureSheetParticle {
         this.windZ = windZ;
     }
 
-    void measureDistance(Vec3 eye, float partial) {
-        sortDistance = eye.distanceToSqr(Mth.lerp(partial, xo, x), Mth.lerp(partial, yo, y), Mth.lerp(partial, zo, z));
+    void measureDepth(Camera camera, float partial) {
+        Vec3 eye = camera.getPosition();
+        var forward = camera.getLookVector();
+        viewDepth = (Mth.lerp(partial, xo, x) - eye.x) * forward.x
+                + (Mth.lerp(partial, yo, y) - eye.y) * forward.y
+                + (Mth.lerp(partial, zo, z) - eye.z) * forward.z;
     }
 
-    double sortDistance() {
-        return sortDistance;
+    double viewDepth() {
+        return viewDepth;
+    }
+
+    void deposit(ImpactDensity field) {
+        if (!spark) field.deposit(x, y, z, getQuadSize(0), envelope(age) * opacity);
+    }
+
+    void sample(ImpactDensity field) {
+        field.sample(this, x, y, z);
+    }
+
+    void disperse(float layers, float outwardX, float outwardZ) {
+        previousDensity = density;
+        density = Mth.lerp(age == 0 ? 1 : .25f, density, Math.max(0, layers - 1));
+        if (spark || gravity != 0 || density == 0) return;
+        double flow = density / (2 + density);
+        // Gently entrain free smoke in the updraft. Attached crowns and rings keep their rise.
+        double drag = (plume == null ? .075 : .019) * flow;
+        double gradient = .33 / Math.max(1, Math.hypot(outwardX, outwardZ));
+        xd += drag * (windX + outwardX * gradient - xd);
+        zd += drag * (windZ + outwardZ * gradient - zd);
+        yd += drag * Math.max(0, .24 - yd);
     }
 
     void expandFrom(float scale, float opacity) {
@@ -218,7 +246,21 @@ final class ImpactParticle extends TextureSheetParticle {
     @Override
     public float getQuadSize(float partialTick) {
         float u = Math.min(1, (age + partialTick) / lifetime);
-        return quadSize * (spark ? 1 - .38f * u : (initialScale + (1.1f-initialScale)*u*(2-u) + .13f*(float)ImpactPlume.smooth((u-.55)/.45)));
+        float load = Mth.lerp(partialTick, previousDensity, density);
+        float scale = initialScale + (1.1f-initialScale)*u*(2-u) + .13f*(float)ImpactPlume.smooth((u-.55)/.45);
+        return quadSize * (spark ? 1 - .38f*u : scale * (1 - .18f*load/(2+load)));
+    }
+
+    private float envelope(float ticks) {
+        double u = ticks / lifetime;
+        double in = ImpactPlume.smooth(ticks / Math.min(fadeInTicks, .25f*lifetime));
+        double out = 1 - ImpactPlume.smooth((u - (spark ? .56 : .44)) / (spark ? .44 : .56));
+        return (float)(in * out * (1 - .85 * weathering));
+    }
+
+    static float cameraFade(double depth, float radius) {
+        // All four billboard vertices share view depth, including quads spanning the eye off-axis.
+        return (float)ImpactPlume.smooth((depth - .08) / Math.max(.60, 1.35 * radius));
     }
 
     @Override
@@ -245,30 +287,34 @@ final class ImpactParticle extends TextureSheetParticle {
         int index = (int)page;
         var first = sprites.get(index, frames-1);
         var next = sprites.get(Math.min(frames-1, index+1), frames-1);
-        float mist = (float)ImpactPlume.smooth((u-.55)/.45);
-        float fadeIn = (float)ImpactPlume.smooth((age+partial)/fadeInTicks);
-        float coverage = alpha*opacity*fadeIn*(1-mist)*(1-.85f*weathering);
+        float mist = (float)ImpactPlume.smooth((u-.40)/.60);
         float size = getQuadSize(partial);
+        float near = cameraFade(viewDepth, size * Math.max(1, skirtWidth));
+        float load = Mth.lerp(partial, previousDensity, density);
+        float coverage = alpha * opacity * envelope(age+partial) * near / (1 + .58f*load);
+        if (coverage < 1f/255) return; // NEW_ENTITY stores vertex alpha in an unsigned byte.
         var right = new Vector3f(size * (skirtWidth > 0 ? skirtWidth : 1), 0, 0).rotate(rotation);
         var up = new Vector3f(0, size * (skirtWidth > 0 ? .83f : 1), 0).rotate(rotation);
         int light = getLightColor(partial);
         for (int i = 0; i < 4; i++) {
             float sx = i < 2 ? 1 : -1;
             float sy = i == 1 || i == 2 ? 1 : -1;
-            // UV1 carries the second atlas coordinate. Normal.xy transports frame blend and sky fill.
+            // UV1 carries the second atlas coordinate. Normal packs frame blend, sky fill and contact width.
             out.addVertex(x+sx*right.x+sy*up.x, y+sx*right.y+sy*up.y, z+sx*right.z+sy*up.z)
                     .setColor(rCol, gCol, bCol, coverage)
                     .setUv(sx > 0 ? first.getU1() : first.getU0(), sy > 0 ? first.getV0() : first.getV1())
                     .setUv1(Math.round(32767*(sx > 0 ? next.getU1() : next.getU0())),
                             Math.round(32767*(sy > 0 ? next.getV0() : next.getV1())))
-                    .setLight(light).setNormal(page-index, spark ? 0 : Math.max(mist, weathering*.89f), 0);
+                    .setLight(light).setNormal(page-index, spark ? 0 : mist + (1-mist)*weathering*.89f,
+                            Math.min(1, size * .12f));
         }
     }
 
     @Override
     public AABB getRenderBoundingBox(float partial) {
-        var box = super.getRenderBoundingBox(partial);
-        return skirtWidth > 1 ? box.inflate((skirtWidth-1)*getQuadSize(partial)) : box;
+        double cx = Mth.lerp(partial, xo, x), cy = Mth.lerp(partial, yo, y), cz = Mth.lerp(partial, zo, z);
+        double extent = getQuadSize(partial) * Math.hypot(Math.max(1, skirtWidth), 1);
+        return new AABB(cx-extent, cy-extent, cz-extent, cx+extent, cy+extent, cz+extent);
     }
 
     @Override

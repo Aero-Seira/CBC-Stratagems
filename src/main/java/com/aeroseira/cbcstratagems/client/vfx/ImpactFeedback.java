@@ -112,7 +112,7 @@ final class ImpactFeedback {
 
     static double pulse(StrikeImpactVfxPreset preset, double age) {
         double u = age / preset.glareTicks;
-        return (.86 + .14*ImpactPlume.smooth(u/.10)) * (1-ImpactPlume.smooth((u-.12)/.88));
+        return 1 - ImpactPlume.smooth(u);
     }
 
     private static double nuclearFlash(boolean fusion, double age) {
@@ -159,7 +159,7 @@ final class ImpactFeedback {
                 }
             }
             double pulse = nuclear ? nuclearFlash(fusion, t)
-                    : pulse(fx.preset, Math.max(0, t-8)) * (.30+.70*ImpactPlume.smooth(t/5));
+                    : pulse(fx.preset, t);
             if (pulse <= 0) continue;
             var delta = fx.pos.subtract(camera.getPosition());
             double distance = delta.length();
