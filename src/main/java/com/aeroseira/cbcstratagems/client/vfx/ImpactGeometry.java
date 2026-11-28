@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 package com.aeroseira.cbcstratagems.client.vfx;
 
 import com.aeroseira.cbcstratagems.CBCStratagems;
@@ -9,9 +10,13 @@ import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexBuffer;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.SplittableRandom;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
@@ -41,8 +46,8 @@ final class ImpactGeometry extends RenderType {
                     .setDepthTestState(LEQUAL_DEPTH_TEST).setWriteMaskState(COLOR_WRITE)
                     .setCullState(NO_CULL).createCompositeState(false));
     private static final RenderType WARM = optical("glare_warm");
-    private static final RenderType BLUE = optical("glare_fusion_blue");
-    private static final RenderType VIOLET = optical("glare_fusion_violet");
+    private static final RenderType SOLAR = optical("glare_fusion_blue");
+    private static final RenderType CRIMSON = optical("glare_fusion_violet");
     private static final RenderType SHOCK = create("cbc_impact_shockwave", DefaultVertexFormat.POSITION,
             VertexFormat.Mode.TRIANGLES, 256, false, false, CompositeState.builder()
                     .setShaderState(new ShaderStateShard(() -> shockShader)).setTransparencyState(TRANSLUCENT_TRANSPARENCY)
@@ -162,6 +167,8 @@ final class ImpactGeometry extends RenderType {
             double gain = fx.intensity * ImpactFeedback.flashScale();
             double radius = fx.radius;
             if (fx.preset.nuclear()) {
+                if (fusion && age < 9 && gain > .001) ignition(poses.last().pose(), fx, age, gain);
+                else fx.ignitionArcs = null;
                 double hold = fusion ? 155 : 118;
                 double fade = 1 - ImpactPlume.smooth((age - hold) / (fx.preset.glareTicks - hold));
                 double energy = gain * Math.pow(Math.max(0, fade), 1.15);
@@ -169,7 +176,7 @@ final class ImpactGeometry extends RenderType {
                     Vec3 near = offset.lengthSqr() > 1e-4 ? offset.normalize().scale(-radius * .35) : Vec3.ZERO;
                     poses.translate(near.x, fx.fireballHeight(age) + near.y, near.z);
                     poses.mulPose(event.getCamera().rotation());
-                    star(poses.last().pose(), fx, age, energy, fusion);
+                    nuclearGlare(poses.last().pose(), fx, age, energy, fusion);
                 }
             } else {
                 double energy = ImpactFeedback.pulse(fx.preset, age)*gain;
@@ -181,9 +188,13 @@ final class ImpactGeometry extends RenderType {
                     poses.translate(near.x, height+near.y, near.z);
                     poses.mulPose(event.getCamera().rotation());
                     var m = poses.last().pose();
+                    boolean superHeavy = fx.preset == StrikeImpactVfxPreset.SUPER_HEAVY;
+                    if (superHeavy) scale *= 1.5;
                     flare(m, fx.variation, WARM, scale, energy);
+                    if (superHeavy) flare(m, fx.variation, WARM, scale * .35, energy);
                     // Brief, low-contrast glints within the conventional flash.
                     rays(m, fx.variation, age, scale * .32, energy * .27, false, .55f);
+                    ignitionBurst(m, fx.variation, age, superHeavy ? 4.5 : 4, scale * .60, gain, false);
                 }
             }
             poses.popPose();
@@ -201,15 +212,15 @@ final class ImpactGeometry extends RenderType {
         }
     }
 
-    private static void star(Matrix4f m, ImpactPlume fx, double age, double energy, boolean fusion) {
-        // Seamless white-out handoff: huge blinding bloom at detonation that contracts into a thick radiant starburst.
+    private static void nuclearGlare(Matrix4f m, ImpactPlume fx, double age, double energy, boolean fusion) {
+        // The initial white-out contracts into the lingering corona.
         double handoff = 1.0 - ImpactPlume.smooth(age / (fusion ? 115.0 : 84.0));
         double shrink = .68 + .32 * Math.sqrt(Math.max(0, energy));
         double r = fx.radius * (.85 + .30 * ImpactPlume.easeOut(age / 10.0) + 1.05 * handoff) * shrink;
         // Leave terrain landmarks visible through the early refraction, then open up the corona.
         r *= .38 + .62*ImpactPlume.smooth((age-6)/16);
-        var primary = fusion ? BLUE : WARM;
-        var secondary = fusion ? VIOLET : WARM;
+        var primary = fusion ? SOLAR : WARM;
+        var secondary = fusion ? CRIMSON : WARM;
         float whiteMix = (float) Math.clamp(.28 + .72 * handoff, 0, 1);
 
         rays(m, fx.variation, age, r, energy, fusion, whiteMix);
@@ -218,48 +229,140 @@ final class ImpactGeometry extends RenderType {
         flare(m, fx.variation, primary, r * (2.05 + .75 * handoff), Math.min(1.0, energy * (.88 + .12 * handoff)));
         flare(m, fx.variation, primary, r * 1.18, Math.min(1.0, energy));
         flare(m, fx.variation, primary, r * .62, Math.min(1.0, energy));
+        ignitionBurst(m, fx.variation, age, fusion ? 7.5 : 6.5, fx.radius * 2.35, energy, fusion);
+    }
+
+    private static void ignitionBurst(Matrix4f m, ImpactVariation variation, double age, double duration,
+            double scale, double gain, boolean fusion) {
+        if (age >= duration) return;
+        double remaining = 1 - Math.max(0, age - 1) / (duration - 1);
+        double energy = gain * remaining * remaining;
+        var out = BUFFER.getBuffer(fusion ? SOLAR : WARM);
+        for (var ray : variation.burstRays) {
+            double length = scale * ray.length(), width = scale * ray.width();
+            float light = (float) (energy * ray.alpha());
+            burstStreak(out, m, ray, length, width, fusion ? .25f : .78f, fusion ? .12f : .47f, .76f * light);
+            burstStreak(out, m, ray, length * .96, width * .32, 1f, .97f, light);
+        }
+    }
+
+    private static void burstStreak(VertexConsumer out, Matrix4f m, ImpactVariation.BurstRay ray,
+            double length, double width, float green, float blue, float alpha) {
+        // Join the two halves at the hot texel so the core stays centered all the way to the tip.
+        for (int edge = -1; edge <= 1; edge += 2) {
+            for (int k = 0; k < 4; k++) {
+                boolean tip = k == 1 || k == 2;
+                int side = k < 2 ? edge : 0;
+                double along = tip ? length : 0;
+                double across = side * width * (tip ? .06 : 1);
+                out.addVertex(m, (float) (along * ray.dx() - across * ray.dy()),
+                                (float) (along * ray.dy() + across * ray.dx()), 0)
+                        .setUv(.5f, .5f + .5f * side).setColor(1f, green, blue, tip ? 0 : alpha);
+            }
+        }
     }
 
     private static void rays(Matrix4f m, ImpactVariation variation, double age, double r,
             double energy, boolean fusion, float whiteMix) {
-        var primary = fusion ? BLUE : WARM;
-        var secondary = fusion ? VIOLET : WARM;
-        // Draw the two families in batches, then interleave them around the circle.
-        int count = variation.rayCount;
-        for (int spoke = 0; spoke < count; spoke++) {
-            boolean longRay = spoke < count / 2;
-            int i = 2 * (spoke % (count / 2)) + (longRay ? 0 : 1);
-            double angle = variation.rayPhase + TAU * i / count + .09 * Math.sin(i * 4.1 + variation.rayPhase)
-                    + (longRay ? .0016 : -.0012) * variation.spin * age;
-            double length = r * (longRay ? 2.75 : 1.75) * (.86 + .20 * Math.cos(i * 2.3));
-            double outerWidth = r * (longRay ? .34 : .24);
-            double innerWidth = r * (longRay ? .17 : .12);
+        var out = BUFFER.getBuffer(fusion ? SOLAR : WARM);
+        float green = fusion ? .41f + .24f * whiteMix : .85f + .15f * whiteMix;
+        float blue = fusion ? .13f + .18f * whiteMix : .56f + .44f * whiteMix;
+        for (var ray : variation.rays) {
+            double angle = ray.angle() + ray.drift() * age;
             double dx = Math.cos(angle), dy = Math.sin(angle);
-            var out = BUFFER.getBuffer(fusion && !longRay ? secondary : primary);
-
-            float red = fusion && longRay ? (.62f + .38f * whiteMix) : 1f;
-            float green = fusion && !longRay ? (.70f + .30f * whiteMix) : (.85f + .15f * whiteMix);
-            float blue = fusion ? 1f : (.56f + .44f * whiteMix);
-
-            // Wide soft outer ray beam
-            float outerAlpha = (float) Math.min(1.0, energy * (longRay ? .78 : .62));
+            float alpha = (float) Math.min(1, energy * ray.alpha());
+            // Stretch the corona texture along the ray so both ends and edges fade out.
             for (int k = 0; k < 4; k++) {
                 boolean tip = k == 1 || k == 2;
-                double side = (k < 2 ? -1 : 1) * outerWidth * (tip ? .08 : 1);
-                double along = tip ? length : -outerWidth * .25;
+                double along = r * ray.length() * (tip ? 1 : -.25);
+                double side = r * ray.width() * (tip ? .60 : 1) * (k < 2 ? -1 : 1);
                 out.addVertex(m, (float) (along * dx - side * dy), (float) (along * dy + side * dx), 0)
-                        .setUv(.5f, k < 2 ? 0 : 1)
-                        .setColor(red * variation.glintRed, green, blue * variation.glintBlue, tip ? 0 : outerAlpha);
+                        .setUv(tip ? 1 : 0, k < 2 ? 0 : 1)
+                        .setColor(variation.glintRed, green, blue * variation.glintBlue, alpha);
             }
-            // Intense white-hot inner ray core
-            float innerAlpha = (float) Math.min(1.0, energy * (longRay ? .96 : .78));
-            for (int k = 0; k < 4; k++) {
-                boolean tip = k == 1 || k == 2;
-                double side = (k < 2 ? -1 : 1) * innerWidth * (tip ? .04 : 1);
-                double along = tip ? length * .78 : -innerWidth * .2;
-                out.addVertex(m, (float) (along * dx - side * dy), (float) (along * dy + side * dx), 0)
-                        .setUv(.5f, k < 2 ? 0 : 1).setColor(1f, fusion ? .97f : .96f, fusion ? 1f : .88f,
-                                tip ? 0 : innerAlpha);
+        }
+    }
+
+    record ArcPulse(int index, List<ArcPath> paths) {}
+    private record ArcPath(Vec3[] knots, double sideX, double sideZ, float width) {}
+
+    private static void ignition(Matrix4f m, ImpactPlume fx, double age, double gain) {
+        // Three strikes at 0, 3 and 6 ticks, the last trailing off as the plasma crack ends.
+        int pulse = (int) age / 3;
+        if (fx.ignitionArcs == null || fx.ignitionArcs.index != pulse) fx.ignitionArcs = arcPulse(fx, pulse);
+        double decay = ImpactPlume.smooth((age - 3 * pulse - .45) / 2.55);
+        float light = (float) (gain * (1 - .78 * decay) * (1 - ImpactPlume.smooth((age - 6) / 3)));
+        var out = BUFFER.getBuffer(SOLAR);
+        for (var path : fx.ignitionArcs.paths) {
+            arcShell(out, m, path, 1f, .14f, .065f, .25f * light);
+            arcShell(out, m, path, .59f, .58f, .12f, .49f * light);
+            arcShell(out, m, path, .28f, .99f, .96f, light);
+        }
+    }
+
+    private static ArcPulse arcPulse(ImpactPlume fx, int pulse) {
+        long seed = Double.doubleToLongBits(fx.bearing);
+        var anchors = new SplittableRandom(seed);
+        var bends = new SplittableRandom(seed + pulse + 1);
+        int leaders = anchors.nextInt(5, 9);
+        var paths = new ArrayList<ArcPath>(leaders * 2);
+        var core = new Vec3(0, fx.fireballHeight(0), 0);
+        for (int i = 0; i < leaders; i++) {
+            // Hold the endpoints through all three flashes. Only the channel and its fork restrike.
+            double angle = fx.bearing + TAU * (i + anchors.nextDouble(-.22, .22)) / leaders;
+            double reach = fx.radius * anchors.nextDouble(1.24, 1.96);
+            double x = reach * Math.cos(angle), z = reach * Math.sin(angle);
+            double y = fx.radius * anchors.nextDouble(.67, 1.42);
+            if ((i & 1) == 0) {
+                double ground = fx.ground.surfaceHeight(Minecraft.getInstance().level, fx.pos, x, z);
+                y = Double.isFinite(ground) && Math.abs(ground) < fx.radius
+                        ? ground : -y * .58;
+            }
+            float width = (float) (fx.radius * anchors.nextDouble(.026, .042));
+            var leader = arcPath(core, new Vec3(x, y, z), 8, reach * .28, width, bends);
+            paths.add(leader);
+            var fork = leader.knots[bends.nextInt(3, 6)];
+            double forkAngle = angle + (bends.nextBoolean() ? 1 : -1) * bends.nextDouble(.48, .96);
+            double length = reach * bends.nextDouble(.22, .40);
+            paths.add(arcPath(fork, fork.add(length * Math.cos(forkAngle), .48 * length,
+                    length * Math.sin(forkAngle)), 3, 0, width * .56f, bends));
+        }
+        return new ArcPulse(pulse, paths);
+    }
+
+    private static ArcPath arcPath(Vec3 from, Vec3 to, int segments, double arch, float width, SplittableRandom bends) {
+        double dx = to.x - from.x, dz = to.z - from.z;
+        double span = Math.hypot(dx, dz);
+        double sideX = -dz / span, sideZ = dx / span;
+        var knots = new Vec3[segments + 1];
+        knots[0] = from;
+        knots[segments] = to;
+        for (int i = 1; i < segments; i++) {
+            double u = (i + bends.nextDouble(-.20, .20)) / segments;
+            double side = span * bends.nextDouble(-.105, .105);
+            double lift = 4 * u * (1 - u) * arch + span * bends.nextDouble(-.083, .083);
+            knots[i] = from.lerp(to, u).add(sideX * side, lift, sideZ * side);
+        }
+        return new ArcPath(knots, sideX, sideZ, width);
+    }
+
+    private static void arcShell(VertexConsumer out, Matrix4f m, ArcPath path, float scale,
+            float green, float blue, float alpha) {
+        // Joined square cross-sections. Sample the white texel so each face stays flat and blocky.
+        int segments = path.knots.length - 1;
+        for (int i = 0; i < segments; i++) {
+            for (int face = 0; face < 4; face++) {
+                for (int vertex = 0; vertex < 4; vertex++) {
+                    int knot = vertex == 1 || vertex == 2 ? i + 1 : i;
+                    int corner = (face + (vertex >= 2 ? 1 : 0)) % 4;
+                    double width = path.width * scale * (1 - .70 * knot / segments);
+                    double side = corner < 2 ? width : -width;
+                    var p = path.knots[knot];
+                    out.addVertex(m, (float) (p.x + side * path.sideX),
+                                    (float) (p.y + (corner == 0 || corner == 3 ? width : -width)),
+                                    (float) (p.z + side * path.sideZ))
+                            .setUv(.5f, .5f).setColor(1f, green, blue, alpha);
+                }
             }
         }
     }

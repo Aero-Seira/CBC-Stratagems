@@ -16,7 +16,7 @@ PALETTES = {
     'bright_cloud': ('929da9 c0c9cd e4e4d7 fffbed', 'adb7c1 cdd4d5 eceee6 fffff4'),
     'fire': ('ad4327 f48028 ffc45b fff1b3', '5a3837 8b4b3a cb693a f5a653'),
     'ember_smoke': ('483f4b 805044 b96d48 f0aa66', '535461 78717a 9d8c87 c3a99b'),
-    'fusion_fire': ('b95c9d ec96c2 ffd8e9 fff9fc', '6d4765 ad647c e997a0 fcd0c1'),
+    'fusion_fire': ('ba2028 ff5016 ffab46 fffbed', '660e23 b71d24 f04818 ff8b31'),
 }
 
 
@@ -77,9 +77,12 @@ SPARK_INK = {'.': (0,0,0,0), 'W': (255,252,224,255), 'Y': (255,208,95,255),
 
 
 def optics(name, size):
-    cold = name == 'glare_fusion_blue'
-    violet = name == 'glare_fusion_violet'
-    edge = (239,135,214) if violet else (189,189,255) if cold else (255,163,63)
+    # Preserve the optical texture IDs used by existing resource packs.
+    edge, heart = {
+        'glare_warm': ((255,163,63), (255,251,244)),
+        'glare_fusion_blue': ((255,63,9), (255,253,241)),
+        'glare_fusion_violet': ((236,12,26), (255,95,27)),
+    }[name]
     for y in range(size):
         for x in range(size):
             u,v = (2*x+1)/size-1, (2*y+1)/size-1
@@ -87,7 +90,9 @@ def optics(name, size):
             bloom = math.exp(-5.8*r*r)
             core = math.exp(-36*(u*u+1.34*v*v))
             power = (.51*bloom+.49*core)*smooth((1-r)/.27)
-            yield (*mix(edge,(255,251,244),core),round(255*power))
+            # Restrict the white temperature peak to the inner heart of the solar corona.
+            heat = core*core if name == 'glare_fusion_blue' else core
+            yield (*mix(edge,heart,heat),round(255*power))
 
 
 def png(path, size, pixels):

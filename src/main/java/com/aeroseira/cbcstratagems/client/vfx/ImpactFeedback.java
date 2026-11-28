@@ -155,7 +155,7 @@ final class ImpactFeedback {
                 double strength = pressureGain(fx, camera.getPosition()) * (1-ImpactPlume.smooth(pass/4));
                 if (strength > rush) {
                     rush = strength;
-                    rushTint = fusion ? 0xdff6ff : 0xffeed6;
+                    rushTint = fusion ? 0xff8c58 : 0xffeed6;
                 }
             }
             double pulse = nuclear ? nuclearFlash(fusion, t)
@@ -167,14 +167,15 @@ final class ImpactFeedback {
             double view = nuclear
                     ? .42 + .58*Math.pow(Math.clamp((facing+.28)/1.28, 0, 1), 1.1)
                     : .13 + .87*Math.pow(Math.clamp((facing+.20)/1.20, 0, 1), 1.3);
+            double conventionalPeak = fx.preset == StrikeImpactVfxPreset.SUPER_HEAVY ? .44 : .31;
             double energy = nuclear
                     ? .70 * pulse * Math.min(1, 1.04 * fx.intensity * view) * nuclearFlashReach(fx.preset, distance)
-                    : .31 * pulse * fx.intensity * view * attenuation(distance, fx.preset.ring*2.15);
+                    : conventionalPeak * pulse * fx.intensity * view * attenuation(distance, fx.preset.ring*2.15);
             if (energy > exposure) {
                 exposure = energy;
                 nuclearGlare = nuclear;
                 tint = nuclear ? FastColor.ARGB32.lerp((float) ImpactPlume.smooth((pulse-.32)/.50),
-                        fusion ? 0xf0f6ff : 0xfff8ea, 0xffffff)
+                        fusion ? 0xff9b6e : 0xfff8ea, 0xffffff)
                         : fx.preset == StrikeImpactVfxPreset.HEAVY ? 0xffe2b5 : 0xfff2d2;
             }
         }

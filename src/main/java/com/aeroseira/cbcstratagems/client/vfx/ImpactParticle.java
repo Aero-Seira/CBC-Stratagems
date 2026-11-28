@@ -192,9 +192,13 @@ final class ImpactParticle extends TextureSheetParticle {
         oRoll = roll;
     }
 
-    void falling(double acceleration, double floor) {
+    Vec3 lastStep() {
+        return new Vec3(x - xo, y - yo, z - zo);
+    }
+
+    void falling(double acceleration, float drag, double floor) {
         gravity = (float) (acceleration / .04);
-        friction = .96f;
+        friction = drag;
         this.floor = floor;
     }
 

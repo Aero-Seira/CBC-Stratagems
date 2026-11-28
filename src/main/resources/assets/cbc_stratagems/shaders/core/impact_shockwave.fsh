@@ -64,8 +64,8 @@ void main() {
     float level = floor(clamp(max(grazing,echo)*(1.65+1.95*moisture)+noise,0.0,3.0));
     float vapor = level*.24;
     // The shaded fringe gives bright sky an edge too. Keep the two fusion crests distinct.
-    vec3 crest = mix(vec3(1,.94,.76), echo > grazing ? vec3(.97,.99,1) : vec3(.75,.93,1), Fusion);
-    vec3 fringe = mix(vec3(.61,.52,.40), vec3(.40,.56,.67), Fusion);
+    vec3 crest = mix(vec3(1,.94,.76), echo > grazing ? vec3(1,.64,.49) : vec3(1,.97,.89), Fusion);
+    vec3 fringe = mix(vec3(.61,.52,.40), vec3(.66,.25,.19), Fusion);
     vec3 rim = level == 1.0 ? fringe : crest;
 
     // Bend whole pixel cells along the projected surface normal. Keep clear air between wisps.
