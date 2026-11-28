@@ -7,10 +7,12 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -23,15 +25,13 @@ import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL30;
 
 final class ImpactGeometry extends RenderType {
-    private static final int SLICES = 64;
-    private static final int ROWS = 24;
     private static final double TAU = Math.PI * 2;
-    private static final double[] COS = new double[SLICES + 1], SIN = new double[SLICES + 1];
-    private static final Vec3[][] NORMAL = new Vec3[ROWS + 1][SLICES + 1];
-    private static final Point[][] SURFACE = new Point[ROWS + 1][SLICES + 1];
+    private static final Matrix4f VIEW_PROJECTION = new Matrix4f();
+    private static final ImpactSceneCopy SCENE_COPY = new ImpactSceneCopy();
+    private static VertexBuffer screenTriangle;
     private static final MultiBufferSource.BufferSource BUFFER =
             MultiBufferSource.immediate(new ByteBufferBuilder(262144));
-    private static ShaderInstance cloudShader, opticalShader;
+    private static ShaderInstance cloudShader, opticalShader, shockShader;
     // Back-to-front quads preserve every layer behind a fading wisp, including in Fabulous.
     private static final RenderType PARTICLES = create("cbc_impact_particles", DefaultVertexFormat.NEW_ENTITY,
             VertexFormat.Mode.QUADS, 262144, false, false, CompositeState.builder()
@@ -43,35 +43,20 @@ final class ImpactGeometry extends RenderType {
     private static final RenderType WARM = optical("glare_warm");
     private static final RenderType BLUE = optical("glare_fusion_blue");
     private static final RenderType VIOLET = optical("glare_fusion_violet");
-    private static final RenderType TRANSLUCENT = layer("cbc_impact_volume", TRANSLUCENT_TRANSPARENCY, true);
-
-    static {
-        for (int i = 0; i <= SLICES; i++) {
-            double angle = TAU * i / SLICES;
-            COS[i] = Math.cos(angle);
-            SIN[i] = Math.sin(angle);
-            for (int j = 0; j <= ROWS; j++) {
-                double lat = Math.PI * ((double) j/ROWS - .5);
-                NORMAL[j][i] = new Vec3(Math.cos(lat)*COS[i], Math.sin(lat), Math.cos(lat)*SIN[i]);
-                SURFACE[j][i] = new Point();
-            }
-        }
-    }
+    private static final RenderType SHOCK = create("cbc_impact_shockwave", DefaultVertexFormat.POSITION,
+            VertexFormat.Mode.TRIANGLES, 256, false, false, CompositeState.builder()
+                    .setShaderState(new ShaderStateShard(() -> shockShader)).setTransparencyState(TRANSLUCENT_TRANSPARENCY)
+                    .setDepthTestState(LEQUAL_DEPTH_TEST).setWriteMaskState(COLOR_WRITE).createCompositeState(false));
 
     private ImpactGeometry(String name, VertexFormat format, VertexFormat.Mode mode, int size,
             boolean crumbling, boolean sort, Runnable setup, Runnable clear) {
         super(name, format, mode, size, crumbling, sort, setup, clear);
     }
 
-    private static RenderType layer(String name, TransparencyStateShard blend, boolean sort) {
-        return create(name, DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS, 262144, false, sort,
-                CompositeState.builder().setShaderState(POSITION_COLOR_SHADER).setTransparencyState(blend)
-                        .setDepthTestState(LEQUAL_DEPTH_TEST).setWriteMaskState(COLOR_WRITE)
-                        .setCullState(NO_CULL).createCompositeState(false));
-    }
-
     static void registerShader(RegisterShadersEvent event) {
         try {
+            event.registerShader(new ShaderInstance(event.getResourceProvider(), CBCStratagems.id("impact_shockwave"),
+                    DefaultVertexFormat.POSITION), loaded -> shockShader = loaded);
             event.registerShader(new ShaderInstance(event.getResourceProvider(), CBCStratagems.id("impact_cloud"),
                     DefaultVertexFormat.NEW_ENTITY), loaded -> cloudShader = loaded);
             event.registerShader(new ShaderInstance(event.getResourceProvider(), CBCStratagems.id("impact_optical"),
@@ -91,6 +76,9 @@ final class ImpactGeometry extends RenderType {
     }
 
     static void render(RenderLevelStageEvent event) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_WEATHER
+                && event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) return;
+        SCENE_COPY.discardIfResized(Minecraft.getInstance().getMainRenderTarget(), shockShader);
         if (StrikeImpactVfx.active.isEmpty() && !StrikeImpactVfx.hasParticles()) return;
         var renderer = event.getLevelRenderer();
         var scene = renderer.getParticlesTarget();
@@ -98,6 +86,7 @@ final class ImpactGeometry extends RenderType {
             if (scene == null) {
                 setForegroundLayers(null, null);
                 draw(event);
+                RenderSystem.depthMask(false);
             } else {
                 fogStart = RenderSystem.getShaderFogStart();
                 fogEnd = RenderSystem.getShaderFogEnd();
@@ -139,6 +128,11 @@ final class ImpactGeometry extends RenderType {
     private static void setForegroundLayers(RenderTarget clouds, RenderTarget translucent) {
         setForegroundLayers(cloudShader, clouds, translucent);
         setForegroundLayers(opticalShader, clouds, translucent);
+        setForegroundLayers(shockShader, clouds, translucent);
+        // Vanilla leaves the previous cloud target intact when the player disables clouds.
+        if (clouds != null && Minecraft.getInstance().options.getCloudsType() == CloudStatus.OFF) {
+            shockShader.safeGetUniform("ResolvedScene").set(2);
+        }
     }
 
     private static void setForegroundLayers(ShaderInstance shader, RenderTarget clouds, RenderTarget translucent) {
@@ -162,9 +156,7 @@ final class ImpactGeometry extends RenderType {
             Vec3 offset = fx.pos.subtract(event.getCamera().getPosition());
             poses.pushPose();
             poses.translate(offset.x, offset.y, offset.z);
-            Matrix4f m = poses.last().pose();
             boolean fusion = fx.preset == StrikeImpactVfxPreset.FUSION;
-            if (fusion && age > 7 && age < 18) dome(BUFFER.getBuffer(TRANSLUCENT), m, fx, offset, age);
             double gain = fx.intensity * ImpactFeedback.flashScale();
             double radius = fx.preset.radius;
             if (fx.preset.nuclear()) {
@@ -192,6 +184,11 @@ final class ImpactGeometry extends RenderType {
             poses.popPose();
         }
         BUFFER.endBatch();
+        // The snapshot now includes the fireball, suspended dust, glare and clouds.
+        for (int i = 0; i < StrikeImpactVfx.active.size(); i++) {
+            var fx = StrikeImpactVfx.active.get(i);
+            if (fx.preset.nuclear() && event.getFrustum().isVisible(fx.bounds)) dome(event, fx, partial);
+        }
     }
 
     private static void star(Matrix4f m, ImpactPlume fx, double age, double energy, boolean fusion) {
@@ -199,6 +196,8 @@ final class ImpactGeometry extends RenderType {
         double handoff = 1.0 - ImpactPlume.smooth(age / (fusion ? 115.0 : 84.0));
         double shrink = .68 + .32 * Math.sqrt(Math.max(0, energy));
         double r = fx.preset.radius * (.85 + .30 * ImpactPlume.easeOut(age / 10.0) + 1.05 * handoff) * shrink;
+        // Leave terrain landmarks visible through the early refraction, then open up the corona.
+        r *= .38 + .62*ImpactPlume.smooth((age-6)/16);
         var primary = fusion ? BLUE : WARM;
         var secondary = fusion ? VIOLET : WARM;
         float whiteMix = (float) Math.clamp(.28 + .72 * handoff, 0, 1);
@@ -257,47 +256,51 @@ final class ImpactGeometry extends RenderType {
         }
     }
 
-    private static void dome(VertexConsumer out, Matrix4f m, ImpactPlume fx, Vec3 offset, double age) {
-        double t = (age-7)/11;
-        double radius = fx.preset.ring*(.24+.71*ImpactPlume.easeOut(t*1.6));
-        double opacity = fx.intensity*ImpactPlume.smooth(t*7)*(1-ImpactPlume.smooth(t));
-        double height = .80;
-        for (int j = ROWS/2; j <= ROWS; j++) {
-            for (int i = 0; i <= SLICES; i++) {
-                var n = NORMAL[j][i];
-                var p = SURFACE[j][i];
-                p.x = radius*n.x;
-                p.y = radius*n.y*height;
-                p.z = radius*n.z;
-                double dx = p.x+offset.x, dy = p.y+offset.y, dz = p.z+offset.z;
-                // Inverse-transpose normal of the flattened hemisphere, dotted with vertex-to-eye.
-                double ny = n.y/height;
-                double length = Math.sqrt((dx*dx+dy*dy+dz*dz)*(n.x*n.x+ny*ny+n.z*n.z));
-                double cosine = Math.abs(dx*n.x+dy*ny+dz*n.z)/Math.max(.001, length);
-                p.alpha = .074*opacity*Math.pow(Math.max(0, 1-cosine), 2.2);
-            }
-        }
-        for (int j = ROWS/2; j < ROWS; j++) {
-            for (int i = 0; i < SLICES; i++) {
-                SURFACE[j][i].emit(out,m);
-                SURFACE[j][i+1].emit(out,m);
-                SURFACE[j+1][i+1].emit(out,m);
-                SURFACE[j+1][i].emit(out,m);
-            }
-        }
+    static void releaseShockwave() {
+        SCENE_COPY.release(shockShader);
+        if (screenTriangle != null) screenTriangle.close();
+        screenTriangle = null;
     }
 
-    private static final class Point {
-        double x, y, z, alpha;
-
-        void emit(VertexConsumer out, Matrix4f m) {
-            vertex(out, m, x, y, z, .93, .97, 1, alpha);
+    private static void dome(RenderLevelStageEvent event, ImpactPlume fx, float partial) {
+        // Like a moving entity the shell interpolates from the previous simulation tick to this one.
+        // Thus the whole sub-tick crossing is displayed on the tick that dispatched the sound.
+        double radius = fx.shockRadius(Math.max(0, fx.age-1+partial));
+        if (radius < .05 || radius >= fx.shockRange) return;
+        var eye = event.getCamera().getPosition();
+        double inside = radius - eye.distanceTo(fx.pos);
+        double opacity = fx.intensity * (1-ImpactPlume.smooth(inside/6))
+                * (1-ImpactPlume.smooth((radius/fx.shockRange-.90)/.10));
+        if (opacity <= 0) return;
+        var target = Minecraft.getInstance().getMainRenderTarget();
+        boolean copied = SCENE_COPY.capture(target, shockShader);
+        if (screenTriangle == null) {
+            var vertices = Tesselator.getInstance().begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION);
+            vertices.addVertex(-1, -1, 0);
+            vertices.addVertex(3, -1, 0);
+            vertices.addVertex(-1, 3, 0);
+            screenTriangle = new VertexBuffer(VertexBuffer.Usage.STATIC);
+            screenTriangle.bind();
+            screenTriangle.upload(vertices.buildOrThrow());
+        } else {
+            screenTriangle.bind();
         }
-    }
-
-    private static void vertex(VertexConsumer out, Matrix4f m, double x, double y, double z,
-            double red, double green, double blue, double alpha) {
-        out.addVertex(m, (float)x, (float)y, (float)z).setColor((float)red, (float)green, (float)blue,
-                (float)Math.clamp(alpha, 0, 1));
+        SHOCK.setupRenderState();
+        try {
+            shockShader.safeGetUniform("ViewProjection").set(event.getProjectionMatrix()
+                    .mul(event.getModelViewMatrix(), VIEW_PROJECTION));
+            shockShader.safeGetUniform("Shell").set((float)(fx.pos.x-eye.x), (float)(fx.pos.y-eye.y),
+                    (float)(fx.pos.z-eye.z), (float)radius);
+            shockShader.safeGetUniform("Viewport").set((float)target.viewWidth, (float)target.viewHeight);
+            shockShader.safeGetUniform("Strength").set((float)opacity);
+            shockShader.safeGetUniform("Fusion").set(fx.preset == StrikeImpactVfxPreset.FUSION ? 1f : 0f);
+            shockShader.safeGetUniform("HasScene").set(copied ? 1 : 0);
+            shockShader.apply();
+            screenTriangle.draw();
+        } finally {
+            shockShader.clear();
+            SHOCK.clearRenderState();
+            VertexBuffer.unbind();
+        }
     }
 }

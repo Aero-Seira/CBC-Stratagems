@@ -232,6 +232,12 @@ BEACON_THROWN
 
 已注册 9 个 `SoundEvent` 并在对应客户端/服务端节点接入调用：`ui_open`、`ui_close`、`input`、`input_failed`、`input_complete`、`beacon_throw`、`beacon_land`、`strike_denied`、`strike_start`。当前 `sounds.json` 音频数组为空（静音占位），资源包可直接覆写；0.1.x 计划补充默认音频资源。
 
+### 4.5 核爆冲击波
+
+`ImpactPlume.shockRadius(tick)` 同时驱动半球外观、贴地凝结和抵达判定。裂变从 2.00 马赫、聚变从 2.35 马赫起步，分别在 155、220 格减速到每 tick 17.15 格。可见波面消散后，声波继续传播。客户端逐 tick 检查相机距离，锁定第一次抵达。爆音、震屏与视场脉冲共用该 tick，范围内的耳鸣延后 4 tick。
+
+`impact_shockwave` 以相机射线求球面交点，在像素格内偏移场景采样，按四档覆盖率绘制凝结边缘。Fancy 在天气后绘制，Fabulous 在透明合成后将主颜色与世界深度配对。烟团与星芒先于折射绘制。着色器对目标像素和偏移采样位置都检查前景遮挡。
+
 ---
 
 ## 5. 数据持久化、终端与编排编辑器

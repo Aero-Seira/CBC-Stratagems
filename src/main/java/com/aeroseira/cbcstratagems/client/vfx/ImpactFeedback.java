@@ -42,7 +42,7 @@ final class ImpactFeedback {
             };
             playBlast(sounds, new Blast(voice.get(), fx.pos, gain, BLAST_PEAK));
         }
-        if (!fx.preset.nuclear() || fx.age != fx.arrivalTick + RING_DELAY_TICKS
+        if (!fx.preset.nuclear() || fx.age - fx.arrivalTick != RING_DELAY_TICKS
                 || mc.options.screenEffectScale().get() <= 0) return;
         double range = fx.preset == StrikeImpactVfxPreset.FUSION ? 155 : 110;
         double distance = fx.pos.distanceTo(mc.gameRenderer.getMainCamera().getPosition());
@@ -171,14 +171,9 @@ final class ImpactFeedback {
     }
 
     private static double nuclearFlash(boolean fusion, double age) {
-        double hold = fusion ? 24 : 16;
-        double end = fusion ? 128 : 92;
-        // Snap almost instantaneously to pure blinding white, then smoothly recover from 100% white.
-        double attack = .68 + .32*ImpactPlume.smooth(age/1.8);
-        if (age <= hold) return attack;
-        double recovery = Math.clamp((age - hold) / (end - hold), 0, 1);
-        double curve = 1.0 - ImpactPlume.smooth(recovery);
-        return attack * Math.pow(curve, 1.35);
+        // A brief ignition blink gives way to an afterimage while the shell is still approaching.
+        double afterimage = .16 * (1-ImpactPlume.smooth(age / (fusion ? 128 : 92)));
+        return afterimage + (1-afterimage) * (1-ImpactPlume.smooth((age-.25)/1.45));
     }
 
     static double flashScale() {
@@ -196,12 +191,21 @@ final class ImpactFeedback {
         if (StrikeImpactVfx.active.isEmpty() || mc.level == null || flashScale() == 0) return;
         var camera = mc.gameRenderer.getMainCamera();
         var forward = camera.getLookVector();
-        double exposure = 0;
+        double exposure = 0, rush = 0;
+        int rushTint = 0xffffff;
         int tint = 0xffebbc;
         for (var fx : StrikeImpactVfx.active) {
             double t = fx.age + event.getPartialTick().getGameTimeDeltaPartialTick(false);
             boolean nuclear = fx.preset.nuclear();
             boolean fusion = fx.preset == StrikeImpactVfxPreset.FUSION;
+            double pass = t - fx.arrivalTick;
+            if (nuclear && pass >= 0 && pass < 4) {
+                double strength = pressureGain(fx, camera.getPosition()) * (1-ImpactPlume.smooth(pass/4));
+                if (strength > rush) {
+                    rush = strength;
+                    rushTint = fusion ? 0xdff6ff : 0xffeed6;
+                }
+            }
             double pulse = nuclear ? nuclearFlash(fusion, t)
                     : pulse(fx.preset, Math.max(0, t-8)) * (.30+.70*ImpactPlume.smooth(t/5));
             if (pulse <= 0) continue;
@@ -226,6 +230,50 @@ final class ImpactFeedback {
             var gui = event.getGuiGraphics();
             gui.fill(0, 0, gui.guiWidth(), gui.guiHeight(), (alpha << 24) | tint);
         }
+        if (rush > 0) pressureEdges(event, rush*flashScale(), rushTint);
+    }
+
+    private static void pressureEdges(RenderGuiEvent.Post event, double gain, int tint) {
+        var gui = event.getGuiGraphics();
+        int w = gui.guiWidth(), h = gui.guiHeight();
+        int cell = Math.max(1, Math.round(h/160f));
+        // Nested, block-stepped borders, with slightly deeper banks at the corners.
+        for (int band = 3; band >= 1; band--) {
+            int alpha = (int)(gain * (band == 1 ? 68 : band == 2 ? 36 : 24));
+            if (alpha == 0) continue;
+            int color = (alpha << 24) | tint;
+            int side = cell * band * 2;
+            gui.fill(0, 0, side, h, color);
+            gui.fill(w-side, 0, w, h, color);
+            for (int strip = 0; strip < 9; strip++) {
+                int left = side + (w-2*side)*strip/9, right = side + (w-2*side)*(strip+1)/9;
+                int depth = cell * (band + Math.max(0, Math.abs(4-strip)-2)*band);
+                gui.fill(left, 0, right, depth, color);
+                gui.fill(left, h-depth, right, h, color);
+            }
+        }
+    }
+
+    private static double pressureGain(ImpactPlume fx, Vec3 eye) {
+        double distance = fx.pos.distanceTo(eye);
+        return fx.intensity * attenuation(distance, fx.shockRange) *
+                (1-ImpactPlume.smooth((distance/fx.shockRange-.92)/.08));
+    }
+
+    static void fov(ViewportEvent.ComputeFov event) {
+        if (!event.usedConfiguredFov()) return;
+        var options = Minecraft.getInstance().options;
+        double punch = 0;
+        for (var fx : StrikeImpactVfx.active) {
+            if (!fx.preset.nuclear()) continue;
+            double t = fx.age - fx.arrivalTick + event.getPartialTick();
+            if (t < 0 || t >= 10) continue;
+            double envelope = (.30 + .70*ImpactPlume.easeOut(t/1.65)) * (1-ImpactPlume.smooth((t-1.65)/8.35));
+            punch += (fx.preset == StrikeImpactVfxPreset.FUSION ? 9 : 5.5) * envelope
+                    * pressureGain(fx, event.getCamera().getPosition());
+        }
+        punch = Math.min(10, punch) * options.fovEffectScale().get() * options.screenEffectScale().get();
+        if (punch > 0) event.setFOV(event.getFOV() + Math.min(punch, Math.max(0, 170-event.getFOV())));
     }
 
     static void shake(ViewportEvent.ComputeCameraAngles event) {

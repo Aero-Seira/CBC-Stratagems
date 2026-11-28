@@ -22,7 +22,14 @@ final class ImpactPlume {
     final float intensity;
     final ImpactGround ground;
     final AABB bounds;
-    final int arrivalTick;
+    // The visible shell dissipates here. Its acoustic front continues at sound speed.
+    private static final double SOUND_SPEED = 17.15;
+    final double shockRange;
+    private final double machExcess, sonicTick;
+    int arrivalTick;
+    private boolean shedShear;
+    private int stemRequests, shearRequests;
+    private double shearRadius, shearAngle;
     final double bearing;
     private final Random random;
     private final double[] weights = new double[LAYERS.length];
@@ -44,11 +51,17 @@ final class ImpactPlume {
         double wind = preset == StrikeImpactVfxPreset.HEAVY ? .20 : .11;
         windX = wind * Math.cos(bearing);
         windZ = wind * Math.sin(bearing);
+        boolean fusion = preset == StrikeImpactVfxPreset.FUSION;
+        shockRange = preset.nuclear() ? (fusion ? 220 : 155) : 0;
+        machExcess = fusion ? 1.35 : 1.0;
+        sonicTick = shockRange / (SOUND_SPEED * (1 + machExcess / 3));
         ground = new ImpactGround(mc.level, mc.player, pos, preset.ring);
         int count = preset == StrikeImpactVfxPreset.HEAVY ? 12+random.nextInt(5) : 10+random.nextInt(7);
         trails = new ImpactTrail[count];
         for (int i=0; i<count; i++) trails[i] = new ImpactTrail(i,count,this,random);
-        arrivalTick = (int) Math.ceil(pos.distanceTo(mc.gameRenderer.getMainCamera().getPosition()) / 17.15);
+        Vec3 eye = mc.gameRenderer.getMainCamera().getPosition();
+        arrivalTick = preset.nuclear() ? Integer.MAX_VALUE : (int) Math.ceil(pos.distanceTo(eye) / SOUND_SPEED);
+        checkArrival(eye);
         // Include the early camera-facing corona even when the impact center is off-screen.
         double extent = Math.max(preset.ring + 10, preset.radius * (preset.nuclear() ? 11 : 4));
         bounds = new AABB(pos, pos.add(0, preset.height, 0)).inflate(extent);
@@ -62,6 +75,18 @@ final class ImpactPlume {
     static double easeOut(double t) {
         double rest = 1 - Math.clamp(t, 0, 1);
         return 1 - rest * rest;
+    }
+
+    double shockRadius(double tick) {
+        if (tick <= 0) return 0;
+        if (tick >= sonicTick) return shockRange + SOUND_SPEED * (tick - sonicTick);
+        // Integral of c * (1 + excess * (1 - t/T)^2), with continuous speed at T.
+        double u = tick / sonicTick;
+        return SOUND_SPEED * tick * (1 + machExcess * (1 - u + u*u/3));
+    }
+
+    void checkArrival(Vec3 eye) {
+        if (arrivalTick == Integer.MAX_VALUE && pos.distanceTo(eye) <= shockRadius(age)) arrivalTick = age;
     }
 
     double front(double tick) {
@@ -116,11 +141,43 @@ final class ImpactPlume {
             if (trail.active(this)) trailRequests += trail.steps(age);
         }
         trailRequests = (int)Math.ceil(trailRequests*lod/qualityDivisor);
-        return diffuseRequests + trailRequests;
+        stemRequests = shearRequests = 0;
+        if (ground.connected && shockRange > 0 && age < sonicTick) {
+            stemRequests = (int)Math.ceil(20 * lod * intensity / qualityDivisor);
+            var player = Minecraft.getInstance().player;
+            if (player != null && !shedShear) {
+                double dx = player.getX() - pos.x, dz = player.getZ() - pos.z;
+                shearRadius = Math.hypot(dx, dz);
+                shearAngle = Math.atan2(dz, dx);
+                double height = player.getY() - pos.y;
+                double distanceToFeet = Math.hypot(shearRadius, height);
+                if (distanceToFeet >= shockRadius(age)-3 && distanceToFeet <= Math.min(shockRange, shockRadius(age+1))
+                        && Math.abs(height - ground.sweepHeight(level, pos, shearAngle, shearRadius)) < 7) {
+                    shearRequests = (int)Math.ceil(4 * intensity / qualityDivisor);
+                }
+            }
+        }
+        return diffuseRequests + trailRequests + stemRequests + shearRequests;
     }
 
     void emit(int count) {
         int requests = trailRequests + diffuseRequests;
+        if (stemRequests > 0 && count > 0) {
+            int frontBudget = Math.min(count, Math.round((float)count * (stemRequests + shearRequests)
+                    / (requests + stemRequests + shearRequests)));
+            int shear = Math.min(shearRequests, frontBudget);
+            for (int i = 0; i < shear; i++) {
+                double a = shearAngle + between(-3, 3) / Math.max(3, shearRadius);
+                machWisp(a, Math.max(0, shearRadius - between(2, 6)), true);
+            }
+            shedShear |= shear > 0;
+            int stems = frontBudget - shear;
+            for (int i = 0; i < stems; i++) {
+                double a = bearing + 2.39996*age + TAU*(i + between(-.22, .22))/stems;
+                machWisp(a, Math.min(shockRange, shockRadius(age+1)), false);
+            }
+            count -= frontBudget;
+        }
         int trailBudget = requests == 0 ? 0 : (count*trailRequests + requests/2)/requests;
         if (trailBudget>0) {
             int slot = age%trails.length;
@@ -307,6 +364,35 @@ final class ImpactPlume {
         }
         p.curl(Math.cos(angle), Math.sin(angle), size*.58, -1.3, 4.1);
         p.followFront(this, fraction, (float) between(1.03, 1.5));
+    }
+
+    private void machWisp(double angle, double radius, boolean shear) {
+        double y = ground.sweepHeight(level, pos, angle, radius);
+        if (!Double.isFinite(y)) return;
+        if (!shear) {
+            if (Math.abs(y) >= radius) return;
+            // Intersect the spherical shell with the sampled ground elevation.
+            radius = Math.sqrt(radius*radius - y*y);
+            y = ground.surfaceHeight(level, pos, Math.cos(angle)*radius, Math.sin(angle)*radius);
+            if (!Double.isFinite(y)) return;
+        }
+        boolean vapor = random.nextBoolean();
+        double size = shear ? between(.45, 1.05) : between(1.35, 3.2);
+        var p = particle(vapor ? ModParticleTypes.BRIGHT_CLOUD.get() : ModParticleTypes.DUST.get(),
+                angle, radius, y + size*.35, shear ? between(1.6, 2.5) : between(.65, 1.35),
+                between(.06, .22), .10, size, shear ? 6 : 5);
+        p.expandFrom(.80f, vapor ? .78f : .65f);
+        p.quickMist();
+        // Interpolate the first sweep over the same simulation interval as the dome.
+        if (!shear) {
+            double previous = shockRadius(age);
+            previous = Math.sqrt(Math.max(0, previous*previous - y*y));
+            double oldY = ground.surfaceHeight(level, pos, Math.cos(angle)*previous, Math.sin(angle)*previous);
+            if (Double.isFinite(oldY)) {
+                p.sweptFrom(pos.x + Math.cos(angle)*previous, pos.y + oldY + size*.35,
+                        pos.z + Math.sin(angle)*previous);
+            }
+        }
     }
 
     private void groundDust(double angle) {

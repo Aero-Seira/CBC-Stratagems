@@ -39,6 +39,26 @@ final class ImpactGround {
         }
     }
 
+    double sweepHeight(ClientLevel level, Vec3 center, double angle, double distance) {
+        // Trace only the few spokes that receive a wisp. Follow slopes, stop at cliffs or missing chunks.
+        double dx = Math.cos(angle), dz = Math.sin(angle);
+        double height = heights[0];
+        int steps = Math.max(1, (int)Math.ceil(distance/8));
+        for (int i = 1; i <= steps; i++) {
+            double r = distance*i/steps;
+            double next = surfaceHeight(level, center, dx*r, dz*r);
+            if (!Double.isFinite(next) || Math.abs(next-height) > 9) return Double.NaN;
+            height = next;
+        }
+        return height;
+    }
+
+    double surfaceHeight(ClientLevel level, Vec3 center, double dx, double dz) {
+        int x = Mth.floor(center.x + dx), z = Mth.floor(center.z + dz);
+        if (!level.hasChunk(x >> 4, z >> 4)) return Double.NaN;
+        return level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - center.y;
+    }
+
     double offset(double angle, double distance) {
         double sector = angle * (SECTORS / (2 * Math.PI));
         int index = Mth.floor(sector);

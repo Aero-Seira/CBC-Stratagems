@@ -1,0 +1,18 @@
+{
+  "vertex": "cbc_stratagems:impact_shockwave",
+  "fragment": "cbc_stratagems:impact_shockwave",
+  "samplers": [
+    {"name": "SceneColor"}, {"name": "SceneDepth"},
+    {"name": "CloudDepth"}, {"name": "CloudColor"},
+    {"name": "TranslucentDepth"}, {"name": "TranslucentColor"}
+  ],
+  "uniforms": [
+    {"name": "ViewProjection", "type": "matrix4x4", "count": 16, "values": [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]},
+    {"name": "Shell", "type": "float", "count": 4, "values": [0,0,0,0]},
+    {"name": "Viewport", "type": "float", "count": 2, "values": [1,1]},
+    {"name": "Strength", "type": "float", "count": 1, "values": [0]},
+    {"name": "Fusion", "type": "float", "count": 1, "values": [0]},
+    {"name": "HasScene", "type": "int", "count": 1, "values": [0]},
+    {"name": "ResolvedScene", "type": "int", "count": 1, "values": [0]}
+  ]
+}

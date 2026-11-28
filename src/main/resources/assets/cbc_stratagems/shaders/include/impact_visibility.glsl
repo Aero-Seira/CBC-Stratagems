@@ -7,10 +7,13 @@ uniform sampler2D TranslucentColor;
 
 // A cloud or water surface between this fragment and the camera already
 // contributed its color in the Fabulous resolve. Preserve its coverage.
-float transmission() {
+float transmissionAt(ivec2 p, float depth) {
     if (ResolvedScene == 0) return 1.0;
-    ivec2 p = ivec2(gl_FragCoord.xy);
-    float cloud = gl_FragCoord.z > texelFetch(CloudDepth,p,0).r ? texelFetch(CloudColor,p,0).a : 0.0;
-    float glass = gl_FragCoord.z > texelFetch(TranslucentDepth,p,0).r ? texelFetch(TranslucentColor,p,0).a : 0.0;
+    float cloud = ResolvedScene == 1 && depth > texelFetch(CloudDepth,p,0).r ? texelFetch(CloudColor,p,0).a : 0.0;
+    float glass = depth > texelFetch(TranslucentDepth,p,0).r ? texelFetch(TranslucentColor,p,0).a : 0.0;
     return (1.0-cloud)*(1.0-glass);
+}
+
+float transmission() {
+    return transmissionAt(ivec2(gl_FragCoord.xy), gl_FragCoord.z);
 }

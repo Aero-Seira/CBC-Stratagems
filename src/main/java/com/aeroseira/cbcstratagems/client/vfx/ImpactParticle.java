@@ -37,6 +37,7 @@ final class ImpactParticle extends TextureSheetParticle {
     private ImpactPlume plume;
     private float skirtWidth;
     private float opacity = 1;
+    private float fadeInTicks;
     private double windX, windZ;
     private float weathering, firstPage;
     private int emissionTick, ring = -1;
@@ -55,6 +56,7 @@ final class ImpactParticle extends TextureSheetParticle {
         boolean fire = type == ModParticleTypes.FIRE.get() || type == ModParticleTypes.FUSION_FIRE.get();
         boolean underlit = type == ModParticleTypes.UNDERLIT_SMOKE.get();
         emissive = spark || fire || underlit || type == ModParticleTypes.BRIGHT_CLOUD.get();
+        fadeInTicks = emissive ? 2 : 6;
         frames = spark ? 4 : fire || underlit ? 10 : 12;
         spin = (random.nextFloat() - .5f) * (fire ? .027f : .005f);
         roll = oRoll = (random.nextFloat() - .5f) * (fire ? 2.8f : .68f);
@@ -90,6 +92,16 @@ final class ImpactParticle extends TextureSheetParticle {
     void expandFrom(float scale, float opacity) {
         initialScale = scale;
         this.opacity = opacity;
+    }
+
+    void quickMist() {
+        fadeInTicks = .65f;
+    }
+
+    void sweptFrom(double x, double y, double z) {
+        xo = x;
+        yo = y;
+        zo = z;
     }
 
     void weather(double maturity) {
@@ -226,7 +238,7 @@ final class ImpactParticle extends TextureSheetParticle {
         var first = sprites.get(index, frames-1);
         var next = sprites.get(Math.min(frames-1, index+1), frames-1);
         float mist = (float)ImpactPlume.smooth((u-.55)/.45);
-        float fadeIn = (float)ImpactPlume.smooth((age+partial)/(emissive ? 2 : 6));
+        float fadeIn = (float)ImpactPlume.smooth((age+partial)/fadeInTicks);
         float coverage = alpha*opacity*fadeIn*(1-mist)*(1-.85f*weathering);
         float size = getQuadSize(partial);
         var right = new Vector3f(size * (skirtWidth > 0 ? skirtWidth : 1), 0, 0).rotate(rotation);

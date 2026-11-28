@@ -38,6 +38,7 @@ public final class StrikeImpactVfx {
                 event.registerReloadListener((ResourceManagerReloadListener) resources -> bind(null)));
         NeoForge.EVENT_BUS.addListener(StrikeImpactVfx::tick);
         NeoForge.EVENT_BUS.addListener(ImpactFeedback::shake);
+        NeoForge.EVENT_BUS.addListener(ImpactFeedback::fov);
         NeoForge.EVENT_BUS.addListener(ImpactFeedback::flash);
         NeoForge.EVENT_BUS.addListener(ImpactGeometry::render);
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> bind(null));
@@ -45,6 +46,7 @@ public final class StrikeImpactVfx {
 
     private static void bind(ClientLevel level) {
         if (world == level) return;
+        ImpactGeometry.releaseShockwave();
         ImpactFeedback.clearSound();
         particles.clear();
         visible.clear();
@@ -122,6 +124,7 @@ public final class StrikeImpactVfx {
         }
         active.removeIf(fx -> {
             fx.age++;
+            fx.checkArrival(eye);
             ImpactFeedback.sound(fx);
             return fx.age >= fx.preset.duration;
         });

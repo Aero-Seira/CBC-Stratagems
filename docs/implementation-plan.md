@@ -22,6 +22,10 @@ com.aeroseira.cbcstratagems
     StratagemMarkerRenderer.java     # Marker 3D 红色信标光柱渲染
     StratagemTerminalScreen.java     # 终端目录与火力计划预览界面
     StratagemEditorScreen.java       # 四区自定义战备编排编辑器
+    vfx/
+      StrikeImpactVfx.java           # 客户端粒子预算与事件订阅
+      ImpactPlume.java / ImpactGround.java / ImpactParticle.java / ImpactTrail.java
+      ImpactGeometry.java / ImpactSceneCopy.java / ImpactFeedback.java
     ui/
       StratagemUiTheme.java          # UI 主题加载与屏幕调色板
       StratagemScreen.java           # 管理屏基类（统一背景/标题/音效）
