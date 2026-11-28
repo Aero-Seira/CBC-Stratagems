@@ -1,0 +1,24 @@
+{
+  "parent": "minecraft:item/generated",
+  "loader": "neoforge:item_layers",
+  "render_types": {
+    "minecraft:cutout": [0],
+    "neoforge:item_unlit": [1]
+  },
+  "neoforge_data": {
+    "layers": {
+      "1": { "block_light": 15, "sky_light": 15, "ambient_occlusion": false }
+    }
+  },
+  "textures": {
+    "layer0": "cbc_stratagems:item/stratagem_device_beacon",
+    "layer1": "cbc_stratagems:item/stratagem_device_beacon_glow"
+  },
+  "display": {
+    "firstperson_righthand": {
+      "rotation": [0, -16, 0],
+      "translation": [-1.75, 4, -1.5],
+      "scale": [0.40, 0.40, 0.40]
+    }
+  }
+}

@@ -4,6 +4,7 @@ import com.aeroseira.cbcstratagems.client.vfx.StrikeImpactVfx;
 
 import com.aeroseira.cbcstratagems.CBCStratagems;
 import com.aeroseira.cbcstratagems.client.StratagemClientState;
+import com.aeroseira.cbcstratagems.client.StratagemInputClient;
 import com.aeroseira.cbcstratagems.network.ClientboundOpenStratagemTerminalPacket;
 import com.aeroseira.cbcstratagems.network.ClientboundPlayerStratagemDataPacket;
 import com.aeroseira.cbcstratagems.network.ClientboundStratagemInputStatePacket;
@@ -46,7 +47,7 @@ public final class ModPackets {
         registrar.playToClient(
                 ClientboundStratagemInputStatePacket.TYPE,
                 ClientboundStratagemInputStatePacket.STREAM_CODEC,
-                (payload, context) -> context.enqueueWork(() -> StratagemClientState.replaceInputState(payload))
+                (payload, context) -> context.enqueueWork(() -> StratagemInputClient.receiveInputState(payload))
         );
         registrar.playToClient(
                 ClientboundStratagemSaveResultPacket.TYPE,

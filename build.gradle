@@ -168,6 +168,10 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
+tasks.named('check') {
+    dependsOn 'runGameTestServer'
+}
+
 tasks.named('jar', Jar).configure {
     from('LICENSE') { into 'META-INF' }
     manifest {

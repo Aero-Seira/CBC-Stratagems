@@ -9,6 +9,7 @@ import com.aeroseira.cbcstratagems.stratagem.StratagemTerminalEntry;
 import com.aeroseira.cbcstratagems.stratagem.input.StratagemInputFeedback;
 import com.aeroseira.cbcstratagems.stratagem.input.StratagemInputStatus;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -27,6 +28,8 @@ public final class StratagemClientState {
 
     private static volatile Map<ResourceLocation, StratagemDefinitionSummary> definitions = Map.of();
     private static volatile Set<ResourceLocation> unlockedStratagems = Set.of();
+    private static List<StratagemDefinitionSummary> unlockedDefinitions = List.of();
+    private static int longestUnlockedCommand;
     private static volatile Map<ResourceLocation, Long> cooldowns = Map.of();
     private static volatile StratagemInputStatus inputStatus = StratagemInputStatus.INACTIVE;
     private static volatile List<StratagemCommand> currentInput = List.of();
@@ -51,6 +54,7 @@ public final class StratagemClientState {
             CreativeModeTabs.CACHED_PARAMETERS = null;
         }
         definitions = Collections.unmodifiableMap(next);
+        refreshUnlockedDefinitions();
     }
 
     public static void replacePlayerData(List<ResourceLocation> unlocked, List<PlayerStratagemCooldown> newCooldowns, boolean noCooldown) {
@@ -65,6 +69,7 @@ public final class StratagemClientState {
         }
 
         unlockedStratagems = Collections.unmodifiableSet(nextUnlocked);
+        refreshUnlockedDefinitions();
         cooldowns = noCooldown ? Map.of() : Collections.unmodifiableMap(nextCooldowns);
         if (noCooldown && inputFeedback == StratagemInputFeedback.COOLDOWN) {
             clearTransientInputFeedback();
@@ -77,7 +82,7 @@ public final class StratagemClientState {
         selectedStratagem = packet.selectedStratagem();
         inputMessage = packet.message();
         inputFeedback = packet.feedback();
-        inputFeedbackTicks = packet.status() == StratagemInputStatus.FAILED || packet.status() == StratagemInputStatus.COMPLETE
+        inputFeedbackTicks = packet.status() == StratagemInputStatus.FAILED
                 ? INPUT_FEEDBACK_TICKS
                 : 0;
         inputMessageTicks = packet.status() == StratagemInputStatus.ACTIVE
@@ -175,6 +180,20 @@ public final class StratagemClientState {
         return definitions.containsKey(id) && unlockedStratagems.contains(id);
     }
 
+    private static void refreshUnlockedDefinitions() {
+        unlockedDefinitions = definitions.values().stream().filter(entry -> unlockedStratagems.contains(entry.id()))
+                .sorted(Comparator.comparing(StratagemDefinitionSummary::id, ResourceLocation::compareNamespaced)).toList();
+        longestUnlockedCommand = unlockedDefinitions.stream().mapToInt(entry -> entry.command().size()).max().orElse(1);
+    }
+
+    public static int longestUnlockedCommand() {
+        return longestUnlockedCommand;
+    }
+
+    public static List<StratagemDefinitionSummary> unlockedDefinitions() {
+        return unlockedDefinitions;
+    }
+
     public static long cooldownEnd(ResourceLocation id) {
         return definitions.containsKey(id) ? cooldowns.getOrDefault(id, 0L) : 0L;
     }
@@ -188,7 +207,7 @@ public final class StratagemClientState {
     }
 
     public static boolean shouldRenderInputOverlay() {
-        return isInputActive() || inputStatus == StratagemInputStatus.COMPLETE || inputFeedbackTicks > 0;
+        return isInputActive() || inputFeedbackTicks > 0;
     }
 
     public static StratagemInputStatus inputStatus() {

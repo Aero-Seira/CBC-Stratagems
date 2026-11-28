@@ -1,6 +1,7 @@
 package com.aeroseira.cbcstratagems.stratagem.input;
 
 import com.aeroseira.cbcstratagems.item.StratagemDeviceMode;
+import com.aeroseira.cbcstratagems.item.StratagemDeviceItem;
 import com.aeroseira.cbcstratagems.network.ClientboundStratagemInputStatePacket;
 import com.aeroseira.cbcstratagems.player.PlayerStratagemDataManager;
 import com.aeroseira.cbcstratagems.registry.ModDataComponents;
@@ -39,8 +40,7 @@ public final class StratagemInputManager {
     }
 
     public static boolean start(ServerPlayer player) {
-        ItemStack deviceStack = player.getMainHandItem();
-        if (!deviceStack.is(ModItems.STRATAGEM_DEVICE.get())) {
+        if (!canCall(player)) {
             return false;
         }
 
@@ -49,6 +49,12 @@ public final class StratagemInputManager {
         SESSIONS.put(player.getUUID(), session);
         syncInputState(player, session);
         return true;
+    }
+
+    private static boolean canCall(ServerPlayer player) {
+        ItemStack stack = player.getMainHandItem();
+        return stack.is(ModItems.STRATAGEM_DEVICE.get()) && !StratagemDeviceItem.isBeacon(stack)
+                && !player.getOffhandItem().is(ModItems.STRATAGEM_LICENSE.get());
     }
 
     public static void cancel(ServerPlayer player) {
@@ -65,7 +71,7 @@ public final class StratagemInputManager {
         }
 
         ItemStack deviceStack = player.getMainHandItem();
-        if (!deviceStack.is(ModItems.STRATAGEM_DEVICE.get())) {
+        if (!canCall(player)) {
             cancel(player);
             return;
         }
@@ -233,7 +239,7 @@ public final class StratagemInputManager {
             ServerPlayer player = event.getServer().getPlayerList().getPlayer(entry.getKey());
             if (player == null) {
                 SESSIONS.remove(entry.getKey());
-            } else if (!player.getMainHandItem().is(ModItems.STRATAGEM_DEVICE.get())) {
+            } else if (!canCall(player)) {
                 cancel(player);
             } else {
                 updateEnvironmentBlock(player, entry.getValue());

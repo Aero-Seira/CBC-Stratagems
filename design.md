@@ -166,24 +166,29 @@ fireTick = start_ticks + r * repeat_interval_ticks + i * shot_interval_ticks
   - `cbc_stratagems:selected_stratagem`：锁定的战备 `ResourceLocation`（仅 `BEACON` 态有效）。
 - **`stratagem_license`（`StratagemLicenseItem`）**：
   - `cbc_stratagems:license_stratagem`：绑定的战备 `ResourceLocation`。
-  - 解锁规则固定为：**主手持 `stratagem_device`，副手持 `stratagem_license`，右键触发解锁**（不扫描背包）。生存模式消耗 1 个，创造模式不消耗；命中许可证时直接返回，不进入呼叫或投掷。
+  - 主手持呼叫形态的装置、副手持许可证时，右键解锁对应战备。生存模式消耗 1 张，创造模式保留许可证。主手已变为信标球时，使用键始终用于蓄力。
 
 ### 3.2 呼叫装置状态机
 
 ```text
 CALLER_IDLE
-  ├─ 主手右键长按 / 按住可选快捷键 open_stratagem_panel ─→ CALLER_USING
+  ├─ 主手持呼叫形态的装置，长按使用键 ─────────────────→ CALLER_USING
   └─ 主手 + 副手许可证右键 ──────────────────────────────→ 解锁战备（状态不变）
 
 CALLER_USING
-  ├─ 服务端匹配完整已解锁且未冷却战备 ──→ 写入 BEACON + selected_stratagem ──→ BEACON_READY
+  ├─ 服务端匹配完整已解锁且未冷却战备 ──→ 写入 BEACON + selected_stratagem，关闭面板 ──→ BEACON_READY
   ├─ 输入无匹配 / 命中冷却中战备 ───────→ 清空当前序列并提示（保持 CALLER_USING）
   ├─ 命中未解锁战备 / 松键 / 切槽 / 开屏 / 断线 / 换维度 ─→ 取消会话 ────────→ CALLER_IDLE
   └─ 移动进入阻隔区域（洞穴 >8 格/有顶维度）─→ 清空序列并标记 BLOCKED（离开后恢复）
 
 BEACON_READY
-  ├─ 主手右键（环境/解锁/冷却复检通过）─→ 生成 StratagemBeaconProjectile，物品重置 CALLER ─→ BEACON_THROWN
-  └─ 复检失败（无天空/未解锁/冷却中/战备已删）─→ 提示并重置 CALLER ───────────────────────→ CALLER_IDLE
+  └─ 松开呼叫时的使用键，再次按住 ──→ BEACON_CHARGING（原版拉弓动作，20 tick 满蓄）
+
+BEACON_CHARGING
+  ├─ 切换热栏 ──→ 取消本次蓄力，原槽物品保留 BEACON_READY
+  └─ 松开使用键 ──→ 保存球形物品快照，手中装置恢复 CALLER 并清除 selected_stratagem
+                   ├─ 环境、战备定义、解锁、冷却复检通过且实体生成成功 ──→ BEACON_THROWN
+                   └─ 校验或实体生成失败 ──→ CALLER_IDLE
 
 BEACON_THROWN
   └─ 信标命中方块或实体 ─→ 生成 StratagemMarkerEntity（落地校验通过则开始冷却并倒计时）──→ CALLER_IDLE
@@ -192,7 +197,8 @@ BEACON_THROWN
 ### 3.3 WASD 输入采集与同步保障
 
 - **客户端（`StratagemInputClient`）**：
-  - `open_stratagem_panel` 默认未绑定，玩家可在原版控制设置中自定义；默认交互仍为主手持装置右键长按。
+  - 收到 `COMPLETE` 或先观察到手中物品进入 `BEACON` 时立即关闭呼叫面板。当前按键保持 `completedUntilRelease`，直到松开。蓄力中切换热栏也需松键后才能操作下一件装置。
+  - 呼叫与蓄力均使用原版「使用」键，默认是鼠标右键。备用的 `open_stratagem_panel` 映射默认未绑定。
   - `ClientTickEvent.Pre` 读取原始移动键状态并在面板活跃时抑制移动输入（配合 `MovementInputUpdateEvent` 清零移动冲量），保证 WASD 优先级归本模组。
   - `ClientTickEvent.Post` 仅在按键上升沿发送 `ServerboundStratagemInputPacket(direction, sequence)`；每次新会话 `inputSequence` 重置为 `0`。
 - **服务端（`StratagemInputManager`）**：
@@ -206,7 +212,7 @@ BEACON_THROWN
 
 ### 4.1 信标与 Marker 实体
 
-- **`StratagemBeaconProjectile`（`stratagem_beacon`）**：在投出时记录水平偏航角，信标与落地 Marker 均以浮点 NBT 字段 `thrower_yaw` 保存它，旧存档缺省为 0°。继承 `ThrowableItemProjectile`，`ThrownItemRenderer` 渲染，初速 `1.5F`、散布 `1.0F`；命中方块或实体后在服务端生成 `StratagemMarkerEntity`、播放 `beacon_land` 并销毁自身。
+- **`StratagemBeaconProjectile`（`stratagem_beacon`）** 在松键时记录水平偏航角，信标与落地 Marker 均以浮点 NBT 字段 `thrower_yaw` 保存它，旧存档缺省为 0°。服务端按 `0.60 + 1.35 × BowItem.getPowerForTime(ticks)` 设置投掷速度，蓄力取 0–20 tick，散布为 `1.0F`。实体继承 `ThrowableItemProjectile`，使用 `ThrownItemRenderer` 渲染。命中方块或实体后生成 `StratagemMarkerEntity`、播放 `beacon_land` 并销毁自身。
 - **`StratagemMarkerEntity`（`stratagem_marker`）**：
   - 构造配置时从 `StratagemRegistry` 快照 `countdownTicks` 与 `firePlanSnapshot`，防止信标落地后 `/reload` 导致单次打击混用新旧配置；`firePlanSnapshot` 通过 `StratagemFirePlan.CODEC` + `NbtOps.INSTANCE` 随实体 NBT 持久化（解码失败时记日志并安全回退注册表）。
   - 同步实体数据：`DATA_STRATAGEM_ID`、`DATA_REMAINING_TICKS`（抵达倒计时）、`DATA_ACTIVE_REMAINING_TICKS`（打击中剩余时长，统一由 `StratagemFireSchedule.totalDurationTicks` 计算）。
@@ -221,18 +227,41 @@ BEACON_THROWN
    - 玩家准星对准视野内的 marker 光柱（距离 `<= max_distance`、视线夹角 `<= max_angle_degrees`）时，将光柱最近点投影到屏幕坐标并夹在视口边界内。
    - 绘制半透明卡片、战备真实图标（来自 `summary.icon()`，缺失时回退 `icon_placeholder`）、名称、抵达/打击中倒计时。
 3. **呼叫输入面板 HUD（`StratagemInputClient.onRenderGui`）**：
-   - *现状与差距*：当前仍是硬编码黑底 + 文本箭头，尚未接入 `StratagemUiTheme` 和可替换纹理；已列入 0.1.x 视觉打磨任务。
+   - 主手持呼叫形态的装置并长按使用键时，`StratagemInputOverlay` 在左侧按命名空间与路径列出已解锁且仍生效的战备。超过视口或行数上限时，标题显示可见范围，滚轮浏览列表。输入改变时，若所有匹配项均在视口外，则滚到首个匹配项。
+   - 每行绘制图标、名称、方向码和就绪状态。服务端确认的匹配前缀为金色，后续箭头为白色，其余行淡化。冷却按同步的截止 tick 向上取整显示秒数，开启 `debug.noCooldown` 后立即显示就绪。非法指令、环境阻隔与锁定命中显示红色提示。
 
 ### 4.3 UI 主题与资源包覆盖
 
-主题文件位于 `assets/cbc_stratagems/cbc_stratagems/ui/default.json`，包含两段：
+资源包可覆盖 `assets/cbc_stratagems/cbc_stratagems/ui/default.json`。`StratagemUiTheme` 在准备阶段解析三个段，在应用阶段一次替换主题并清除图标存在性缓存。F3+T 会重载三个界面。旧资源包缺少新段时使用内置默认值，文件解析失败时保留上次主题。
 
-- **`screen`**：10 个 ARGB 调色板键（`background_color`、`panel_color`、`panel_light_color`、`selected_color`、`hovered_color`、`text_color`、`muted_color`、`disabled_color`、`accent_color`、`danger_color`），由 `client/ui/StratagemUiTheme` 通过 `RegisterClientReloadListenersEvent` 加载并分发到 `StratagemScreen` 子类，支持 `F3+T` 热重载。
-- **`marker_overlay`**：卡片宽高、内边距、图标尺寸与 UV、文字偏移、颜色、视锥距离/角度与 `icon_placeholder`，由 `StratagemMarkerOverlay` 通过 `RegisterClientReloadListenersEvent` 加载，支持 `F3+T` 热重载（解析失败时记日志并回退默认布局）。
+- `screen` 提供终端和编辑器的 10 个 ARGB 配色键。
+- `marker_overlay` 控制卡片宽高、内边距、图标尺寸与 UV、文字偏移、颜色、视锥距离与角度。
+- `input_overlay` 的尺寸以 GUI 缩放后的像素计，支持下表中的键。两类 HUD 均允许段内 `icon_placeholder` 覆盖顶层同名键。缺失定义图标时使用该占位图。
+
+| 呼叫面板键 | 默认值与用途 |
+| --- | --- |
+| `x`, `y`, `width` | 左上角 (8, 30)，宽 188；按视口约束位置 |
+| `padding`, `gap`, `row_gap` | 内边距 3，图标与文字间距 6，行间距 1 |
+| `icon_size`, `arrow_size`, `arrow_gap`, `max_rows` | 图标 32，箭头 9，箭头间距 2，最多 7 行；长指令自动换行 |
+| `arrow_up`, `arrow_down`, `arrow_left`, `arrow_right` | 完整 PNG 资源路径，默认 `cbc_stratagems:textures/ui/arrow_<方向>.png`，白色透明底图随输入状态着色 |
+| `header_color`, `background_color`, `text_color`, `muted_color` | 标题底、行底、可用文字与箭头、淡化内容 |
+| `accent_color`, `danger_color`, `error_background_color` | 匹配前缀与强调线、拒绝提示文字、拒绝提示底色。颜色接受 `#AARRGGBB` 或 `#RRGGBB` |
+
+`tools/generate_ui_assets.py` 生成其余 12 张 32×32 战备图标、4 张方向箭头、信标球纹理、许可证数据卡和终端顶面。物品属性 `cbc_stratagems:beacon` 将腕板切换为 16×16 金属球，球面带有绯红色环带及发光核心。`cbc_stratagems:pulling` 仅在手中球体蓄力时为 1，`cbc_stratagems:pull` 在 20 tick 内从 0 线性增长到 1。环带在第 10、20 tick 逐级点亮。环带与核心使用独立的自发光纹理层，金属外壳随环境光照变化。飞行中的信标使用出手前的球形快照。双语提示显示同步战备名与蓄力操作，许可证同时展示指令和定义中的基础冷却。
 
 ### 4.4 音效事件（`ModSoundEvents`）
 
-已注册 9 个 `SoundEvent` 并在对应客户端/服务端节点接入调用：`ui_open`、`ui_close`、`input`、`input_failed`、`input_complete`、`beacon_throw`、`beacon_land`、`strike_denied`、`strike_start`。当前 `sounds.json` 音频数组为空（静音占位），资源包可直接覆写；0.1.x 计划补充默认音频资源。
+`tools/generate_ui_audio.py` 使用带通噪声、机械触点回弹和衰减时间各异的金属共振合成 9 个原创音效，由 `tools/impact_vorbis.py` 写出 48 kHz 单声道 Vorbis，标签为 `LICENSE=MIT`。
+
+| 事件 | 听觉反馈 |
+| --- | --- |
+| `ui_open` / `ui_close` | 腕板翻起、卡定后带一小段无线电底噪；关闭时仅有低沉的锁扣声 |
+| `input` / `input_failed` | 每次方向键上升沿播放 40 ms 微动开关声；输入遭拒时播放两下低沉的短振动 |
+| `input_complete` | 两段锁定提示接信标插销卡入声，与收起面板同步 |
+| `beacon_throw` / `beacon_land` | 出手时的风切与金属弹片声；落地时球壳撞击、回弹，随后光束短暂起鸣 |
+| `strike_denied` / `strike_start` | 通信拒绝振鸣后切断静噪；批准时有低沉的电台按键声和远处闷响 |
+
+`sounds.json` 将每个事件绑定到同名文件。玩家可在个人资源包中放置 `assets/cbc_stratagems/sounds/<事件名>.ogg` 并按 F3+T 重载。
 
 ### 4.5 核爆冲击波
 
@@ -301,7 +330,6 @@ Sprint 1 将协议从 9 升至 10。落点与弹道的 typed codec 各追加一�
 以下议题不阻塞当前 0.1.0 核心闭环，已按最新确定的 **v0.2.0 初版可玩（内容展示优先）** 与 **v0.3+ 后续规划** 写入 [`docs/implementation-plan.md`](docs/implementation-plan.md)：
 
 1. **v0.2.0 近期演进（内容展示优先）**：
-   - **HD2 左侧呼叫 HUD 与音画补齐**：输入面板接入 `StratagemUiTheme`（新增 `input_overlay` 段）、展示已解锁战备列表/箭头高亮/冷却，补齐 9 个默认音效与内置战备图标。
    - **内置 13 战备库与可选爆炸依赖联动**：基于纯 CBC 弹药交付 13 个零前缀冲突 HD2 战备，并增加条件加载机制对接 `Warium CE` + `CBC: Warium Projectiles`（可选软联动，解锁毒气/燃烧/集束/超重型 500kg 等高规格爆炸演出）。
 2. **v0.3+ 中期演进（暂缓）**：
    - **生存模式闭环与飞鹰机库**：Create/CBC 合成配方、生存许可证解锁路径，以及飞鹰共享弹药次数与重新武装指令。

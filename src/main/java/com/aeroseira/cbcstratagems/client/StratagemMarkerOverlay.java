@@ -1,32 +1,20 @@
 package com.aeroseira.cbcstratagems.client;
 
-import com.aeroseira.cbcstratagems.CBCStratagems;
+import com.aeroseira.cbcstratagems.client.ui.StratagemUiTheme;
+import com.aeroseira.cbcstratagems.client.ui.StratagemUiTheme.MarkerOverlayLayout;
 import com.aeroseira.cbcstratagems.entity.StratagemMarkerEntity;
 import com.aeroseira.cbcstratagems.stratagem.StratagemDefinitionSummary;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import java.io.Reader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.ResourceManager;
-import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.Mth;
-import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 
 public final class StratagemMarkerOverlay {
-    private static final ResourceLocation THEME = CBCStratagems.id("cbc_stratagems/ui/default.json");
-    private static final ResourceLocation FALLBACK_ICON = CBCStratagems.id("textures/item/stratagem_device.png");
-
-    private static MarkerOverlayLayout layout = MarkerOverlayLayout.DEFAULT;
-
     private StratagemMarkerOverlay() {
     }
 
@@ -36,7 +24,7 @@ public final class StratagemMarkerOverlay {
             return;
         }
 
-        MarkerOverlayLayout currentLayout = layout;
+        MarkerOverlayLayout currentLayout = StratagemUiTheme.marker();
         StratagemMarkerEntity marker = findFocusedMarker(minecraft, currentLayout);
         if (marker == null) {
             return;
@@ -98,7 +86,7 @@ public final class StratagemMarkerOverlay {
         StratagemDefinitionSummary summary = marker.stratagemId() == null ? null : StratagemClientState.get(marker.stratagemId()).orElse(null);
         Component name = markerName(marker, summary);
         Component countdown = countdownText(marker.remainingTicks(), marker.activeRemainingTicks());
-        ResourceLocation icon = summary == null ? layout.iconPlaceholder() : summary.icon();
+        ResourceLocation icon = StratagemUiTheme.icon(summary == null ? null : summary.icon(), layout.iconPlaceholder());
 
         ScreenPoint screenPoint = projectBeamPoint(minecraft, graphics, marker, layout);
         if (screenPoint == null) {
@@ -194,165 +182,6 @@ public final class StratagemMarkerOverlay {
         int totalSeconds = Math.max(0, ticks / 20);
         int seconds = totalSeconds % 60;
         return totalSeconds / 60 + ":" + (seconds < 10 ? "0" : "") + seconds;
-    }
-
-    public static void registerReloadListener(RegisterClientReloadListenersEvent event) {
-        event.registerReloadListener(new SimplePreparableReloadListener<MarkerOverlayLayout>() {
-            @Override
-            protected MarkerOverlayLayout prepare(ResourceManager resourceManager, ProfilerFiller profiler) {
-                try (Reader reader = resourceManager.openAsReader(THEME)) {
-                    return MarkerOverlayLayout.fromJson(JsonParser.parseReader(reader).getAsJsonObject());
-                } catch (Exception exception) {
-                    CBCStratagems.LOGGER.warn("Failed to load stratagem marker overlay theme {}, using default values", THEME, exception);
-                    return MarkerOverlayLayout.DEFAULT;
-                }
-            }
-
-            @Override
-            protected void apply(MarkerOverlayLayout prepared, ResourceManager resourceManager, ProfilerFiller profiler) {
-                layout = prepared;
-            }
-        });
-    }
-
-    private record MarkerOverlayLayout(
-            double maxDistance,
-            double maxAngleDegrees,
-            float anchorX,
-            float anchorY,
-            int offsetX,
-            int offsetY,
-            int edgePadding,
-            int width,
-            int height,
-            int padding,
-            int gap,
-            int iconSize,
-            int iconX,
-            int iconY,
-            int iconSourceWidth,
-            int iconSourceHeight,
-            int iconTextureWidth,
-            int iconTextureHeight,
-            int nameX,
-            int nameY,
-            int countdownX,
-            int countdownY,
-            int backgroundColor,
-            int nameColor,
-            int countdownColor,
-            double beamYoffset,
-            ResourceLocation iconPlaceholder
-    ) {
-        private static final MarkerOverlayLayout DEFAULT = new MarkerOverlayLayout(
-                128.0D,
-                12.0D,
-                0.5F,
-                0.62F,
-                0,
-                -8,
-                4,
-                124,
-                26,
-                3,
-                5,
-                16,
-                4,
-                5,
-                32,
-                32,
-                32,
-                32,
-                25,
-                3,
-                25,
-                14,
-                0x99000000,
-                0xFFFFFFFF,
-                0xFFFF5555,
-                8.0D,
-                FALLBACK_ICON
-        );
-
-        private static MarkerOverlayLayout fromJson(JsonObject root) {
-            JsonObject overlay = object(root, "marker_overlay");
-            int width = intValue(overlay, "width", DEFAULT.width);
-            int height = intValue(overlay, "height", DEFAULT.height);
-            int padding = intValue(overlay, "padding", DEFAULT.padding);
-            int gap = intValue(overlay, "gap", DEFAULT.gap);
-            int iconSize = intValue(overlay, "icon_size", DEFAULT.iconSize);
-            int iconX = intValue(overlay, "icon_x", padding);
-            int iconY = intValue(overlay, "icon_y", Math.max(0, (height - iconSize) / 2));
-            int textX = iconX + iconSize + gap;
-            int nameY = intValue(overlay, "name_y", padding);
-            return new MarkerOverlayLayout(
-                    doubleValue(overlay, "max_distance", DEFAULT.maxDistance),
-                    doubleValue(overlay, "max_angle_degrees", DEFAULT.maxAngleDegrees),
-                    floatValue(overlay, "anchor_x", DEFAULT.anchorX),
-                    floatValue(overlay, "anchor_y", DEFAULT.anchorY),
-                    intValue(overlay, "offset_x", DEFAULT.offsetX),
-                    intValue(overlay, "offset_y", DEFAULT.offsetY),
-                    intValue(overlay, "edge_padding", DEFAULT.edgePadding),
-                    width,
-                    height,
-                    padding,
-                    gap,
-                    iconSize,
-                    iconX,
-                    iconY,
-                    intValue(overlay, "icon_source_width", DEFAULT.iconSourceWidth),
-                    intValue(overlay, "icon_source_height", DEFAULT.iconSourceHeight),
-                    intValue(overlay, "icon_texture_width", DEFAULT.iconTextureWidth),
-                    intValue(overlay, "icon_texture_height", DEFAULT.iconTextureHeight),
-                    intValue(overlay, "name_x", textX),
-                    nameY,
-                    intValue(overlay, "countdown_x", textX),
-                    intValue(overlay, "countdown_y", nameY + 12),
-                    colorValue(overlay, "background_color", DEFAULT.backgroundColor),
-                    colorValue(overlay, "name_color", DEFAULT.nameColor),
-                    colorValue(overlay, "countdown_color", DEFAULT.countdownColor),
-                    doubleValue(overlay, "beam_y_offset", DEFAULT.beamYoffset),
-                    resourceValue(overlay, "icon_placeholder", DEFAULT.iconPlaceholder)
-            );
-        }
-
-        private static JsonObject object(JsonObject root, String key) {
-            JsonElement element = root.get(key);
-            return element != null && element.isJsonObject() ? element.getAsJsonObject() : new JsonObject();
-        }
-
-        private static double doubleValue(JsonObject object, String key, double fallback) {
-            JsonElement element = object.get(key);
-            return element == null ? fallback : element.getAsDouble();
-        }
-
-        private static float floatValue(JsonObject object, String key, float fallback) {
-            JsonElement element = object.get(key);
-            return element == null ? fallback : element.getAsFloat();
-        }
-
-        private static int intValue(JsonObject object, String key, int fallback) {
-            JsonElement element = object.get(key);
-            return element == null ? fallback : element.getAsInt();
-        }
-
-        private static int colorValue(JsonObject object, String key, int fallback) {
-            JsonElement element = object.get(key);
-            if (element == null) {
-                return fallback;
-            }
-            String value = element.getAsString();
-            if (value.startsWith("#")) {
-                value = value.substring(1);
-            }
-            long parsed = Long.parseLong(value, 16);
-            return value.length() <= 6 ? (int)(0xFF000000L | parsed) : (int) parsed;
-        }
-
-        private static ResourceLocation resourceValue(JsonObject object, String key, ResourceLocation fallback) {
-            JsonElement element = object.get(key);
-            return element == null ? fallback : ResourceLocation.parse(element.getAsString());
-        }
     }
 
     private record ScreenPoint(float x, float y) {

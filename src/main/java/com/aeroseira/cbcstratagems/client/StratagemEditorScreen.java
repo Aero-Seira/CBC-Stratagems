@@ -445,7 +445,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
         graphics.drawString(this.font, Component.literal("cbc_stratagems:custom/"), x, layout.top() + 110, theme.disabled(), false);
 
         graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.command"), x, layout.top() + 128, theme.accent(), false);
-        graphics.drawString(this.font, commandText(), x, layout.top() + 140, command.isEmpty() ? theme.disabled() : theme.text(), false);
+        graphics.drawString(this.font, StratagemCommand.arrows(command, ""), x, layout.top() + 140, command.isEmpty() ? theme.disabled() : theme.text(), false);
         if (commandConflicts()) {
             graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.command_conflict"), x, layout.top() + 152, theme.danger(), false);
         }
@@ -1324,22 +1324,6 @@ public final class StratagemEditorScreen extends StratagemScreen {
             }
         }
         return true;
-    }
-
-    private String commandText() {
-        if (command.isEmpty()) {
-            return "-";
-        }
-        StringBuilder builder = new StringBuilder();
-        for (StratagemCommand direction : command) {
-            builder.append(switch (direction) {
-                case UP -> "↑";
-                case DOWN -> "↓";
-                case LEFT -> "←";
-                case RIGHT -> "→";
-            });
-        }
-        return builder.toString();
     }
 
     private String enabledText(boolean value) {

@@ -17,7 +17,8 @@ com.aeroseira.cbcstratagems
     StratagemTerminalBlock.java      # 2 格水平战略配备终端方块
   client/
     StratagemClientState.java        # 客户端战备/玩家/输入状态缓存
-    StratagemInputClient.java        # WASD 捕获、移动抑制、输入 HUD
+    StratagemInputClient.java        # WASD 捕获、移动抑制、会话与听觉反馈
+    StratagemInputOverlay.java       # 左侧可滚动战备列表、方向码与状态横幅
     StratagemMarkerOverlay.java      # 光柱 2D 屏幕投影卡片（图标/名称/倒计时）
     StratagemMarkerRenderer.java     # Marker 3D 红色信标光柱渲染
     StratagemTerminalScreen.java     # 终端目录与火力计划预览界面
@@ -27,7 +28,7 @@ com.aeroseira.cbcstratagems
       ImpactPlume.java / ImpactGround.java / ImpactParticle.java / ImpactTrail.java
       ImpactGeometry.java / ImpactSceneCopy.java / ImpactFeedback.java
     ui/
-      StratagemUiTheme.java          # UI 主题加载与屏幕调色板
+      StratagemUiTheme.java / InputOverlayTheme.java  # 三段主题同步重载
       StratagemScreen.java           # 管理屏基类（统一背景/标题/音效）
   compat/cbc/
     CbcProjectileLauncher.java       # CBC 炮弹构造、组件写入与发射适配
@@ -65,14 +66,14 @@ com.aeroseira.cbcstratagems
 ```
 
 资源目录：
-- `assets/cbc_stratagems/cbc_stratagems/ui/default.json`：屏幕配色与 Marker 悬浮卡片主题。
-- `assets/cbc_stratagems/textures/icon/`：战备图标纹理（现有 `orbital_precision_strike.png`、`orbital_380mm_he_barrage.png`）。
-- `assets/cbc_stratagems/sounds.json`：9 个音效事件占位定义。
+- `assets/cbc_stratagems/cbc_stratagems/ui/default.json`：终端配色、Marker 卡片与呼叫面板布局和配色。
+- `assets/cbc_stratagems/textures/icon/`：§4.2 全部 14 张图标（含联动专用毒气图标），箭头位于 `textures/ui/`。
+- `assets/cbc_stratagems/sounds.json`：9 个基础交互事件和 5 个爆炸事件的 Vorbis 资源映射。
 - `data/cbc_stratagems/cbc_stratagems/stratagems/`：内置战备 JSON（当前为 `debug_test.json`、`debug_380mm_he_barrage.json`）。
 
 ---
 
-## 2. 已注册内容清单（v0.2.0 Sprint 1）
+## 2. 已注册内容清单（v0.2.0 Sprint 2）
 
 | 类型 | 注册项 | 说明 |
 | --- | --- | --- |
@@ -82,7 +83,7 @@ com.aeroseira.cbcstratagems
 | DataComponent | `device_mode`, `selected_stratagem`, `license_stratagem` | 持久化 + 网络同步 |
 | Attachment | `player_stratagem_data` | `copyOnDeath()`，存解锁与冷却 |
 | KeyMapping | `open_stratagem_panel` | 可选辅助打开键，默认未绑定 |
-| SoundEvent | `ui_open`, `ui_close`, `input`, `input_failed`, `input_complete`, `beacon_throw`, `beacon_land`, `strike_denied`, `strike_start` | 全部已接入调用点，待补音频 |
+| SoundEvent | `ui_open`, `ui_close`, `input`, `input_failed`, `input_complete`, `beacon_throw`, `beacon_land`, `strike_denied`, `strike_start` | 9 个交互音效均已接入并附带 MIT 默认音频 |
 | Config (SERVER) | `terminal.creativePlayersOnlyCanCustomize`、`debug.noCooldown`、`gameplay.cooldownMultiplier` | 默认分别为 `true`、`false`、`1.0` |
 | Command | `/cbcstratagems` 下的 `license`、`unlock`、`resetcooldown`、`debug nocooldown`、`debug impactfx` | 权限等级 2，支持参数补全 |
 | Network | Protocol `10`，10 个 Payload | 详见 [`design.md` §6](../design.md#6-网络协议modpacketsprotocol-version-10) |
@@ -167,17 +168,23 @@ com.aeroseira.cbcstratagems
     - `/cbcstratagems resetcooldown <targets>`（立即清空冷却）
     - `/cbcstratagems debug nocooldown <true|false>`（运行时切换无冷却模式）
 
-`./gradlew runGameTestServer --no-daemon` 在独立测试世界运行 Sprint 1 回归。客户端界面、跨服目录刷新与双人冷却显示的实机复核步骤见 [会话交接](session-handoff.md)。
+`check` 依赖 `runGameTestServer`，`./gradlew clean build --no-daemon` 会在独立测试世界运行 Sprint 1 与 Sprint 2 回归。也可用 `./gradlew runGameTestServer --no-daemon` 单独运行。客户端界面、跨服目录刷新与双人冷却显示的实机复核步骤见 [会话交接](session-handoff.md)。
 
-#### Sprint 2：HD2 风格左侧呼叫面板 HUD、物品表现与基础音效
+#### Sprint 2：HD2 风格左侧呼叫面板 HUD、物品表现与基础音效（已完成）
 - **左侧战备呼叫面板（核心体验升级）**：
   - 重构 `StratagemInputClient.onRenderGui`：
     - 左侧面板列出玩家所有已解锁战备（32×32 图标 + 战备名 + 方向箭头序列 + 就绪/冷却秒数状态）。
     - 输入期间实时高亮已匹配前缀、淡化非候选战备、错误或环境阻隔时给出清晰红色反馈。
     - 面板布局、配色与方向箭头纹理统一纳入 `assets/cbc_stratagems/cbc_stratagems/ui/default.json`（新增 `input_overlay` 段）并接入 `RegisterClientReloadListenersEvent` 支持 `F3+T` 热重载。
-- **视听资产补齐**：
-  - 为 `sounds.json` 的 9 个事件补齐轻量化默认音效（`.ogg`），确保默认开箱有完整按键、确认、信标与打击听觉反馈。
+- **待发与投掷**
+  - 指令完成后立即收起面板，腕板切换为金属信标球。先松开使用键，再按住蓄力，环带在 10、20 tick 变亮。松键时服务器按原版弓的曲线从 0.60 到 1.95 计算速度。
+  - 松键先将装置恢复为呼叫形态并清除选定战备。蓄力中切槽则保留待发球，松键后可重新蓄力。
+  - `BeaconDeviceGameTests` 覆盖调用、取消、蓄力、实际投速、下界与地下阻隔、解锁与冷却、无效战备、生成事件取消及切槽。
+- **视听资产补齐**
+  - 9 个原创 MIT 音效使用干声机械触点与电台噪声合成，涵盖 40 ms 按键、双段锁定、投掷风声、金属球落地和打击确认。个人资源包可用 `assets/cbc_stratagems/sounds/<事件名>.ogg` 逐个覆盖。
   - 为全部 13+ 内置战备制作统一风格的 32×32 图标纹理；完善 `stratagem_device`（区分 `CALLER` / `BEACON` 态外观）、`stratagem_license`、`stratagem_terminal` 贴图与物品 Tooltip。
+
+实现覆盖 §4.2 的 13 张基座图标和 1 张联动图标，战备 JSON 按 Sprint 4 排期交付。呼叫面板按 ID 排序，以滚轮浏览，错误与环境阻隔在列表上方提示。资源包字段及默认值见 [主题设计 §4.3](../design.md#43-ui-主题与资源包覆盖)。两份生成脚本分别为 `tools/generate_ui_assets.py`（Python + Pillow）与 `tools/generate_ui_audio.py`（Python 标准库 + 仓库 Vorbis 写入器）。
 
 #### Sprint 3：爆炸依赖调研与 Warium 可选联动层
 - **前置源码/制品调研（记录至 `research/`）**：
@@ -229,14 +236,16 @@ com.aeroseira.cbcstratagems
 ### Debug 模式、许可证与呼叫 HUD
 - [ ] 创造栏直接包含所有已加载战备的绑定许可证；`/cbcstratagems unlock @s all` 与 `resetcooldown` 正常生效。
 - [ ] 开启 `debug.noCooldown` 后所有战备无冷却，可连续呼叫展示；关闭后恢复独立冷却与 `cooldownMultiplier` 缩放。
-- [ ] 主手右键长按（及可选快捷键 `open_stratagem_panel`）显示左侧 HD2 风格战备列表 HUD：图标、名称、箭头前缀高亮、冷却状态与阻隔提示正常，WASD 不移动角色，连续开关 20+ 次不丢会话。
-- [ ] 9 个 `SoundEvent` 均有清晰基础音效且可被资源包替换。
+- [x] 主手长按使用键显示左侧战备列表，图标、前缀高亮、冷却与阻隔提示正常。客户端已验收移动键抑制、滚轮浏览与连续开关 24 次。
+- [ ] 验收可选快捷键 `open_stratagem_panel` 的呼叫入口。
+- [x] 0、10、20、40 tick 出手的实际投速符合曲线及满蓄上限。生成成功及各类拒绝路径均通过装置复位检查。
+- [x] 9 个战术交互音效在 FFmpeg 中均可解码，48 kHz 单声道 Vorbis，`LICENSE=MIT`。最高真峰值 −4.4 dBTP，削波样本数为 0。
 
 ### 相对朝向、Marker 与 CBC 发射
 - [ ] 玩家朝东/南/西/北及斜角投掷 `eagle_airstrike` / `eagle_cluster_bomb` 时，弹着线始终垂直于投掷视线；投掷 `eagle_strafing_run` / `orbital_walking_barrage` 时始终沿视线向前推进。
 - [ ] 下界与地下深度 > 8 格洞穴无法输入/投掷；落点路径阻隔超阈值取消打击且不扣冷却。
 - [ ] 信标落地显示红光柱与 2D 投影卡片（图标、名称、抵达/打击倒计时）；打击中途重进世界可从 NBT 恢复 `fire_plan_snapshot` 与 `throwerYaw`。
-- [ ] `F3+T` 可同时热重载 `screen`、`marker_overlay` 与 `input_overlay` 主题配置。
+- [x] 客户端通过 `F3+T` 使用的资源包重载流程同时更新 `screen`、`marker_overlay` 与 `input_overlay` 主题配置。
 
 ### 终端与编辑器
 - [ ] `stratagem_terminal` 目录、详情预览、复制/启用/禁用/删除正常；编辑器四区（含 `relative_to_thrower`、自定义 ID、下拉组件选择器、时间轴、落点坐标系、错误回显、脏标记放弃确认）全部正常。

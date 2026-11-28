@@ -40,5 +40,28 @@
     "countdown_color": "#FFFF5555",
     "beam_y_offset": 8.0,
     "icon_placeholder": "cbc_stratagems:textures/item/stratagem_device.png"
+  },
+  "input_overlay": {
+    "x": 8,
+    "y": 30,
+    "width": 188,
+    "padding": 3,
+    "gap": 6,
+    "row_gap": 1,
+    "icon_size": 32,
+    "arrow_size": 9,
+    "arrow_gap": 2,
+    "max_rows": 7,
+    "background_color": "#CB141719",
+    "header_color": "#EB26292C",
+    "text_color": "#FFFFFFFF",
+    "muted_color": "#FF909393",
+    "accent_color": "#FFFFD04D",
+    "danger_color": "#FFFF6860",
+    "error_background_color": "#EF461919",
+    "arrow_up": "cbc_stratagems:textures/ui/arrow_up.png",
+    "arrow_down": "cbc_stratagems:textures/ui/arrow_down.png",
+    "arrow_left": "cbc_stratagems:textures/ui/arrow_left.png",
+    "arrow_right": "cbc_stratagems:textures/ui/arrow_right.png"
   }
 }

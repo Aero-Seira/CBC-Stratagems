@@ -1,0 +1,17 @@
+{
+  "parent": "cbc_stratagems:item/stratagem_device_beacon",
+  "loader": "neoforge:item_layers",
+  "render_types": {
+    "minecraft:cutout": [0],
+    "neoforge:item_unlit": [1]
+  },
+  "neoforge_data": {
+    "layers": {
+      "1": { "block_light": 15, "sky_light": 15, "ambient_occlusion": false }
+    }
+  },
+  "textures": {
+    "layer0": "cbc_stratagems:item/stratagem_device_beacon_charging",
+    "layer1": "cbc_stratagems:item/stratagem_device_beacon_charging_glow"
+  }
+}

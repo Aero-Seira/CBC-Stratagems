@@ -16,38 +16,38 @@
   },
   "ui_open": {
     "subtitle": "subtitles.cbc_stratagems.ui_open",
-    "sounds": []
+    "sounds": ["cbc_stratagems:ui_open"]
   },
   "ui_close": {
     "subtitle": "subtitles.cbc_stratagems.ui_close",
-    "sounds": []
+    "sounds": ["cbc_stratagems:ui_close"]
   },
   "input": {
     "subtitle": "subtitles.cbc_stratagems.input",
-    "sounds": []
+    "sounds": ["cbc_stratagems:input"]
   },
   "input_failed": {
     "subtitle": "subtitles.cbc_stratagems.input_failed",
-    "sounds": []
+    "sounds": ["cbc_stratagems:input_failed"]
   },
   "input_complete": {
     "subtitle": "subtitles.cbc_stratagems.input_complete",
-    "sounds": []
+    "sounds": ["cbc_stratagems:input_complete"]
   },
   "beacon_throw": {
     "subtitle": "subtitles.cbc_stratagems.beacon_throw",
-    "sounds": []
+    "sounds": ["cbc_stratagems:beacon_throw"]
   },
   "beacon_land": {
     "subtitle": "subtitles.cbc_stratagems.beacon_land",
-    "sounds": []
+    "sounds": ["cbc_stratagems:beacon_land"]
   },
   "strike_denied": {
     "subtitle": "subtitles.cbc_stratagems.strike_denied",
-    "sounds": []
+    "sounds": ["cbc_stratagems:strike_denied"]
   },
   "strike_start": {
     "subtitle": "subtitles.cbc_stratagems.strike_start",
-    "sounds": []
+    "sounds": ["cbc_stratagems:strike_start"]
   }
 }

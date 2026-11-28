@@ -1,9 +1,9 @@
 {
   "parent": "minecraft:block/block",
   "textures": {
-    "particle": "cbc_stratagems:item/stratagem_device",
+    "particle": "minecraft:block/gray_concrete",
     "down": "minecraft:block/iron_block",
-    "up": "cbc_stratagems:item/stratagem_device",
+    "up": "cbc_stratagems:block/stratagem_terminal_top",
     "north": "minecraft:block/black_concrete",
     "south": "minecraft:block/black_concrete",
     "east": "minecraft:block/gray_concrete",

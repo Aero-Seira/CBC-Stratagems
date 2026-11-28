@@ -1,18 +1,20 @@
 package com.aeroseira.cbcstratagems.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import com.aeroseira.cbcstratagems.item.StratagemDeviceMode;
+import com.aeroseira.cbcstratagems.item.StratagemDeviceItem;
 import com.aeroseira.cbcstratagems.network.ServerboundStratagemInputControlPacket;
 import com.aeroseira.cbcstratagems.network.ServerboundStratagemInputPacket;
-import com.aeroseira.cbcstratagems.registry.ModDataComponents;
 import com.aeroseira.cbcstratagems.registry.ModItems;
+import com.aeroseira.cbcstratagems.registry.ModSoundEvents;
+import com.aeroseira.cbcstratagems.network.ClientboundStratagemInputStatePacket;
 import com.aeroseira.cbcstratagems.stratagem.StratagemCommand;
 import com.aeroseira.cbcstratagems.stratagem.input.StratagemInputFeedback;
 import com.aeroseira.cbcstratagems.stratagem.input.StratagemInputStatus;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.KeyMapping;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
@@ -23,14 +25,13 @@ import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
-import org.lwjgl.glfw.GLFW;
 
 public final class StratagemInputClient {
+    private static final StratagemInputOverlay OVERLAY = new StratagemInputOverlay();
     private static boolean controlActive;
     private static boolean completedUntilRelease;
     private static boolean inputBlockedUntilRelease;
-    private static boolean rightMouseHeld;
-    private static int activeSlot = -1;
+    private static int heldSlot = -1;
     private static boolean rawUpDown;
     private static boolean rawDownDown;
     private static boolean rawLeftDown;
@@ -76,64 +77,56 @@ public final class StratagemInputClient {
     }
 
     private static void updateInputLifecycle(Minecraft minecraft) {
-        boolean useHeld = isUseHeld(minecraft);
-        if (!useHeld) {
-            closeInput(true);
+        if (minecraft.player == null || !minecraft.options.keyUse.isDown()) {
+            closeInput(minecraft.player != null);
             completedUntilRelease = false;
             inputBlockedUntilRelease = false;
+            heldSlot = -1;
             return;
         }
 
-        boolean callerDeviceHeld = isCallerDeviceHeld(minecraft);
-        boolean selectedSlotStillActive = activeSlot < 0 || minecraft.player != null && minecraft.player.getInventory().selected == activeSlot;
-        if (StratagemClientState.inputStatus() == StratagemInputStatus.FAILED) {
+        int slot = minecraft.player.getInventory().selected;
+        if (heldSlot >= 0 && heldSlot != slot) {
             inputBlockedUntilRelease = true;
-            closeInput(false);
-            return;
-        }
-        if (StratagemClientState.shouldRenderInputOverlay() && (!selectedSlotStillActive || minecraft.screen != null)) {
+            if (minecraft.player.getUseItem().is(ModItems.STRATAGEM_DEVICE.get())) {
+                minecraft.player.stopUsingItem();
+            }
             closeInput(true);
             return;
         }
-
-        if (StratagemClientState.inputStatus() == StratagemInputStatus.COMPLETE) {
-            completedUntilRelease = true;
-            if (!isStratagemDeviceHeld(minecraft)) {
-                closeInput(false);
-            } else {
-                suspendInputControl();
+        if (minecraft.screen != null || !isStratagemDeviceHeld(minecraft)) {
+            if (heldSlot >= 0) {
+                inputBlockedUntilRelease = true;
+            }
+            closeInput(true);
+            return;
+        }
+        heldSlot = slot;
+        if (StratagemDeviceItem.isBeacon(minecraft.player.getMainHandItem())) {
+            if (controlActive) {
+                finishInput();
             }
             return;
         }
-
-        if ((controlActive || StratagemClientState.isInputActive()) && selectedSlotStillActive && isBeaconDeviceHeld(minecraft)) {
-            completedUntilRelease = true;
-            suspendInputControl();
-            return;
-        }
-        if ((controlActive || StratagemClientState.isInputActive()) && (!callerDeviceHeld || !selectedSlotStillActive || minecraft.screen != null)) {
+        if (!isCallerDeviceHeld(minecraft)) {
             closeInput(true);
             return;
         }
-
-        boolean shouldBeOpen = minecraft.player != null
-                && minecraft.screen == null
-                && callerDeviceHeld
-                && !completedUntilRelease
-                && !inputBlockedUntilRelease;
-
-        if (shouldBeOpen && !controlActive) {
+        if (completedUntilRelease || inputBlockedUntilRelease) {
+            return;
+        }
+        if (!controlActive) {
             controlActive = true;
-            activeSlot = minecraft.player.getInventory().selected;
+            OVERLAY.reset();
+            play(ModSoundEvents.UI_OPEN.get());
             if (isLocalCallerBlocked(minecraft)) {
+                play(ModSoundEvents.INPUT_FAILED.get());
                 StratagemClientState.beginLocalBlockedInput(Component.translatable("message.cbc_stratagems.input.no_sky"));
             } else {
                 StratagemClientState.beginLocalInput();
             }
             inputSequence = 0;
             PacketDistributor.sendToServer(new ServerboundStratagemInputControlPacket(true));
-        } else if (!shouldBeOpen && controlActive) {
-            closeInput(true);
         }
 
         if (controlActive && !StratagemClientState.isInputActive()) {
@@ -153,17 +146,16 @@ public final class StratagemInputClient {
             return;
         }
 
-        if (!shouldCancelUseItem(minecraft)) {
+        if (!isStratagemDeviceHeld(minecraft)) {
             return;
         }
-
-        event.setSwingHand(false);
-        event.setCanceled(true);
-    }
-
-    public static void onMouseButton(InputEvent.MouseButton.Post event) {
-        if (event.getButton() == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
-            rightMouseHeld = event.getAction() != GLFW.GLFW_RELEASE;
+        if (heldSlot < 0) {
+            heldSlot = minecraft.player.getInventory().selected;
+        }
+        if (heldSlot != minecraft.player.getInventory().selected || completedUntilRelease || inputBlockedUntilRelease
+                || controlActive || isCallerDeviceHeld(minecraft)) {
+            event.setSwingHand(false);
+            event.setCanceled(true);
         }
     }
 
@@ -180,29 +172,47 @@ public final class StratagemInputClient {
         event.getInput().leftImpulse = 0.0F;
     }
 
+    public static void onMouseScroll(InputEvent.MouseScrollingEvent event) {
+        if (canShowOverlay(Minecraft.getInstance())
+                && OVERLAY.scroll(event.getScrollDeltaY())) {
+            event.setCanceled(true);
+        }
+    }
+
     public static void onRenderGui(RenderGuiEvent.Post event) {
-        if (!StratagemClientState.shouldRenderInputOverlay()) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level != null && !minecraft.options.hideGui && canShowOverlay(minecraft)) {
+            OVERLAY.render(event.getGuiGraphics(), minecraft.font, minecraft.level.getGameTime());
+        }
+    }
+
+    private static boolean canShowOverlay(Minecraft minecraft) {
+        return controlActive && minecraft.screen == null && isCallerDeviceHeld(minecraft)
+                && heldSlot == minecraft.player.getInventory().selected && StratagemClientState.shouldRenderInputOverlay();
+    }
+
+    public static void receiveInputState(ClientboundStratagemInputStatePacket packet) {
+        if (!controlActive) {
             return;
         }
-
-        Minecraft minecraft = Minecraft.getInstance();
-        GuiGraphics graphics = event.getGuiGraphics();
-        int width = minecraft.getWindow().getGuiScaledWidth();
-        int y = Math.max(12, minecraft.getWindow().getGuiScaledHeight() / 5);
-
-        List<StratagemCommand> input = StratagemClientState.currentInput();
-        Component title = StratagemClientState.inputMessage();
-        if (title.getString().isEmpty()) {
-            title = Component.translatable("overlay.cbc_stratagems.input.active");
+        if (packet.status() == StratagemInputStatus.COMPLETE) {
+            finishInput();
+            return;
         }
+        boolean alreadyBlocked = StratagemClientState.isInputBlocked();
+        StratagemClientState.replaceInputState(packet);
+        if (packet.status() == StratagemInputStatus.FAILED) {
+            inputBlockedUntilRelease = true;
+        }
+        if (packet.status() == StratagemInputStatus.FAILED || packet.feedback() == StratagemInputFeedback.ERROR
+                || packet.feedback() == StratagemInputFeedback.COOLDOWN
+                || packet.feedback() == StratagemInputFeedback.BLOCKED && !alreadyBlocked) {
+            play(ModSoundEvents.INPUT_FAILED.get());
+        }
+    }
 
-        String sequence = formatInput(input);
-        int panelWidth = Math.max(minecraft.font.width(title), minecraft.font.width(sequence)) + 24;
-        int x = (width - panelWidth) / 2;
-
-        graphics.fill(x, y, x + panelWidth, y + 32, 0xAA000000);
-        graphics.drawCenteredString(minecraft.font, title, width / 2, y + 6, 0xFFFFFF);
-        graphics.drawCenteredString(minecraft.font, sequence, width / 2, y + 18, statusColor());
+    private static void play(SoundEvent sound) {
+        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(sound, 1.0F));
     }
 
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
@@ -211,7 +221,7 @@ public final class StratagemInputClient {
         StratagemClientState.replacePlayerData(List.of(), List.of(), false);
         completedUntilRelease = false;
         inputBlockedUntilRelease = false;
-        rightMouseHeld = false;
+        heldSlot = -1;
         wasUpDown = false;
         wasDownDown = false;
         wasLeftDown = false;
@@ -220,20 +230,26 @@ public final class StratagemInputClient {
     }
 
     private static void closeInput(boolean notifyServer) {
-        if (notifyServer && (controlActive || StratagemClientState.isInputActive())) {
+        if (!controlActive) {
+            return;
+        }
+        if (notifyServer) {
             PacketDistributor.sendToServer(new ServerboundStratagemInputControlPacket(false));
+            play(ModSoundEvents.UI_CLOSE.get());
         }
         controlActive = false;
-        activeSlot = -1;
         StratagemClientState.clearInputState();
     }
 
-    private static void suspendInputControl() {
-        controlActive = false;
+    private static void finishInput() {
+        completedUntilRelease = true;
+        closeInput(false);
+        play(ModSoundEvents.INPUT_COMPLETE.get());
     }
 
     private static void sendOnRisingEdge(StratagemCommand command, boolean isDown, boolean wasDown) {
         if (isDown && !wasDown) {
+            play(ModSoundEvents.INPUT.get());
             StratagemClientState.clearTransientInputFeedback();
             PacketDistributor.sendToServer(new ServerboundStratagemInputPacket(command, inputSequence++));
         }
@@ -312,77 +328,11 @@ public final class StratagemInputClient {
         if (minecraft.player.getOffhandItem().is(ModItems.STRATAGEM_LICENSE.get())) {
             return false;
         }
-        return mainHand.getOrDefault(ModDataComponents.DEVICE_MODE, StratagemDeviceMode.CALLER) == StratagemDeviceMode.CALLER
-                && !mainHand.has(ModDataComponents.SELECTED_STRATAGEM);
-    }
-
-    private static boolean isBeaconDeviceHeld(Minecraft minecraft) {
-        if (minecraft.player == null) {
-            return false;
-        }
-        ItemStack mainHand = minecraft.player.getMainHandItem();
-        return mainHand.is(ModItems.STRATAGEM_DEVICE.get())
-                && mainHand.getOrDefault(ModDataComponents.DEVICE_MODE, StratagemDeviceMode.CALLER) == StratagemDeviceMode.BEACON;
+        return !StratagemDeviceItem.isBeacon(mainHand);
     }
 
     private static boolean isStratagemDeviceHeld(Minecraft minecraft) {
         return minecraft.player != null && minecraft.player.getMainHandItem().is(ModItems.STRATAGEM_DEVICE.get());
-    }
-
-    private static boolean shouldCancelUseItem(Minecraft minecraft) {
-        ItemStack mainHand = minecraft.player.getMainHandItem();
-        if (!mainHand.is(ModItems.STRATAGEM_DEVICE.get())) {
-            return false;
-        }
-        if (minecraft.player.getOffhandItem().is(ModItems.STRATAGEM_LICENSE.get())) {
-            return completedUntilRelease || inputBlockedUntilRelease || StratagemClientState.isInputActive();
-        }
-        StratagemDeviceMode mode = mainHand.getOrDefault(ModDataComponents.DEVICE_MODE, StratagemDeviceMode.CALLER);
-        return mode == StratagemDeviceMode.CALLER || completedUntilRelease || inputBlockedUntilRelease || StratagemClientState.isInputActive();
-    }
-
-    private static boolean isUseHeld(Minecraft minecraft) {
-        return rightMouseHeld
-                || minecraft.options != null && minecraft.options.keyUse.isDown()
-                || minecraft.mouseHandler != null && minecraft.mouseHandler.isRightPressed();
-    }
-
-    private static String formatInput(List<StratagemCommand> input) {
-        if (input.isEmpty()) {
-            return "-";
-        }
-
-        StringBuilder builder = new StringBuilder();
-        for (StratagemCommand command : input) {
-            if (!builder.isEmpty()) {
-                builder.append(' ');
-            }
-            builder.append(switch (command) {
-                case UP -> "↑";
-                case DOWN -> "↓";
-                case LEFT -> "←";
-                case RIGHT -> "→";
-            });
-        }
-        return builder.toString();
-    }
-
-    private static int statusColor() {
-        if (StratagemClientState.inputFeedback() == StratagemInputFeedback.ERROR) {
-            return 0xFF5555;
-        }
-        if (StratagemClientState.inputFeedback() == StratagemInputFeedback.BLOCKED) {
-            return 0xFF5555;
-        }
-        if (StratagemClientState.inputFeedback() == StratagemInputFeedback.COOLDOWN) {
-            return 0xFFFF55;
-        }
-        return switch (StratagemClientState.inputStatus()) {
-            case COMPLETE -> 0x55FF55;
-            case FAILED -> 0xFF5555;
-            case ACTIVE -> 0xFFFFFF;
-            case INACTIVE -> 0xAAAAAA;
-        };
     }
 
     private static boolean isLocalCallerBlocked(Minecraft minecraft) {

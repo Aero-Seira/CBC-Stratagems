@@ -221,7 +221,7 @@ public final class StratagemTerminalScreen extends StratagemScreen {
         List<DetailLine> lines = new ArrayList<>();
         StratagemFirePlan plan = definition.firePlan();
         addSection(lines, Component.translatable("screen.cbc_stratagems.fire_plan.overview"), theme);
-        addLine(lines, 0, Component.translatable("screen.cbc_stratagems.fire_plan.command", commandText(definition.command())), theme);
+        addLine(lines, 0, Component.translatable("screen.cbc_stratagems.fire_plan.command", StratagemCommand.arrows(definition.command(), " ")), theme);
         addLine(lines, 0, Component.translatable("screen.cbc_stratagems.fire_plan.call_time", ticks(definition.countdownTicks())), theme);
         addLine(lines, 0, Component.translatable("screen.cbc_stratagems.fire_plan.cooldown", ticks((int)Math.min(Integer.MAX_VALUE, definition.cooldownTicks()))), theme);
         addLine(lines, 0, Component.translatable("screen.cbc_stratagems.fire_plan.actions", StratagemFireSchedule.totalShots(plan), ticks(StratagemFireSchedule.totalDurationTicks(plan))), theme);
@@ -431,25 +431,6 @@ public final class StratagemTerminalScreen extends StratagemScreen {
         int detailX = MARGIN + listWidth + 8;
         int detailWidth = Math.max(120, actionX - detailX - 8);
         return new Layout(top, bottom, listWidth, detailX, detailWidth, actionX);
-    }
-
-    private String commandText(List<StratagemCommand> command) {
-        if (command.isEmpty()) {
-            return "-";
-        }
-        StringBuilder builder = new StringBuilder();
-        for (StratagemCommand direction : command) {
-            if (!builder.isEmpty()) {
-                builder.append(' ');
-            }
-            builder.append(switch (direction) {
-                case UP -> "↑";
-                case DOWN -> "↓";
-                case LEFT -> "←";
-                case RIGHT -> "→";
-            });
-        }
-        return builder.toString();
     }
 
     private String ticks(int ticks) {
