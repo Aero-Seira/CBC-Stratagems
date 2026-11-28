@@ -9,16 +9,10 @@ from impact_vorbis import write, read_master, fourier_transform
 
 RATE = 44100
 ASSETS = Path(__file__).resolve().parents[1] / 'src/main/resources/assets/cbc_stratagems/sounds'
-# First tick after the loudest slam in both decoded masters. Kept in sync with ImpactFeedback.
-RING_DELAY_TICKS = 4
 
 
 def decay(t, tau):
     return math.exp(-t/tau)
-
-
-def tone(cycles):
-    return math.sin(math.tau * cycles)
 
 
 def swell(t, attack, release):
@@ -168,8 +162,8 @@ def impact(duration, shape, seed, shares, *, turbulence=True):
     return array('f', (sum(x * g for x, g in zip(frame, gains)) for frame in zip(*stems)))
 
 
-def ring_pocket(pcm):
-    # Leave a broad pocket around the tinnitus frequencies in the blast noise.
+def thunder_eq(pcm):
+    # Preserve the broad 3.925 kHz cut in the approved thunder masters.
     w = math.tau * 3925 / RATE
     alpha = math.sin(w) / (2 * .95)
     b = alpha / (1 + alpha)
@@ -196,7 +190,7 @@ def level_texture(pcm, noise, hop):
 
 
 def master_thunder(pcm, front, release, drive):
-    pcm = array('f', ring_pocket(pcm))
+    pcm = array('f', thunder_eq(pcm))
     level_texture(pcm, pcm, RATE // 40)
     duration = len(pcm) / RATE
     for i, x in enumerate(pcm):
@@ -206,21 +200,6 @@ def master_thunder(pcm, front, release, drive):
         tail = (.89 + .11*decay(age, .24)) * math.exp(-age/release - .5*(age/duration)**2)
         pcm[i] = attack * tail * math.tanh(drive * x)
     return pcm
-
-
-def tinnitus():
-    pressure = BlastBand(50, 240)
-    ear = NoiseBand(340, .8)
-    rng = random.Random(4050)
-    for i in range(7*RATE):
-        t = i/RATE
-        rise = min(t/.005, 1)
-        env = rise*rise*(3-2*rise)*decay(t,2.6)*(1-(t/7)**2)**2
-        drift = .12*tone(.41*t)
-        ring = .41*tone(3800*t+drift) + .06*tone(3802.1*t+drift) + .18*tone(4050*t-drift)
-        noise = rng.uniform(-1, 1)
-        hollow = 4.2*pressure.next(noise) + 1.8*ear.next(noise)
-        yield env*ring + .65*swell(t, .012, 1.25)*hollow
 
 
 def plasma():
@@ -327,29 +306,7 @@ def loudness(pcm):
     return -.691+10*math.log10(sum(gated)/len(gated))
 
 
-def ring_band_energy(pcm, windows):
-    size = 2048
-    fft = fourier_transform(size)
-    hann = [.5 - .5*math.cos(math.tau*i/size) for i in range(size)]
-    bins = range(math.ceil(3500*size/RATE), math.floor(4400*size/RATE)+1)
-    energy = []
-    for start, end in windows:
-        total = 0.
-        for i in range(round(start*RATE), round(end*RATE)-size+1, size//4):
-            spectrum = fft([x*w for x, w in zip(pcm[i:i+size], hann)])
-            total += sum(abs(spectrum[k])**2 for k in bins)
-        energy.append(total)
-    return energy
-
-
 def check_thunder(name, pcm):
-    tick = RATE // 20
-    onset = RING_DELAY_TICKS * tick
-    powers = [sum(x*x for x in pcm[i:i+tick]) for i in range(0, len(pcm), tick)]
-    if max(powers[RING_DELAY_TICKS:]) >= max(powers[:RING_DELAY_TICKS]) or (
-            true_peak(pcm[onset:]) >= true_peak(pcm[:onset])):
-        raise ValueError(f'{name}: ring begins before the loudest slam has passed')
-
     for window in (RATE // 4, RATE // 2):
         previous_peak = previous_power = math.inf
         for start in range(0, len(pcm), window):
@@ -359,47 +316,6 @@ def check_thunder(name, pcm):
             if peak >= previous_peak or power >= previous_power:
                 raise ValueError(f'{name}: renewed attack at {start/RATE:.2f} s ({window/RATE:.2f} s window)')
             previous_peak, previous_power = peak, power
-
-
-def check_mix(masters):
-    # ImpactFeedback bounds total positional voices before spatialization. Test the loudest
-    # possible single dry blast at each distance, even if other voices would turn it down.
-    windows = ((0, .05), (.05, .25), (.25, 1), (1, 3))
-    ring = masters['tinnitus']
-    signal = ring_band_energy(ring, windows)
-    print('Decoded mix, full effect / 3.5–4.4 kHz SNR at 0–0.05, 0.05–0.25, 0.25–1, 1–3 s after ring onset')
-    for name, radius in (('fission', 110), ('fusion', 155)):
-        onset = RING_DELAY_TICKS * (RATE // 20)
-        for distance in (0., 16., radius / 2, float(radius)):
-            fraction = distance / radius
-            wet = .86 - .20*fraction**2*(3-2*fraction)
-            dry = 1 - distance/384
-            blast = masters[name]
-            mask = array('f', (x*dry for x in blast[:onset]))
-            mask.extend(x*dry*(.72/.88) for x in blast[onset:])
-            precursor = array('f')
-            if name == 'fusion':
-                # Plasma starts at the flash. Only its remaining samples mask the arriving wave.
-                offset = math.ceil(distance/17.15)*(RATE//20)
-                plasma = masters['fusion_plasma']
-                precursor = array('f', (x*(1-distance/384) for x in plasma[:offset]))
-                precursor.extend([0.] * (offset - len(precursor)))
-                for i, x in enumerate(plasma[offset:]):
-                    mask[i] += x*(1-distance/384)
-            noise = ring_band_energy(mask[onset:], windows)
-            snr = [10*math.log10(s*wet**2/n) for s, n in zip(signal, noise)]
-            for i, x in enumerate(ring):
-                mask[onset+i] += x*wet
-            peak = 20*math.log10(true_peak(precursor + mask))
-            print(f'{name:8s} {distance:5.1f} blocks  ' + '  '.join(f'{v:+5.1f}' for v in snr)
-                  + f' dB  sum {peak:.2f} dBTP', flush=True)
-            if min(snr) < 6 or peak > -1.0:
-                raise ValueError(f'{name} at {distance} blocks: ring masked or mix headroom exhausted')
-    # The same bound also covers coherent coincident barrages and arbitrary offsets between hits.
-    bound = .72 + .86*true_peak(ring)
-    print(f'Overlapping impact voices + one ring: peak bound {20*math.log10(bound):.2f} dBTP')
-    if bound > 10**(-1.0/20):
-        raise ValueError('Insufficient barrage headroom')
 
 
 def export(stage,name,pcm,db,limits=None):
@@ -421,8 +337,7 @@ def export(stage,name,pcm,db,limits=None):
     write(path,pcm,RATE)
     decoded = read_master(path)
     peak = 20*math.log10(true_peak(decoded))
-    if (len(decoded)!=len(pcm) or peak > -1.2 or (name=='fusion_plasma' and peak > -9)
-            or (name=='tinnitus' and not -15<=peak<=-14)):
+    if len(decoded) != len(pcm) or peak > (-9 if name == 'fusion_plasma' else -1.2):
         raise ValueError(f'{name}: decoded samples {len(decoded)}, true peak {peak:.2f}')
     energy, tonality = spectral_balance(decoded)
     shares = [100*e/sum(energy) for e in energy]
@@ -449,7 +364,7 @@ def export(stage,name,pcm,db,limits=None):
         print(f'Arc minimum 1–12 kHz flatness in active 23 ms frames: {flatness:.3f}', flush=True)
     print(f'{name:14s} {len(decoded)/RATE:5.2f}s  {lufs:6.2f} LUFS  {peak:6.2f} dBTP  '
           + '  '.join(f'{v:5.2f}%' for v in shares) + f'  ton={tonality:.2f}',flush=True)
-    return decoded, energy[-2:]
+    return energy[-2:]
 
 
 if __name__ == '__main__':
@@ -458,7 +373,6 @@ if __name__ == '__main__':
         stage = Path(tmp)
         print('Decoded mono masters / <80, 80–250, 250–1k, 1–4k, >4k Hz',flush=True)
         print('LUFS for the plasma cue includes silence to complete one 400 ms block.')
-        masters = {}
         previous_highs = (0., 0.)
         for name,shape,seconds,seed,shares,peak,limits in (
                 ('heavy',heavy,3.60,380,(46,32,12.0,9.0,1.0),-2.0,((4.5,8.5),(0.4,1.8))),
@@ -466,13 +380,11 @@ if __name__ == '__main__':
                 ('fission',thunder_envelope,15.0,1947,(43,31,12,48,7),-1.82,((14.6,21.9),(4.6,8.0))),
                 ('fusion',thunder_envelope,20.0,32749,(42,29,11,64,10),-1.70,((22.0,29.5),(8.1,13.5)))):
             pcm = impact(seconds, shape, seed, shares, turbulence=name not in ('fission', 'fusion'))
-            masters[name], highs = export(stage,name,pcm,peak,limits)
+            highs = export(stage,name,pcm,peak,limits)
             if any(current <= previous for current, previous in zip(highs, previous_highs)):
                 raise ValueError(f'{name}: total high-band energy must increase in both bands')
             previous_highs = highs
-        masters['fusion_plasma'], _ = export(stage,'fusion_plasma',array('f',plasma()),-11)
-        masters['tinnitus'], _ = export(stage,'tinnitus',array('f',tinnitus()),-14.3)
-        check_mix(masters)
+        export(stage,'fusion_plasma',array('f',plasma()),-11)
         for path in stage.glob('*.ogg'):
             target = ASSETS / path.name
             data = path.read_bytes()

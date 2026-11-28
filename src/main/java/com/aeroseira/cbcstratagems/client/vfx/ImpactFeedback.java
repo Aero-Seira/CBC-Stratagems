@@ -5,6 +5,7 @@ import com.aeroseira.cbcstratagems.stratagem.StrikeImpactVfxPreset;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.SoundManager;
@@ -16,22 +17,18 @@ import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 
 final class ImpactFeedback {
-    // Linear amplitude bounds on the decoded masters. The generator verifies these and the mix.
+    // Linear amplitude bounds on the decoded masters. All simultaneous impact voices share the blast peak budget.
     private static final float BLAST_PEAK = .88f, PLASMA_PEAK = .36f;
-    private static final float DRY_WITH_RING = .72f;
-    // First mixer tick after the decoded initial slam, measured at 20 ticks per second.
-    private static final int RING_DELAY_TICKS = 4;
     private static final List<Blast> blasts = new ArrayList<>();
-    private static Ringing ringing;
 
     private ImpactFeedback() {}
 
     static void sound(ImpactPlume fx) {
-        var mc = Minecraft.getInstance();
-        var sounds = mc.getSoundManager();
+        var sounds = Minecraft.getInstance().getSoundManager();
         float gain = Math.min(1f, fx.intensity/fx.preset.intensity);
         if (fx.age == 0 && fx.preset == StrikeImpactVfxPreset.FUSION) {
-            playBlast(sounds, new Blast(ModSoundEvents.IMPACT_FUSION_PLASMA.get(), fx.pos, gain, PLASMA_PEAK));
+            playBlast(sounds, new Blast(ModSoundEvents.IMPACT_FUSION_PLASMA.get(), fx.pos, gain,
+                    PLASMA_PEAK, fx.variation.plasmaPitch));
         }
         if (fx.age == fx.arrivalTick) {
             var voice = switch (fx.preset) {
@@ -40,56 +37,46 @@ final class ImpactFeedback {
                 case FISSION -> ModSoundEvents.IMPACT_FISSION;
                 case FUSION -> ModSoundEvents.IMPACT_FUSION;
             };
-            playBlast(sounds, new Blast(voice.get(), fx.pos, gain, BLAST_PEAK));
+            playBlast(sounds, new Blast(voice.get(), fx.pos, gain, BLAST_PEAK, fx.variation.blastPitch));
         }
-        if (!fx.preset.nuclear() || fx.age - fx.arrivalTick != RING_DELAY_TICKS
-                || mc.options.screenEffectScale().get() <= 0) return;
-        double range = fx.preset == StrikeImpactVfxPreset.FUSION ? 155 : 110;
-        double distance = fx.pos.distanceTo(mc.gameRenderer.getMainCamera().getPosition());
-        if (distance > range) return;
-
-        float wet = (float) (gain * (.86 - .20 * ImpactPlume.smooth(distance / range)));
-        if (ringing != null && ringing.reinforce(sounds, wet)) return;
-        // Reserve ring headroom on the already-playing blasts before queuing the ring.
-        limitBlasts(sounds, DRY_WITH_RING);
-        ringing = new Ringing(wet);
-        sounds.playDelayed(ringing, 0);
     }
 
     private static void playBlast(SoundManager sounds, Blast incoming) {
         blasts.add(incoming);
-        float budget = ringing != null && ringing.live(sounds) ? DRY_WITH_RING : BLAST_PEAK;
-        limitBlasts(sounds, budget);
-        // Tick active channels at their new volumes before starting a queued voice.
-        sounds.playDelayed(incoming, 0);
-    }
-
-    private static void limitBlasts(SoundManager sounds, float budget) {
         blasts.removeIf(sound -> !sound.live(sounds));
-        float sum = 0;
+        double sum = 0;
         for (var blast : blasts) {
             // Give a fresh front priority over an older tail. Existing voices can only turn down.
             sum += blast.prepareForArrival();
         }
-        if (sum > budget) {
-            for (var blast : blasts) blast.reduce(budget / sum);
+        if (sum > BLAST_PEAK) {
+            float scale = Math.nextDown((float) (BLAST_PEAK / sum));
+            for (var blast : blasts) blast.reduce(scale);
         }
+        // Tick active channels at their new volumes before starting the queued voice.
+        sounds.playDelayed(incoming, 0);
     }
 
     static void clearSound() {
         var sounds = Minecraft.getInstance().getSoundManager();
         for (var blast : blasts) blast.cancel(sounds);
         blasts.clear();
-        if (ringing != null) ringing.cancel(sounds);
-        ringing = null;
     }
 
-    private abstract static class ImpactVoice extends AbstractTickableSoundInstance {
-        final long queuedAt = StrikeImpactVfx.clock;
-        int ticks = -1; // The engine ticks a delayed voice immediately before its first play.
+    private static final class Blast extends AbstractTickableSoundInstance {
+        private final long queuedAt = StrikeImpactVfx.clock;
+        private int ticks = -1; // The engine ticks a delayed voice immediately before its first play.
 
-        ImpactVoice(SoundEvent event) {
+        private final float gain, peak;
+
+        Blast(SoundEvent event, Vec3 pos, float gain, float peak, float pitch) {
             super(event, SoundSource.BLOCKS, SoundInstance.createUnseededRandom());
+            x = pos.x;
+            y = pos.y;
+            z = pos.z;
+            this.gain = volume = gain;
+            this.peak = peak;
+            this.pitch = pitch;
         }
 
         boolean live(SoundManager sounds) {
@@ -112,19 +99,6 @@ final class ImpactFeedback {
         public void tick() {
             ticks++;
         }
-    }
-
-    private static final class Blast extends ImpactVoice {
-        private final float gain, peak;
-
-        Blast(SoundEvent event, Vec3 pos, float gain, float peak) {
-            super(event);
-            x = pos.x;
-            y = pos.y;
-            z = pos.z;
-            this.gain = volume = gain;
-            this.peak = peak;
-        }
 
         float prepareForArrival() {
             volume = ticks < 0 ? gain : Math.min(volume, gain / (1 + ticks / 12f));
@@ -136,44 +110,21 @@ final class ImpactFeedback {
         }
     }
 
-    private static final class Ringing extends ImpactVoice {
-        private float gain;
-
-        Ringing(float gain) {
-            super(ModSoundEvents.IMPACT_TINNITUS.get());
-            this.gain = gain;
-            relative = true;
-            attenuation = Attenuation.NONE;
-        }
-
-        boolean reinforce(SoundManager sounds, float wet) {
-            // Merge fronts in the first half-second. For a later arrival, retire the old
-            // tail on the same mixer tick that starts the fresh ring.
-            if (live(sounds) && ticks < 10) {
-                gain = Math.max(gain, wet);
-                return true;
-            }
-            stop();
-            return false;
-        }
-
-        @Override
-        public void tick() {
-            super.tick();
-            volume = gain * Minecraft.getInstance().options.screenEffectScale().get().floatValue();
-            if (volume <= 0) stop();
-        }
-    }
-
     static double pulse(StrikeImpactVfxPreset preset, double age) {
         double u = age / preset.glareTicks;
         return (.86 + .14*ImpactPlume.smooth(u/.10)) * (1-ImpactPlume.smooth((u-.12)/.88));
     }
 
     private static double nuclearFlash(boolean fusion, double age) {
-        // A brief ignition blink gives way to an afterimage while the shell is still approaching.
-        double afterimage = .16 * (1-ImpactPlume.smooth(age / (fusion ? 128 : 92)));
-        return afterimage + (1-afterimage) * (1-ImpactPlume.smooth((age-.25)/1.45));
+        int endTick = fusion ? 56 : 44;
+        double elapsed = Math.clamp(age / endTick, 0, 1);
+        double remaining = 1 - elapsed;
+        return remaining * remaining / (1 + elapsed);
+    }
+
+    private static double nuclearFlashReach(StrikeImpactVfxPreset preset, double distance) {
+        int plateauRadius = preset == StrikeImpactVfxPreset.FUSION ? 160 : 128;
+        return 1 - ImpactPlume.smooth((distance - plateauRadius) / (preset.broadcastRadius() - plateauRadius));
     }
 
     static double flashScale() {
@@ -194,6 +145,7 @@ final class ImpactFeedback {
         double exposure = 0, rush = 0;
         int rushTint = 0xffffff;
         int tint = 0xffebbc;
+        boolean nuclearGlare = false;
         for (var fx : StrikeImpactVfx.active) {
             double t = fx.age + event.getPartialTick().getGameTimeDeltaPartialTick(false);
             boolean nuclear = fx.preset.nuclear();
@@ -216,21 +168,24 @@ final class ImpactFeedback {
                     ? .42 + .58*Math.pow(Math.clamp((facing+.28)/1.28, 0, 1), 1.1)
                     : .13 + .87*Math.pow(Math.clamp((facing+.20)/1.20, 0, 1), 1.3);
             double energy = nuclear
-                    ? 1.04 * pulse * fx.intensity * view * attenuation(Math.max(0, distance-fx.preset.ring*1.15), fx.preset.ring*1.9)
+                    ? .70 * pulse * Math.min(1, 1.04 * fx.intensity * view) * nuclearFlashReach(fx.preset, distance)
                     : .31 * pulse * fx.intensity * view * attenuation(distance, fx.preset.ring*2.15);
             if (energy > exposure) {
                 exposure = energy;
+                nuclearGlare = nuclear;
                 tint = nuclear ? FastColor.ARGB32.lerp((float) ImpactPlume.smooth((pulse-.32)/.50),
                         fusion ? 0xf0f6ff : 0xfff8ea, 0xffffff)
                         : fx.preset == StrikeImpactVfxPreset.HEAVY ? 0xffe2b5 : 0xfff2d2;
             }
         }
         int alpha = (int) (255 * Math.min(1, exposure) * flashScale());
+        if (rush > 0) pressureEdges(event, rush*flashScale(), rushTint);
         if (alpha > 0) {
             var gui = event.getGuiGraphics();
-            gui.fill(0, 0, gui.guiWidth(), gui.guiHeight(), (alpha << 24) | tint);
+            // HUD layers have already written depth, including the hotbar items.
+            var layer = nuclearGlare ? RenderType.guiOverlay() : RenderType.gui();
+            gui.fill(layer, 0, 0, gui.guiWidth(), gui.guiHeight(), (alpha << 24) | tint);
         }
-        if (rush > 0) pressureEdges(event, rush*flashScale(), rushTint);
     }
 
     private static void pressureEdges(RenderGuiEvent.Post event, double gain, int tint) {

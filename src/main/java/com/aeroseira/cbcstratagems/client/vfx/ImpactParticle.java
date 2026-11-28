@@ -132,6 +132,12 @@ final class ImpactParticle extends TextureSheetParticle {
         this.angularSpeed = sweep / lifetime;
     }
 
+    void tilt(ImpactVariation variation, double height) {
+        move(variation.leanX * height, 0, variation.leanZ * height);
+        xo = x;
+        zo = z;
+    }
+
     void followCrown(ImpactPlume plume, double riseHeight, double spreadRadius) {
         this.plume = plume;
         emissionTick = plume.age;
@@ -175,7 +181,8 @@ final class ImpactParticle extends TextureSheetParticle {
         if (ring >= 0) {
             int t = emissionTick+age;
             double dr = plume.ringRadius(t,ring)-plume.ringRadius(t-1,ring);
-            move(directionX*dr, plume.ringHeight(t,ring)-plume.ringHeight(t-1,ring), directionZ*dr);
+            double dy = plume.ringHeight(t,ring)-plume.ringHeight(t-1,ring);
+            move(directionX*dr + plume.variation.leanX*dy, dy, directionZ*dr + plume.variation.leanZ*dy);
         }
         if (tubeRadius > 0) {
             double next = phase + angularSpeed;
@@ -191,6 +198,7 @@ final class ImpactParticle extends TextureSheetParticle {
                 } else {
                     double delta = plume.rise(tick) - plume.rise(tick-1);
                     lift = riseHeight * delta;
+                    move(plume.variation.leanX * lift, 0, plume.variation.leanZ * lift);
                     spread = spreadRadius * delta;
                 }
             }

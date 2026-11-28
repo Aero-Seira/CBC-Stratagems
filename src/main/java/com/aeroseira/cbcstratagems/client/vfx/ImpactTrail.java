@@ -3,7 +3,7 @@ package com.aeroseira.cbcstratagems.client.vfx;
 
 import com.aeroseira.cbcstratagems.registry.ModParticleTypes;
 import com.aeroseira.cbcstratagems.stratagem.StrikeImpactVfxPreset;
-import java.util.Random;
+import java.util.SplittableRandom;
 
 /**
  * One ejected debris streak and its smoke wake.
@@ -15,11 +15,12 @@ final class ImpactTrail {
     private final double angle, startRadius, startY, speed, lift, drag, bend;
     private final boolean stone, ember, lands;
 
-    ImpactTrail(int index, int count, ImpactPlume plume, Random random) {
+    ImpactTrail(int index, int count, ImpactPlume plume, SplittableRandom random) {
         boolean heavy = plume.preset == StrikeImpactVfxPreset.HEAVY;
         boolean grounded = plume.ground.connected;
-        // Keep ~20% (2-3 trails) as heavy landing debris arcs; the rest slam straight into the sky.
-        lands = grounded && index % 5 == 2;
+        var variation = plume.variation;
+        // Distribute the exact sampled number of landing clods evenly through the fan.
+        lands = grounded && (index * variation.landingCount + variation.landingOffset) % count < variation.landingCount;
         // Punch almost all streaks out immediately on detonation so impact feels violent and instantaneous.
         launch = lands ? 1 + random.nextInt(3) : (index < (count * 3) / 4 ? 0 : 1 + random.nextInt(2));
         // The golden angle separates the leading rays as well as the full fan.
@@ -34,7 +35,7 @@ final class ImpactTrail {
         ember = random.nextDouble() < (heavy ? .55 : .70);
 
         if (lands) {
-            double elevation = .44 + random.nextDouble() * .42;
+            double elevation = .65 + variation.fanElevation + (random.nextDouble() - .5) * .42 * variation.fanSpread;
             double velocity = (1.75 + random.nextDouble() * .95) * Math.sqrt(tierScale);
             startRadius = .6 + random.nextDouble() * .9;
             startY = .85;
@@ -51,9 +52,9 @@ final class ImpactTrail {
         }
 
         // Strongly skyward fan on ground strikes, matching CBC's upward slamming splash; wider fan in mid-air.
-        double elevation = grounded
-                ? (heavy ? .66 : .58) + random.nextDouble() * (heavy ? .74 : .78)
-                : -.25 + random.nextDouble() * 1.45;
+        double center = grounded ? (heavy ? 1.03 : .97) : .475;
+        double spread = grounded ? (heavy ? .74 : .78) : 1.45;
+        double elevation = center + variation.fanElevation + (random.nextDouble() - .5) * spread * variation.fanSpread;
         double velocity = (2.55 + random.nextDouble() * 1.75) * tierScale;
         startRadius = (.45 + random.nextDouble() * 1.15) * (heavy ? 1.0 : 1.15);
         startY = grounded ? .65 + random.nextDouble() * .85 : (random.nextDouble() - .5) * 1.6;
@@ -101,7 +102,7 @@ final class ImpactTrail {
         return ember && t <= flightTicks / 2 ? 3 : 2;
     }
 
-    void shed(ImpactPlume plume, Random random, int pass) {
+    void shed(ImpactPlume plume, SplittableRandom random, int pass) {
         int t = plume.age - launch;
         boolean heavy = plume.preset == StrikeImpactVfxPreset.HEAVY;
         boolean superHeavy = plume.preset == StrikeImpactVfxPreset.SUPER_HEAVY;
@@ -114,7 +115,7 @@ final class ImpactTrail {
                 var clod = plume.particle(type.get(), angle, startRadius, startY, speed, lift + bend * .5, 0,
                         1.05, flightTicks);
                 clod.ballistic(bend, plume.pos.y + plume.ground.offset(angle, radius(flightTicks)));
-                if (heavy || superHeavy) clod.setColor(.46f, .43f, .41f);
+                if (heavy || superHeavy) plume.variation.tint(clod, .46f, .43f, .41f);
                 return;
             }
             if (pass == 1) {
@@ -129,7 +130,7 @@ final class ImpactTrail {
                     width, (heavy ? 52 : 42) + random.nextInt(18));
             if (type == ModParticleTypes.SMOKE) {
                 float tint = heavy ? .42f : superHeavy ? .48f : .78f;
-                smoke.setColor(tint, tint * .97f, tint * .95f);
+                plume.variation.tint(smoke, tint, tint * .97f, tint * .95f);
             }
             smoke.expandFrom(.36f, .86f);
             return;
@@ -167,10 +168,10 @@ final class ImpactTrail {
         if (type == ModParticleTypes.SMOKE) {
             if (heavy) {
                 float s = .37f + random.nextFloat() * .13f;
-                smoke.setColor(s, s * .98f, s * .96f);
+                plume.variation.tint(smoke, s, s * .98f, s * .96f);
             } else if (superHeavy) {
                 float s = .44f + random.nextFloat() * .15f;
-                smoke.setColor(s, s * .97f, s * .94f);
+                plume.variation.tint(smoke, s, s * .97f, s * .94f);
             }
         }
         smoke.skyward(.93f, 0);

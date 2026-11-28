@@ -126,7 +126,7 @@ public final class StrikeImpactVfx {
             fx.age++;
             fx.checkArrival(eye);
             ImpactFeedback.sound(fx);
-            return fx.age >= fx.preset.duration;
+            return fx.age >= fx.duration;
         });
     }
 }

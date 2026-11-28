@@ -26,7 +26,7 @@ public record ClientboundStratagemImpactFxPacket(double x, double y, double z, f
     }
 
     public static void broadcast(ServerLevel level, Vec3 pos, StrikeImpactVfxPreset preset) {
-        PacketDistributor.sendToPlayersNear(level, null, pos.x, pos.y, pos.z, 384,
+        PacketDistributor.sendToPlayersNear(level, null, pos.x, pos.y, pos.z, preset.broadcastRadius(),
                 new ClientboundStratagemImpactFxPacket(pos.x, pos.y, pos.z, preset.intensity, preset));
     }
 

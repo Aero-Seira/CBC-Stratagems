@@ -26,8 +26,6 @@ public final class ModSoundEvents {
     public static final DeferredHolder<SoundEvent, SoundEvent> IMPACT_FUSION = impact("impact_fusion");
     public static final DeferredHolder<SoundEvent, SoundEvent> IMPACT_FUSION_PLASMA = impact("impact_fusion_plasma");
 
-    public static final DeferredHolder<SoundEvent, SoundEvent> IMPACT_TINNITUS = register("impact_tinnitus");
-
     private static DeferredHolder<SoundEvent, SoundEvent> impact(String name) {
         return SOUND_EVENTS.register(name, () -> SoundEvent.createFixedRangeEvent(CBCStratagems.id(name), 384F));
     }

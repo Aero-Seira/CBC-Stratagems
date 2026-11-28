@@ -158,7 +158,7 @@ final class ImpactGeometry extends RenderType {
             poses.translate(offset.x, offset.y, offset.z);
             boolean fusion = fx.preset == StrikeImpactVfxPreset.FUSION;
             double gain = fx.intensity * ImpactFeedback.flashScale();
-            double radius = fx.preset.radius;
+            double radius = fx.radius;
             if (fx.preset.nuclear()) {
                 double hold = fusion ? 155 : 118;
                 double fade = 1 - ImpactPlume.smooth((age - hold) / (fx.preset.glareTicks - hold));
@@ -178,7 +178,10 @@ final class ImpactGeometry extends RenderType {
                     Vec3 near = offset.normalize().scale(-radius*.60);
                     poses.translate(near.x, height+near.y, near.z);
                     poses.mulPose(event.getCamera().rotation());
-                    flare(poses.last().pose(), WARM, scale, energy);
+                    var m = poses.last().pose();
+                    flare(m, fx.variation, WARM, scale, energy);
+                    // Brief, low-contrast glints within the conventional flash.
+                    rays(m, fx.variation, age, scale * .32, energy * .27, false, .55f);
                 }
             }
             poses.popPose();
@@ -195,20 +198,32 @@ final class ImpactGeometry extends RenderType {
         // Seamless white-out handoff: huge blinding bloom at detonation that contracts into a thick radiant starburst.
         double handoff = 1.0 - ImpactPlume.smooth(age / (fusion ? 115.0 : 84.0));
         double shrink = .68 + .32 * Math.sqrt(Math.max(0, energy));
-        double r = fx.preset.radius * (.85 + .30 * ImpactPlume.easeOut(age / 10.0) + 1.05 * handoff) * shrink;
+        double r = fx.radius * (.85 + .30 * ImpactPlume.easeOut(age / 10.0) + 1.05 * handoff) * shrink;
         // Leave terrain landmarks visible through the early refraction, then open up the corona.
         r *= .38 + .62*ImpactPlume.smooth((age-6)/16);
         var primary = fusion ? BLUE : WARM;
         var secondary = fusion ? VIOLET : WARM;
         float whiteMix = (float) Math.clamp(.28 + .72 * handoff, 0, 1);
 
-        // Layer 1: broad, lush outer corona rays so the burst feels dense and volumetric, never needle-thin.
-        int count = fusion ? 20 : 16;
+        rays(m, fx.variation, age, r, energy, fusion, whiteMix);
+        // Layer the corona behind its white-hot heart.
+        flare(m, fx.variation, secondary, r * (3.15 + 1.35 * handoff), Math.min(1.0, energy * (.62 + .35 * handoff)));
+        flare(m, fx.variation, primary, r * (2.05 + .75 * handoff), Math.min(1.0, energy * (.88 + .12 * handoff)));
+        flare(m, fx.variation, primary, r * 1.18, Math.min(1.0, energy));
+        flare(m, fx.variation, primary, r * .62, Math.min(1.0, energy));
+    }
+
+    private static void rays(Matrix4f m, ImpactVariation variation, double age, double r,
+            double energy, boolean fusion, float whiteMix) {
+        var primary = fusion ? BLUE : WARM;
+        var secondary = fusion ? VIOLET : WARM;
+        // Draw the two families in batches, then interleave them around the circle.
+        int count = variation.rayCount;
         for (int spoke = 0; spoke < count; spoke++) {
             boolean longRay = spoke < count / 2;
             int i = 2 * (spoke % (count / 2)) + (longRay ? 0 : 1);
-            double angle = fx.bearing + TAU * i / count + .09 * Math.sin(i * 4.1)
-                    + (longRay ? .0016 : -.0012) * age;
+            double angle = variation.rayPhase + TAU * i / count + .09 * Math.sin(i * 4.1 + variation.rayPhase)
+                    + (longRay ? .0016 : -.0012) * variation.spin * age;
             double length = r * (longRay ? 2.75 : 1.75) * (.86 + .20 * Math.cos(i * 2.3));
             double outerWidth = r * (longRay ? .34 : .24);
             double innerWidth = r * (longRay ? .17 : .12);
@@ -226,7 +241,8 @@ final class ImpactGeometry extends RenderType {
                 double side = (k < 2 ? -1 : 1) * outerWidth * (tip ? .08 : 1);
                 double along = tip ? length : -outerWidth * .25;
                 out.addVertex(m, (float) (along * dx - side * dy), (float) (along * dy + side * dx), 0)
-                        .setUv(.5f, k < 2 ? 0 : 1).setColor(red, green, blue, tip ? 0 : outerAlpha);
+                        .setUv(.5f, k < 2 ? 0 : 1)
+                        .setColor(red * variation.glintRed, green, blue * variation.glintBlue, tip ? 0 : outerAlpha);
             }
             // Intense white-hot inner ray core
             float innerAlpha = (float) Math.min(1.0, energy * (longRay ? .96 : .78));
@@ -239,20 +255,15 @@ final class ImpactGeometry extends RenderType {
                                 tip ? 0 : innerAlpha);
             }
         }
-        // Layer 2: stacked radiant orbs for a thick blinding white-hot heart that smoothly fades out of the white screen.
-        flare(m, secondary, r * (3.15 + 1.35 * handoff), Math.min(1.0, energy * (.62 + .35 * handoff)));
-        flare(m, primary, r * (2.05 + .75 * handoff), Math.min(1.0, energy * (.88 + .12 * handoff)));
-        flare(m, primary, r * 1.18, Math.min(1.0, energy));
-        flare(m, primary, r * .62, Math.min(1.0, energy));
     }
 
-    private static void flare(Matrix4f m, RenderType type, double radius, double energy) {
+    private static void flare(Matrix4f m, ImpactVariation variation, RenderType type, double radius, double energy) {
         var out = BUFFER.getBuffer(type);
         for (int k = 0; k < 4; k++) {
             int u = k == 1 || k == 2 ? 1 : 0;
             int v = k >= 2 ? 1 : 0;
             out.addVertex(m, (float)((2*u-1)*radius), (float)((1-2*v)*radius), 0)
-                    .setUv(u, v).setColor(1f, 1f, 1f, (float)energy);
+                    .setUv(u, v).setColor(variation.glintRed, 1f, variation.glintBlue, (float)energy);
         }
     }
 
@@ -292,6 +303,7 @@ final class ImpactGeometry extends RenderType {
             shockShader.safeGetUniform("Shell").set((float)(fx.pos.x-eye.x), (float)(fx.pos.y-eye.y),
                     (float)(fx.pos.z-eye.z), (float)radius);
             shockShader.safeGetUniform("Viewport").set((float)target.viewWidth, (float)target.viewHeight);
+            shockShader.safeGetUniform("GrainPhase").set(fx.variation.grainX, fx.variation.grainY);
             shockShader.safeGetUniform("Strength").set((float)opacity);
             shockShader.safeGetUniform("Fusion").set(fx.preset == StrikeImpactVfxPreset.FUSION ? 1f : 0f);
             shockShader.safeGetUniform("HasScene").set(copied ? 1 : 0);

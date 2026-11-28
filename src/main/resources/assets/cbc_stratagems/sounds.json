@@ -14,9 +14,6 @@
   "impact_fusion_plasma": {
     "sounds": [{"name": "cbc_stratagems:impact_fusion_plasma", "attenuation_distance": 384, "preload": true}]
   },
-  "impact_tinnitus": {
-    "sounds": [{"name": "cbc_stratagems:impact_tinnitus", "preload": true}]
-  },
   "ui_open": {
     "subtitle": "subtitles.cbc_stratagems.ui_open",
     "sounds": []

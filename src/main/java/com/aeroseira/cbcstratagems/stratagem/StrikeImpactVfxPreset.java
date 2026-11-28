@@ -40,6 +40,10 @@ public enum StrikeImpactVfxPreset {
         return this == FISSION || this == FUSION;
     }
 
+    public int broadcastRadius() {
+        return nuclear() ? 640 : 384;
+    }
+
     public static StrikeImpactVfxPreset fromId(int id) {
         for (var preset : values()) {
             if (preset.id == id) return preset;

@@ -7,6 +7,7 @@ uniform int HasScene;
 uniform mat4 ViewProjection;
 uniform vec4 Shell;
 uniform vec2 Viewport;
+uniform vec2 GrainPhase;
 uniform float Strength;
 uniform float Fusion;
 flat in vec3 eye;
@@ -26,7 +27,7 @@ float windowDepth(vec4 clip) {
 }
 
 float grain(vec2 cell) {
-    vec3 p = fract(cell.xyx * vec3(.1031,.0917,.0873));
+    vec3 p = fract((cell + GrainPhase).xyx * vec3(.1031,.0917,.0873));
     p += dot(p, p.yzx + 14.71);
     return fract((p.x+p.z)*p.y);
 }
