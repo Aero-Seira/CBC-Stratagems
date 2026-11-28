@@ -84,10 +84,20 @@ final class ImpactPlume {
         Vec3 eye = mc.gameRenderer.getMainCamera().getPosition();
         arrivalTick = preset.nuclear() ? Integer.MAX_VALUE : (int) Math.ceil(pos.distanceTo(eye) / SOUND_SPEED);
         checkArrival(eye);
-        // Include the early camera-facing corona and the outermost sampled debris arc.
-        double extent = Math.max(groundRing + 10, radius * (preset.nuclear() ? 11 : 4));
+        double extent = Math.max(groundRing + 10, radius * 4);
+        if (preset.nuclear()) {
+            // Enclose the outer billboard's diagonal even at maximum camera-facing magnification.
+            double maxGlare = Math.max(initialGlareRadius(), nuclearGlareRadius(peakTick()));
+            extent = Math.max(extent, Math.sqrt(2) * ImpactGeometry.GLARE_OUTER_SCALE
+                    * maxGlare / (1 - ImpactGeometry.MAX_GLARE_PULL));
+        } else {
+            // Maximum quad diagonal plus the flash center's vertical and camera offsets.
+            extent = Math.max(extent, Math.sqrt(2) * initialGlareRadius() + .23 * radius);
+        }
         for (var trail : trails) extent = Math.max(extent, trail.extent());
-        bounds = new AABB(pos, pos.add(0, height, 0)).inflate(extent);
+        Vec3 top = preset.nuclear() ? pos.add(variation.leanX * height, height, variation.leanZ * height)
+                : pos.add(0, height, 0);
+        bounds = new AABB(pos, top).inflate(extent);
     }
 
     static long instanceSeed(Vec3 pos, long gameTime, int presetId, long instance) {
@@ -127,11 +137,11 @@ final class ImpactPlume {
 
     double front(double tick) {
         // A hard initial shove hands off to a long, decelerating ground roll.
-        return groundRing * (.25*easeOut(tick/18) + .75*easeOut(tick/waveTicks()));
+        return groundRing * (.25*easeOut(tick/26) + .75*easeOut(tick/waveTicks()));
     }
 
     double waveTicks() {
-        return preset == StrikeImpactVfxPreset.HEAVY ? 38 * variation.durationScale : duration * .59;
+        return preset == StrikeImpactVfxPreset.HEAVY ? 46 * variation.durationScale : duration * .70;
     }
 
     double debrisFloor(double angle, double distance) {
@@ -147,13 +157,20 @@ final class ImpactPlume {
         return smooth(((double) age / duration - .32) / .48);
     }
 
+    double peakTick() {
+        return .50 * duration;
+    }
+
     double rise(double tick) {
         if (preset == StrikeImpactVfxPreset.SUPER_HEAVY) {
-            return .42*easeOut(tick/48) + .58*easeOut(tick/(duration*.53));
+            return .42*easeOut(tick/60) + .58*easeOut(tick/(duration*.64));
         }
         if (preset.nuclear()) {
-            // The initial thermal lift leads into the same long climb to full height.
-            return .30*easeOut(tick/(duration*.30)) + .70*easeOut(tick/(duration*.51));
+            // Regularized thermal rise: displacement starts quadratic and grows like sqrt(time)
+            // after spin-up. Slow the thermal clock to rest as the cap stabilizes at its apex.
+            double u = Math.clamp(tick / peakTick(), 0, 1);
+            double s = u * (2 - u);
+            return (Math.sqrt(Math.sqrt(1 + 5*s*s)) - 1) / (Math.sqrt(Math.sqrt(6)) - 1);
         }
         return easeOut(tick / (duration * .51));
     }
@@ -278,8 +295,6 @@ final class ImpactPlume {
         // Occasional larger rolls break the silhouette of the plume.
         double scale = .55 + 1.35*Math.pow(random.nextDouble(), 2.1);
         int ticks = preset == StrikeImpactVfxPreset.HEAVY ? life : (int)Math.round(life*between(.65,1.35));
-        // Late upper rolls may outlive the emitter, up to 2.8 seconds after release ends.
-        if (preset == StrikeImpactVfxPreset.SUPER_HEAVY) ticks = Math.min(ticks, duration + 56 - age);
         return particle(type, angle, radius, y, speed, lift, wind, Math.min(preset.nuclear() ? 38 : 24, size*scale), ticks);
     }
 
@@ -299,6 +314,7 @@ final class ImpactPlume {
             double vx, double vy, double vz, double size, int life) {
         var p = ImpactParticle.create(level, type, x, y, z, vx, vy, vz);
         if (preset == StrikeImpactVfxPreset.HEAVY) life = Math.min(life, duration - age);
+        else if (preset == StrikeImpactVfxPreset.SUPER_HEAVY) life = Math.min(life, duration + 56 - age);
         p.configure(size, life, windX, windZ);
         variation.tint(p, 1, 1, 1);
         double maturity = (double) age / duration;
@@ -314,6 +330,66 @@ final class ImpactPlume {
 
     double fireballHeight(double tick) {
         return fireballVerticalRadius * variation.heightScale * (.28 + .84*easeOut(tick/fireTicks));
+    }
+
+    double nuclearCoreHeight(double tick) {
+        return Mth.lerp(rise(tick), fireballHeight(0), .78 * height);
+    }
+
+    double nuclearGlareGain(double tick) {
+        double ascent = smooth((tick - 10) / (peakTick() - 10));
+        return (1 - .42 * ascent) * (1 - smooth(nuclearGlareFade(tick)));
+    }
+
+    private double nuclearGlareFade(double tick) {
+        double dwellEnd = peakTick() + (preset == StrikeImpactVfxPreset.FUSION ? 52 : 44);
+        return (tick - dwellEnd) / (preset.glareTicks - dwellEnd);
+    }
+
+    double initialGlareRadius() {
+        return radius * switch (preset) {
+            case HEAVY -> 2.5;
+            case SUPER_HEAVY -> 3.8;
+            case FISSION, FUSION -> 2.2; // 2.32 times the initial head radius.
+        };
+    }
+
+    double burstTicks() {
+        return switch (preset) {
+            case HEAVY -> 4.0;
+            case SUPER_HEAVY -> 4.5;
+            case FISSION -> 6.0;
+            case FUSION -> 7.0;
+        };
+    }
+
+    static double detonationSurge(double age, double burstTicks) {
+        return Math.pow(1 - smooth((age - .5) / (burstTicks - .5)), 1.4);
+    }
+
+    private double haloSurgeTicks() {
+        return switch (preset) {
+            case HEAVY -> 5.5;
+            case SUPER_HEAVY -> 9.0;
+            case FISSION -> 20.0;
+            case FUSION -> 25.0;
+        };
+    }
+
+    double haloSurge(double age) {
+        double hold = switch (preset) {
+            case FISSION -> 5.0;
+            case FUSION -> 6.0;
+            default -> .5;
+        };
+        return 1 - smooth((age - hold) / (haloSurgeTicks() - hold));
+    }
+
+    double nuclearGlareRadius(double tick) {
+        double growth = crownRadius(rise(tick)) - crownRadius(0);
+        double radiusAtHead = radius * (.95 + .25 * easeOut(tick / 10)) + growth;
+        // Keep the full footprint through the first half of the fade.
+        return radiusAtHead * (1 - .14 * smooth(2 * nuclearGlareFade(tick) - 1));
     }
 
     private void fireball(double angle) {
@@ -336,10 +412,10 @@ final class ImpactPlume {
             return;
         }
         double burn = (double) age / fireTicks;
-        double shellRadius = radius * (.14 + .86*easeOut(age/24.0));
+        double shellRadius = radius * (.14 + .86*easeOut(age/32.0));
         double h = between(-.42, 1);
         double shell = shellRadius * between(.35, 1);
-        double lift = fireballHeight(age);
+        double lift = preset.nuclear() ? nuclearCoreHeight(age) : fireballHeight(age);
         double y = Math.max(.35, lift + shell*h * ((double) fireballVerticalRadius / preset.radius));
         if (preset == StrikeImpactVfxPreset.SUPER_HEAVY) {
             // Keep the core continuous as it narrows into the rising smoke.
@@ -349,7 +425,7 @@ final class ImpactPlume {
             shell = shellRadius*(.32 + .39*(1-level) + .06*Math.sin(level*3+bearing));
         }
         double size = radius * (preset.nuclear() ? between(.32, .54) : between(.23, .46));
-        size *= .40 + .60*smooth(age/22.);
+        size *= .40 + .60*smooth(age/28.);
         double handoff = smooth((burn-.53)/.47);
         size *= 1-.57*handoff;
         var p = puff(flame(), angle, shell*Math.sqrt(1-h*h), y,
@@ -358,6 +434,7 @@ final class ImpactPlume {
         p.tilt(variation, y);
         p.coolFrom(.38*handoff);
         p.curl(Math.cos(angle), Math.sin(angle), size*.57, between(-2.4, -.7), 2.8);
+        if (preset.nuclear()) p.followCrown(this, .78 * height - fireballHeight(0), 0);
         variation.tint(p, 1, .98f, .99f);
     }
 
@@ -509,8 +586,8 @@ final class ImpactPlume {
         if (preset == StrikeImpactVfxPreset.HEAVY) {
             // Tall, vertically expanding dark artillery smoke plume rising 20-34 blocks into the sky.
             double h = random.nextDouble();
-            double riseTop = (10.0 + 21.0 * easeOut(age / (32 * variation.durationScale))) * variation.heightScale;
-            double spread = (.16 + .62 * Math.pow(h, .85)) * radius * (.72 + .45 * easeOut(age / 40.0));
+            double riseTop = (10.0 + 21.0 * easeOut(age / (40 * variation.durationScale))) * variation.heightScale;
+            double spread = (.16 + .62 * Math.pow(h, .85)) * radius * (.72 + .45 * easeOut(age / 48.0));
             double r = spread * (1 + .13 * variation.scallop(angle, age)) * Math.sqrt(random.nextDouble());
             double y = (ground.connected ? ground.offset(angle, r) : 0) + 2.2 + h * riseTop;
             boolean ember = age < 18 * variation.burnScale && h < .28 && random.nextDouble() < .26;
@@ -617,7 +694,7 @@ final class ImpactPlume {
         double size = outer*(hero ? between(.24, .33) : lower ? between(.095,.18) : between(.13,.24));
         // Let heat show through the filled center while the upper rim stays ivory.
         double hotShare = lower ? .92 : rim ? 0 : (fusion ? .18 : .32);
-        boolean glowing = hotShare > 0 && random.nextDouble() < hotShare*(1-smooth((t-.26)/.67));
+        boolean glowing = hotShare > 0 && random.nextDouble() < hotShare*(1-smooth((t-.42)/.56));
         double sunlight = .56*Math.sin(phase) + .29*Math.cos(angle-bearing) + .12*scallop;
         // Nuclear caps favor bright ivory/white cloud mass (highest on fusion).
         double whiteCut = fusion ? -.48 : -.28;

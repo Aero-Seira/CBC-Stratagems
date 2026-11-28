@@ -23,6 +23,7 @@ import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RegisterShadersEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
@@ -48,6 +49,8 @@ final class ImpactGeometry extends RenderType {
     private static final RenderType WARM = optical("glare_warm");
     private static final RenderType SOLAR = optical("glare_fusion_blue");
     private static final RenderType CRIMSON = optical("glare_fusion_violet");
+    static final double GLARE_OUTER_SCALE = 3.45;
+    static final double MAX_GLARE_PULL = .16;
     private static final RenderType SHOCK = create("cbc_impact_shockwave", DefaultVertexFormat.POSITION,
             VertexFormat.Mode.TRIANGLES, 256, false, false, CompositeState.builder()
                     .setShaderState(new ShaderStateShard(() -> shockShader)).setTransparencyState(TRANSLUCENT_TRANSPARENCY)
@@ -166,17 +169,39 @@ final class ImpactGeometry extends RenderType {
             boolean fusion = fx.preset == StrikeImpactVfxPreset.FUSION;
             double gain = fx.intensity * ImpactFeedback.flashScale();
             double radius = fx.radius;
+            double burstSurge = ImpactPlume.detonationSurge(age, fx.burstTicks());
+            double haloSurge = fx.haloSurge(age);
             if (fx.preset.nuclear()) {
+                double energy = gain * fx.nuclearGlareGain(age);
+                if (energy > 0) {
+                    double rise = fx.rise(age);
+                    double y = fx.nuclearCoreHeight(age) + .12 * fx.height * rise;
+                    Vec3 head = new Vec3(fx.variation.leanX * y, y, fx.variation.leanZ * y);
+                    double distance = offset.add(head).length();
+                    double pull = Math.min(MAX_GLARE_PULL, .22 * fx.crownRadius(rise) / Math.max(.001, distance));
+                    // Project the camera-facing surface back onto the head's depth plane.
+                    // It covers the same pixels while foreground sky clouds keep their true depth ordering.
+                    float magnification = (float) (1 / (1 - pull));
+                    poses.pushPose();
+                    poses.translate(head.x, head.y, head.z);
+                    poses.mulPose(event.getCamera().rotation());
+                    // The oblate crown looks round when viewed from above or below.
+                    double vertical = event.getCamera().getLookVector().y();
+                    double thickness = 1 - .35 * rise;
+                    double aspect = Math.sqrt(vertical * vertical + (1 - vertical * vertical) * thickness * thickness);
+                    poses.scale(magnification, (float)(magnification * aspect), 1);
+                    nuclearGlare(poses.last().pose(), fx, age, energy, fusion, haloSurge);
+                    poses.popPose();
+                }
                 if (fusion && age < 9 && gain > .001) ignition(poses.last().pose(), fx, age, gain);
                 else fx.ignitionArcs = null;
-                double hold = fusion ? 155 : 118;
-                double fade = 1 - ImpactPlume.smooth((age - hold) / (fx.preset.glareTicks - hold));
-                double energy = gain * Math.pow(Math.max(0, fade), 1.15);
-                if (energy > .001) {
+                if (burstSurge > 0 && gain > .001) {
                     Vec3 near = offset.lengthSqr() > 1e-4 ? offset.normalize().scale(-radius * .35) : Vec3.ZERO;
+                    poses.pushPose();
                     poses.translate(near.x, fx.fireballHeight(age) + near.y, near.z);
                     poses.mulPose(event.getCamera().rotation());
-                    nuclearGlare(poses.last().pose(), fx, age, energy, fusion);
+                    ignitionBurst(poses.last().pose(), fx.variation, radius * 1.65, gain * burstSurge, fusion);
+                    poses.popPose();
                 }
             } else {
                 double energy = ImpactFeedback.pulse(fx.preset, age)*gain;
@@ -190,11 +215,16 @@ final class ImpactGeometry extends RenderType {
                     var m = poses.last().pose();
                     boolean superHeavy = fx.preset == StrikeImpactVfxPreset.SUPER_HEAVY;
                     if (superHeavy) scale *= 1.5;
-                    flare(m, fx.variation, WARM, scale, energy);
-                    if (superHeavy) flare(m, fx.variation, WARM, scale * .35, energy);
+                    double spread = Mth.lerp(haloSurge, scale, fx.initialGlareRadius());
+                    float white = (float) haloSurge;
+                    float red = Mth.lerp(white, fx.variation.glintRed, 1f);
+                    float green = Mth.lerp(white, .88f, 1f);
+                    float blue = Mth.lerp(white, .68f * fx.variation.glintBlue, 1f);
+                    flare(m, WARM, spread, .82 * energy, red, green, blue);
+                    flare(m, WARM, spread * .35, energy * (superHeavy ? 1 : .48), red, green, blue);
                     // Brief, low-contrast glints within the conventional flash.
                     rays(m, fx.variation, age, scale * .32, energy * .27, false, .55f);
-                    ignitionBurst(m, fx.variation, age, superHeavy ? 4.5 : 4, scale * .60, gain, false);
+                    if (burstSurge > 0) ignitionBurst(m, fx.variation, scale * .44, gain * burstSurge, false);
                 }
             }
             poses.popPose();
@@ -212,37 +242,37 @@ final class ImpactGeometry extends RenderType {
         }
     }
 
-    private static void nuclearGlare(Matrix4f m, ImpactPlume fx, double age, double energy, boolean fusion) {
-        // The initial white-out contracts into the lingering corona.
-        double handoff = 1.0 - ImpactPlume.smooth(age / (fusion ? 115.0 : 84.0));
-        double shrink = .68 + .32 * Math.sqrt(Math.max(0, energy));
-        double r = fx.radius * (.85 + .30 * ImpactPlume.easeOut(age / 10.0) + 1.05 * handoff) * shrink;
-        // Leave terrain landmarks visible through the early refraction, then open up the corona.
-        r *= .38 + .62*ImpactPlume.smooth((age-6)/16);
+    private static void nuclearGlare(Matrix4f m, ImpactPlume fx, double age, double energy, boolean fusion, double surge) {
+        double r = Mth.lerp(surge, fx.nuclearGlareRadius(age), fx.initialGlareRadius());
+        float hot = (float)(1 - ImpactPlume.smooth((age - 10) / (.55 * fx.peakTick() - 10)));
         var primary = fusion ? SOLAR : WARM;
         var secondary = fusion ? CRIMSON : WARM;
-        float whiteMix = (float) Math.clamp(.28 + .72 * handoff, 0, 1);
-
-        rays(m, fx.variation, age, r, energy, fusion, whiteMix);
-        // Layer the corona behind its white-hot heart.
-        flare(m, fx.variation, secondary, r * (3.15 + 1.35 * handoff), Math.min(1.0, energy * (.62 + .35 * handoff)));
-        flare(m, fx.variation, primary, r * (2.05 + .75 * handoff), Math.min(1.0, energy * (.88 + .12 * handoff)));
-        flare(m, fx.variation, primary, r * 1.18, Math.min(1.0, energy));
-        flare(m, fx.variation, primary, r * .62, Math.min(1.0, energy));
-        ignitionBurst(m, fx.variation, age, fusion ? 7.5 : 6.5, fx.radius * 2.35, energy, fusion);
+        float green = fusion ? .44f : .77f;
+        float blue = fusion ? .20f : .38f;
+        green += (1 - green) * hot;
+        blue += (1 - blue) * hot;
+        float white = (float) surge;
+        float red = Mth.lerp(white, fx.variation.glintRed, 1f);
+        float coreBlue = Mth.lerp(white, fx.variation.glintBlue, 1f);
+        green = Mth.lerp(white, green, 1f);
+        blue = Mth.lerp(white, blue * fx.variation.glintBlue, 1f);
+        // Keep the widest Gaussian faint at ignition so the Mach rim and arcs read through it.
+        flare(m, secondary, r * GLARE_OUTER_SCALE, energy * Mth.lerp(surge, .92, .22), red, green, blue);
+        flare(m, primary, r * 2.40, energy * (.78 + .06 * surge), red, green, blue);
+        if (hot > 0) {
+            rays(m, fx.variation, age, r, energy * hot * (1 - surge), fusion, hot);
+            flare(m, primary, r * 1.18, energy * hot, red, 1f, coreBlue);
+            flare(m, primary, r * .62, energy * hot * hot, red, 1f, coreBlue);
+        }
     }
 
-    private static void ignitionBurst(Matrix4f m, ImpactVariation variation, double age, double duration,
-            double scale, double gain, boolean fusion) {
-        if (age >= duration) return;
-        double remaining = 1 - Math.max(0, age - 1) / (duration - 1);
-        double energy = gain * remaining * remaining;
+    private static void ignitionBurst(Matrix4f m, ImpactVariation variation, double scale, double energy, boolean fusion) {
         var out = BUFFER.getBuffer(fusion ? SOLAR : WARM);
         for (var ray : variation.burstRays) {
             double length = scale * ray.length(), width = scale * ray.width();
-            float light = (float) (energy * ray.alpha());
+            float light = (float) (.84 * energy * ray.alpha());
             burstStreak(out, m, ray, length, width, fusion ? .25f : .78f, fusion ? .12f : .47f, .76f * light);
-            burstStreak(out, m, ray, length * .96, width * .32, 1f, .97f, light);
+            burstStreak(out, m, ray, length * .96, width * .27, 1f, .97f, light);
         }
     }
 
@@ -254,7 +284,7 @@ final class ImpactGeometry extends RenderType {
                 boolean tip = k == 1 || k == 2;
                 int side = k < 2 ? edge : 0;
                 double along = tip ? length : 0;
-                double across = side * width * (tip ? .06 : 1);
+                double across = side * width * (tip ? .035 : 1);
                 out.addVertex(m, (float) (along * ray.dx() - across * ray.dy()),
                                 (float) (along * ray.dy() + across * ray.dx()), 0)
                         .setUv(.5f, .5f + .5f * side).setColor(1f, green, blue, tip ? 0 : alpha);
@@ -367,13 +397,14 @@ final class ImpactGeometry extends RenderType {
         }
     }
 
-    private static void flare(Matrix4f m, ImpactVariation variation, RenderType type, double radius, double energy) {
+    private static void flare(Matrix4f m, RenderType type, double radius, double energy,
+            float red, float green, float blue) {
         var out = BUFFER.getBuffer(type);
         for (int k = 0; k < 4; k++) {
             int u = k == 1 || k == 2 ? 1 : 0;
             int v = k >= 2 ? 1 : 0;
             out.addVertex(m, (float)((2*u-1)*radius), (float)((1-2*v)*radius), 0)
-                    .setUv(u, v).setColor(variation.glintRed, 1f, variation.glintBlue, (float)energy);
+                    .setUv(u, v).setColor(red, green, blue, (float)energy);
         }
     }
 

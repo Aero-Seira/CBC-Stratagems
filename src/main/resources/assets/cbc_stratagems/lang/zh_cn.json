@@ -21,6 +21,8 @@
   "message.cbc_stratagems.command.unlock": "已为 %2$s 名选中的玩家新增 %1$s 项战备解锁。",
   "message.cbc_stratagems.command.reset_cooldown": "已清除 %s 名玩家的全部战备冷却。",
   "message.cbc_stratagems.command.no_cooldown_on": "已开启无冷却模式，所有战备冷却均已就绪。",
+  "message.cbc_stratagems.command.blast": "已在 %2$s 触发 %1$s 打击。",
+  "message.cbc_stratagems.command.blast_disabled": "服务端配置已关闭打击破坏。",
   "message.cbc_stratagems.command.no_cooldown_off": "已关闭无冷却模式，尚未结束的冷却重新生效。",
   "message.cbc_stratagems.command.license_given": "已给予 %s 张绑定到 %s 的战略配备许可证",
   "message.cbc_stratagems.beacon.missing_stratagem": "未选择战略配备",

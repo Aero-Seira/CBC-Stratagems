@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "com.aeroseira.cbcstratagems.compat.cbc.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["ExplosionMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

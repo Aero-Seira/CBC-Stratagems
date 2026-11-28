@@ -1,5 +1,6 @@
 package com.aeroseira.cbcstratagems.stratagem;
 
+import com.aeroseira.cbcstratagems.destruction.StrikeDestructionManager;
 import com.aeroseira.cbcstratagems.network.ClientboundStratagemImpactFxPacket;
 import com.aeroseira.cbcstratagems.item.StratagemLicenseItem;
 import com.aeroseira.cbcstratagems.player.PlayerStratagemDataManager;
@@ -14,12 +15,15 @@ import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.commands.arguments.coordinates.Vec3Argument;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
@@ -46,9 +50,17 @@ public final class StratagemCommands {
                                 preview(ctx.getSource(), preset, Vec3Argument.getVec3(ctx, "pos")))));
             }
         }
+        var blast = Commands.literal("blast");
+        for (var preset : List.of(StrikeImpactVfxPreset.HEAVY, StrikeImpactVfxPreset.SUPER_HEAVY)) {
+            String name = preset == StrikeImpactVfxPreset.HEAVY ? "380mm" : "500kg";
+            blast.then(Commands.literal(name)
+                    .executes(ctx -> blast(ctx.getSource(), preset, name, ctx.getSource().getPosition()))
+                    .then(Commands.argument("pos", Vec3Argument.vec3()).executes(ctx ->
+                            blast(ctx.getSource(), preset, name, Vec3Argument.getVec3(ctx, "pos")))));
+        }
         event.getDispatcher().register(Commands.literal("cbcstratagems")
                 .requires(source -> source.hasPermission(2))
-                .then(Commands.literal("debug").then(impact)
+                .then(Commands.literal("debug").then(impact).then(blast)
                         .then(Commands.literal("nocooldown")
                                 .then(Commands.argument("enabled", BoolArgumentType.bool())
                                         .executes(ctx -> setNoCooldown(ctx.getSource(), BoolArgumentType.getBool(ctx, "enabled"))))))
@@ -110,6 +122,20 @@ public final class StratagemCommands {
         ModConfigs.NO_COOLDOWN.save();
         source.sendSuccess(() -> Component.translatable(enabled ? "message.cbc_stratagems.command.no_cooldown_on"
                 : "message.cbc_stratagems.command.no_cooldown_off"), true);
+        return 1;
+    }
+
+    private static int blast(CommandSourceStack source, StrikeImpactVfxPreset preset, String name, Vec3 pos)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        BlockPos block = BlockPos.containing(pos);
+        if (!Level.isInSpawnableBounds(block)) throw BlockPosArgument.ERROR_OUT_OF_BOUNDS.create();
+        if (!StrikeDestructionManager.trigger(source.getLevel(), pos, preset, null, source.getEntity())) {
+            source.sendFailure(Component.translatable("message.cbc_stratagems.command.blast_disabled"));
+            return 0;
+        }
+        ClientboundStratagemImpactFxPacket.broadcast(source.getLevel(), pos, preset);
+        source.sendSuccess(() -> Component.translatable("message.cbc_stratagems.command.blast", name,
+                block.toShortString()), true);
         return 1;
     }
 

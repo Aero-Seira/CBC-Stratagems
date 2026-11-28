@@ -7,7 +7,13 @@
 
 ---
 
-## 当前仓库状态
+## 打击破坏阶段 1
+
+- 常规两档的服务端球形射线弹坑、三维球壳、遮挡伤害、掉落上限、四项配置、扩展事件与 `debug blast` 已接入。核爆沿用 CBC，下一阶段时序和同步协议要求见[打击破坏规格](destruction-design.md)。
+- Java 21 / NeoForge 21.1.225 下，两次独立 JVM 的 `./gradlew clean build --no-daemon` 均通过全部 24 个必需 GameTest。默认半径下，单发 500kg 和四发 380mm 齐射的两个 40 tick 窗口中，最慢整 tick 分别为 7.967 ms 和 8.414 ms。瞬时核心可以超出该 tick 的方块预算，同 tick 的外圈只能消费剩余额度。
+- 客户端手工复核可在一次性测试世界对放置了玻璃、树叶与石墙的地面执行 `/cbcstratagems debug blast 380mm ~ ~ ~20` 和 `500kg`，比较地面与空爆对高墙、头顶玻璃和硬质掩体后方的影响，并观察坑缘水沙回落。调试命令的音效来自本模组的落点演出。用带引信的实弹单独复核 CBC 原生声音。
+
+## 上一阶段仓库状态
 
 - `main` 当前基线为 `0181e7d`。v0.2.0 Sprint 2 已在工作区完成，协议沿用 Sprint 1 的版本 10。
 - Java 21、Minecraft 1.21.1、NeoForge 21.1.225 下，`./gradlew clean build --no-daemon` 构建成功。构建中的 GameTest 服务器运行 10 项必需测试，全部通过。

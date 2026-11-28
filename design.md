@@ -153,7 +153,11 @@ fireTick = start_ticks + r * repeat_interval_ticks + i * shot_interval_ticks
 
 - **不支持边界**：第一阶段不支持只注册实体、不提供 `ProjectileBlock` 物品模型的 entity-only 附属炮弹。
 - **禁止依赖**：禁止调用 `MountedBigCannonContraption#fireShot` 或复制炮管装填/故障/后坐逻辑；禁止为附属炮弹维护硬编码白名单。
-- **包隔离状态**：所有 `rbasamoyai.createbigcannons.*` 直接引用已完全收敛在 `compat/cbc/`（`CbcProjectileLauncher` 与 `CbcProjectileCatalog`）。
+- **包隔离状态**：所有 `rbasamoyai.createbigcannons.*` 直接引用已完全收敛在 `compat/cbc/`（发射、弹种目录与主爆适配）。
+
+### 2.4 服务端打击破坏
+
+带标记的 380mm 与 500kg 主爆可通过服务端配置启用三维球形射线开挖、逐 tick 球壳冲击波与受遮挡影响的实体伤害。CBC 适配层保留原有声音和演出包。服务端调度、掉落上限、扩展事件及下一阶段的裂变／聚变时序见[打击破坏规格](docs/destruction-design.md)。
 
 ---
 

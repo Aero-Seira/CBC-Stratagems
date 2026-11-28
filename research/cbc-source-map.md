@@ -181,3 +181,7 @@
 - 原版世界名牌：NeoForm sources zip `net/minecraft/client/renderer/entity/EntityRenderer.java`
 - 原版投掷物：NeoForm sources zip `net/minecraft/world/entity/projectile/ThrowableItemProjectile.java`、`Snowball.java`、`ThrownEnderpearl.java`
 - 原版物品使用：NeoForm sources zip `net/minecraft/world/item/Item.java`、`ItemUtils.java`、`BowItem.java`、`SpyglassItem.java`、`SnowballItem.java`、`EnderpearlItem.java`
+
+## 战备主爆的地形接管（CBC 5.11.6，NeoForge 21.1.225）
+
+本地依赖 JAR 的 `javap -c -l` 行号表显示，`CreateBigCannons.java:85–104` 先发 Start，再设置单次地形权限，随后调用原版 explode、finalizeExplosion 并广播 CBC 包。CBC 的 `mixin/ExplosionMixin.java:36–38` 在获取射线阻力前调用可破坏地形实例的 `editBlock`；`munitions/ShellExplosion.java:68–73` 在配置允许时直接转换并写入方块。仅清 Detonate 列表无法阻止该早期写入。打过补丁的 `net/minecraft/world/level/Explosion.java:263–272` 在收集方块与实体后发布 Detonate。适配层在原版 explode 入口关闭受支持且已标记实例的 CBC 射线改块权限，再在 Detonate 接管两个列表。

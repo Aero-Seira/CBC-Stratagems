@@ -21,6 +21,8 @@
   "message.cbc_stratagems.command.unlock": "Granted %1$s new stratagem unlock(s) across %2$s selected player(s).",
   "message.cbc_stratagems.command.reset_cooldown": "Cleared all stratagem cooldowns for %s player(s).",
   "message.cbc_stratagems.command.no_cooldown_on": "No-cooldown mode enabled. All stratagem cooldowns are ready.",
+  "message.cbc_stratagems.command.blast": "Triggered a %1$s blast at %2$s.",
+  "message.cbc_stratagems.command.blast_disabled": "Strike destruction is disabled in the server config.",
   "message.cbc_stratagems.command.no_cooldown_off": "No-cooldown mode disabled. Remaining cooldowns apply again.",
   "message.cbc_stratagems.command.license_given": "Gave %s stratagem license(s) for %s.",
   "message.cbc_stratagems.beacon.missing_stratagem": "No stratagem is selected.",

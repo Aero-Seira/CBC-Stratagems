@@ -34,6 +34,8 @@ com.aeroseira.cbcstratagems
     CbcProjectileLauncher.java       # CBC 炮弹构造、组件写入与发射适配
     CbcProjectileLaunchResult.java   # 发射结果枚举
     CbcProjectileCatalog.java        # 注册表 CBC 炮弹/引信候选扫描与类型判定
+    CbcExplosionCompat.java / mixin/ExplosionMixin.java  # 战备主爆认领及射线阶段保护
+  destruction/                       # 分世界任务、服务器共享预算、球形射线开挖、三维球壳、遮挡与扩展事件
   entity/
     StratagemBeaconProjectile.java   # 可投掷战略配备信标实体
     StratagemMarkerEntity.java       # 落点标记、阻隔校验、倒计时与打击调度
@@ -87,6 +89,8 @@ com.aeroseira.cbcstratagems
 | Config (SERVER) | `terminal.creativePlayersOnlyCanCustomize`、`debug.noCooldown`、`gameplay.cooldownMultiplier` | 默认分别为 `true`、`false`、`1.0` |
 | Command | `/cbcstratagems` 下的 `license`、`unlock`、`resetcooldown`、`debug nocooldown`、`debug impactfx` | 权限等级 2，支持参数补全 |
 | Network | Protocol `10`，10 个 Payload | 详见 [`design.md` §6](../design.md#6-网络协议modpacketsprotocol-version-10) |
+
+打击破坏阶段 1 新增四项 `destruction.*` 服务端配置、`debug blast` 管理命令与 `StrikeDestructionEvent`。核爆三阶段规格锁定到下一里程碑。见[打击破坏规格](destruction-design.md)。
 
 ---
 

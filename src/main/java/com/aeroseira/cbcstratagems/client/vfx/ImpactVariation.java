@@ -14,7 +14,13 @@ final class ImpactVariation {
     final int swirl, lobes;
     static final double GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
     enum Role { LANDING, OUTWARD, LOFTED, STEEP }
-    record TrailSlot(Role role, int loftedLaunch) {}
+    record TrailSlot(Role role, int loftedLaunch, int landingRank, int landingCount) {
+        double nuclearHangTime(StrikeImpactVfxPreset preset, double jitter) {
+            // One clod per flight-time band, so a single strike includes both short and long arcs.
+            double fraction = (landingRank + jitter) / landingCount;
+            return preset == StrikeImpactVfxPreset.FUSION ? 210 + 108 * fraction : 168 + 90 * fraction;
+        }
+    }
     final int trailCount;
     private TrailSlot[] trailSlots;
     final double fanElevation, fanSpread;
@@ -48,8 +54,8 @@ final class ImpactVariation {
         trailCount = switch (preset) {
             case HEAVY -> random.nextInt(6, 9);
             case SUPER_HEAVY -> random.nextInt(7, 10);
-            case FISSION -> random.nextInt(16, 20);
-            case FUSION -> random.nextInt(20, 24);
+            case FISSION -> random.nextInt(20, 27);
+            case FUSION -> random.nextInt(25, 33);
         };
         fanElevation = random.nextDouble(-.075, .075);
         fanSpread = random.nextDouble(.86, 1.14);
@@ -123,6 +129,7 @@ final class ImpactVariation {
         TrailSlot[] slots = new TrailSlot[trailCount];
         int[] credit = new int[roles.length];
         int loftedRank = 0;
+        int landingRank = 0;
         for (int i = 0; i < trailCount; i++) {
             int next = 0;
             for (int j = 0; j < roles.length; j++) {
@@ -133,13 +140,23 @@ final class ImpactVariation {
             int launch = 0;
             if (roles[next] == Role.LOFTED) {
                 // One launch per time band, with a tick between adjacent bands.
-                int start = preset.nuclear() ? 16 : 10;
-                int window = preset.nuclear() ? 23 : 15;
+                int start = switch (preset) {
+                    case FISSION -> 16;
+                    case FUSION -> 18;
+                    default -> 10;
+                };
+                int window = switch (preset) {
+                    case FISSION -> 41;
+                    case FUSION -> 53;
+                    default -> 15;
+                };
                 int low = start + loftedRank * window / counts[next];
                 int end = start + (++loftedRank) * window / counts[next];
                 launch = random.nextInt(low, loftedRank == counts[next] ? end : end - 1);
             }
-            slots[bearings[(i + rotation) % trailCount]] = new TrailSlot(roles[next], launch);
+            int rank = roles[next] == Role.LANDING ? landingRank++ : -1;
+            slots[bearings[(i + rotation) % trailCount]] =
+                    new TrailSlot(roles[next], launch, rank, counts[Role.LANDING.ordinal()]);
         }
         return slots;
     }
