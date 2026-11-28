@@ -20,7 +20,7 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
 public final class ModPackets {
-    public static final String PROTOCOL_VERSION = "9";
+    public static final String PROTOCOL_VERSION = "10";
 
     private ModPackets() {
     }
@@ -41,7 +41,7 @@ public final class ModPackets {
         registrar.playToClient(
                 ClientboundPlayerStratagemDataPacket.TYPE,
                 ClientboundPlayerStratagemDataPacket.STREAM_CODEC,
-                (payload, context) -> context.enqueueWork(() -> StratagemClientState.replacePlayerData(payload.unlockedStratagems(), payload.cooldowns()))
+                (payload, context) -> context.enqueueWork(() -> StratagemClientState.replacePlayerData(payload.unlockedStratagems(), payload.cooldowns(), payload.noCooldown()))
         );
         registrar.playToClient(
                 ClientboundStratagemInputStatePacket.TYPE,

@@ -9,18 +9,24 @@
 
 ## 当前仓库状态
 
-- **分支**：`main`（已推送基线 `00eb707`，含统一时间线重建、四区编辑器、文档重构与 P1.2 技术债清理）。
-- **构建状态**：`./gradlew clean build` 通过；`compat/cbc/` 之外零 CBC 内部类导入。
-- **规划状态**：已确立 **v0.2.0 初版可玩版本（内容展示优先）** 开发计划（全战备独立冷却、Debug 无冷却模式、暂缓生存模式闭环、支持纯 CBC 13 战备基座 + Warium 可选爆炸联动）。
+- `main` 当前基线为 `3b7ebd3`。v0.2.0 Sprint 1 已在工作区完成，协议从 9 升至 10。本次改动尚未提交。
+- Java 21、Minecraft 1.21.1、NeoForge 21.1.225 下，`./gradlew clean build --no-daemon` 构建成功，`./gradlew runGameTestServer --no-daemon` 的 5 项必需测试全部通过。
+- 自动回归覆盖八个朝向的落点及固定生成方位、信标落地与 Marker 存档恢复、旧 JSON、双向通信所用的定义与玩家状态 codec、冷却倍率及调试开关、管理命令与创造栏许可证排序。
+
+## Sprint 1 客户端实机复核
+
+以下交互保留给单人和专用服客户端验收。
+
+- 在编辑器新建自定义 `vector_path` 齐射，启用相对投掷朝向，向画布上方拖动终点。切换中英文确认“前方 ↑”及 “Forward ↑”，再打开固定弹道的相对开关。测试 ESC 放弃提示、保存并重开；独立关闭其中一项，确认另一项的状态。
+- 用固定方位 90° 朝北、东南各投一次，出手后转身。确认落点沿出手方向推进，炮弹从右侧出现。打击中途存档重进，观察后续落点与入射方向。
+- 在远程服保持创造栏打开，让管理员新增、禁用或重载一个战备，检查绑定许可证及搜索结果随目录刷新。切换到另一台服务器，确认目录来自当前连接。
+- 用两个玩家测试 `/cbcstratagems unlock @a all`、`resetcooldown @a`。已有冷却时切换 `debug nocooldown true`，确认两端终端均显示就绪且可再次呼叫，切回 `false` 后显示尚未到期的原冷却。
 
 ## 下一次会话建议切入点
 
-按 [`docs/implementation-plan.md` §4.3](implementation-plan.md#43-开发迭代拆解sprint-15) 顺序推进 **v0.2.0**：
-
-1. **Sprint 1**：实现 `throwerYaw` 传递与 `relative_to_thrower` 相对坐标系（协议升至 `7`）、`debug.noCooldown` / `cooldownMultiplier` 服务端配置、创造栏动态绑定许可证及 `unlock` / `resetcooldown` 命令。
-2. **Sprint 2**：重构 `StratagemInputClient` 为 HD2 风格左侧战备呼叫列表 HUD（接入 `StratagemUiTheme` + `F3+T` 热重载），补齐 9 个默认音效与战备图标。
-3. **Sprint 3**：完成 NeoForge `1.21.1` 上 `Warium CE` / `CBC: Warium Projectiles` 制品与炮弹 ID 调研，接入条件加载机制。
-4. **Sprint 4–5**：落地 13 个纯 CBC 内置战备与 Warium 联动战备 JSON，完成弹道实机调参与 v0.2.0 验收。
+1. **Sprint 2** 重构 HD2 风格左侧战备呼叫 HUD，接入主题热重载，补齐音效与图标。
+2. **Sprint 3** 调研 Warium 可选依赖与条件加载。
+3. **Sprint 4–5** 制作内置战备，完成单人与专用服的实机调参及版本验收。
 
 ## 爆炸视听回归的实机复核
 
@@ -37,7 +43,8 @@
 ## 常用构建命令
 
 ```bash
-./gradlew clean build
+./gradlew clean build --no-daemon
+./gradlew runGameTestServer --no-daemon
 ./gradlew runClient
 ```
 

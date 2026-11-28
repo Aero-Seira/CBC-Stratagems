@@ -47,7 +47,7 @@ public final class CBCStratagems {
         StratagemCommands.register();
         StratagemReloadListener.register();
         StratagemCustomManager.register();
-        PlayerStratagemDataManager.register();
+        PlayerStratagemDataManager.register(modEventBus);
         StratagemInputManager.register();
 
         if (FMLEnvironment.dist == Dist.CLIENT) {

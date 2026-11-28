@@ -23,7 +23,8 @@ public record StratagemTargetingSpec(
         double endOffsetX,
         double endOffsetZ,
         double lockRadius,
-        boolean hostileOnly
+        boolean hostileOnly,
+        boolean relativeToThrower
 ) {
     public static final StratagemTargetingSpec DEFAULT = new StratagemTargetingSpec(
             StratagemTargetingType.PRECISE,
@@ -35,7 +36,8 @@ public record StratagemTargetingSpec(
             0.0D,
             0.0D,
             32.0D,
-            true
+            true,
+            false
     );
 
     public static final Codec<StratagemTargetingSpec> CODEC = RecordCodecBuilder.create(instance -> instance.group(
@@ -48,7 +50,8 @@ public record StratagemTargetingSpec(
             Codec.DOUBLE.optionalFieldOf("end_offset_x", DEFAULT.endOffsetX()).forGetter(StratagemTargetingSpec::endOffsetX),
             Codec.DOUBLE.optionalFieldOf("end_offset_z", DEFAULT.endOffsetZ()).forGetter(StratagemTargetingSpec::endOffsetZ),
             Codec.DOUBLE.optionalFieldOf("lock_radius", DEFAULT.lockRadius()).forGetter(StratagemTargetingSpec::lockRadius),
-            Codec.BOOL.optionalFieldOf("hostile_only", DEFAULT.hostileOnly()).forGetter(StratagemTargetingSpec::hostileOnly)
+            Codec.BOOL.optionalFieldOf("hostile_only", DEFAULT.hostileOnly()).forGetter(StratagemTargetingSpec::hostileOnly),
+            Codec.BOOL.optionalFieldOf("relative_to_thrower", false).forGetter(StratagemTargetingSpec::relativeToThrower)
     ).apply(instance, StratagemTargetingSpec::new));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, StratagemTargetingSpec> STREAM_CODEC = new StreamCodec<>() {
@@ -64,6 +67,7 @@ public record StratagemTargetingSpec(
                     ByteBufCodecs.DOUBLE.decode(buffer),
                     ByteBufCodecs.DOUBLE.decode(buffer),
                     ByteBufCodecs.DOUBLE.decode(buffer),
+                    ByteBufCodecs.BOOL.decode(buffer),
                     ByteBufCodecs.BOOL.decode(buffer)
             );
         }
@@ -80,6 +84,7 @@ public record StratagemTargetingSpec(
             ByteBufCodecs.DOUBLE.encode(buffer, value.endOffsetZ());
             ByteBufCodecs.DOUBLE.encode(buffer, value.lockRadius());
             ByteBufCodecs.BOOL.encode(buffer, value.hostileOnly());
+            ByteBufCodecs.BOOL.encode(buffer, value.relativeToThrower());
         }
     };
 
@@ -100,7 +105,8 @@ public record StratagemTargetingSpec(
                 0.0D,
                 0.0D,
                 DEFAULT.lockRadius(),
-                DEFAULT.hostileOnly()
+                DEFAULT.hostileOnly(),
+                false
         );
     }
 
@@ -115,17 +121,22 @@ public record StratagemTargetingSpec(
                 endOffsetX,
                 endOffsetZ,
                 lockRadius,
-                hostileOnly
+                hostileOnly,
+                relativeToThrower
         );
     }
 
-    public Vec3 targetPosition(ServerLevel level, Vec3 markerPosition, int shotIndex, int shotCount, Entity owner) {
+    public Vec3 targetPosition(ServerLevel level, Vec3 markerPosition, int shotIndex, int shotCount, Entity owner, float throwerYaw) {
         return switch (type) {
             case PRECISE -> markerPosition;
-            case RANDOM_AREA -> markerPosition.add(randomDiscOffset(level, radius));
-            case VECTOR_PATH -> markerPosition.add(vectorPathOffset(shotIndex, shotCount));
+            case RANDOM_AREA -> markerPosition.add(worldOffset(randomDiscOffset(level, radius), throwerYaw));
+            case VECTOR_PATH -> markerPosition.add(worldOffset(vectorPathOffset(shotIndex, shotCount), throwerYaw));
             case AUTO_LOCK -> autoLockTarget(level, markerPosition, owner).orElse(markerPosition);
         };
+    }
+
+    private Vec3 worldOffset(Vec3 offset, float throwerYaw) {
+        return relativeToThrower ? StratagemOrientation.toWorld(offset, throwerYaw) : offset;
     }
 
     @Deprecated

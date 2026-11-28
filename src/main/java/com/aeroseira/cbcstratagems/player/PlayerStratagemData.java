@@ -50,6 +50,10 @@ public final class PlayerStratagemData implements INBTSerializable<CompoundTag> 
         return Collections.unmodifiableMap(cooldowns);
     }
 
+    public void clearCooldowns() {
+        cooldowns.clear();
+    }
+
     @Override
     public CompoundTag serializeNBT(HolderLookup.Provider provider) {
         CompoundTag tag = new CompoundTag();

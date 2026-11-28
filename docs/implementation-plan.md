@@ -40,7 +40,7 @@ com.aeroseira.cbcstratagems
     StratagemDeviceItem.java         # 呼叫装置/信标双形态物品 + 许可证解锁入口
     StratagemDeviceMode.java         # CALLER / BEACON 枚举
     StratagemLicenseItem.java        # 战略配备许可证物品
-  network/                           # 协议版本 6（5 S2C + 4 C2S，typed StreamCodec）
+  network/                           # 协议版本 10（6 S2C + 4 C2S，typed StreamCodec）
   player/
     PlayerStratagemData.java         # 解锁集合与独立冷却（Attachment 持久化）
     PlayerStratagemCooldown.java
@@ -53,7 +53,7 @@ com.aeroseira.cbcstratagems
     StratagemDefinition.java / StratagemDefinitionSummary.java
     StratagemFirePlan.java / StratagemFireEntry.java / StratagemFireSchedule.java
     StratagemTargetingSpec.java / StratagemTargetingType.java / StratagemTargetMode.java / StratagemTargetDistribution.java
-    StratagemTrajectorySpec.java / StratagemTrajectoryMode.java
+    StratagemTrajectorySpec.java / StratagemTrajectoryMode.java / StratagemOrientation.java
     StratagemLaunchSpec.java / StratagemProjectileStackSpec.java / StratagemProjectileSpec.java / StratagemArtilleryEntry.java
     StratagemCommand.java / StratagemCommands.java
     StratagemEnvironment.java / StratagemValidator.java
@@ -72,7 +72,7 @@ com.aeroseira.cbcstratagems
 
 ---
 
-## 2. 已注册内容清单（v0.1.x 现状）
+## 2. 已注册内容清单（v0.2.0 Sprint 1）
 
 | 类型 | 注册项 | 说明 |
 | --- | --- | --- |
@@ -83,9 +83,9 @@ com.aeroseira.cbcstratagems
 | Attachment | `player_stratagem_data` | `copyOnDeath()`，存解锁与冷却 |
 | KeyMapping | `open_stratagem_panel` | 可选辅助打开键，默认未绑定 |
 | SoundEvent | `ui_open`, `ui_close`, `input`, `input_failed`, `input_complete`, `beacon_throw`, `beacon_land`, `strike_denied`, `strike_start` | 全部已接入调用点，待补音频 |
-| Config (SERVER) | `terminal.creativePlayersOnlyCanCustomize` | 默认 `true` |
-| Command | `/cbcstratagems license <stratagem> [count]` | 权限等级 2，支持战备 ID 自动补全 |
-| Network | Protocol `6`，9 个 Payload | 详见 [`design.md` §6](../design.md#6-网络协议modpacketsprotocol-version-6) |
+| Config (SERVER) | `terminal.creativePlayersOnlyCanCustomize`、`debug.noCooldown`、`gameplay.cooldownMultiplier` | 默认分别为 `true`、`false`、`1.0` |
+| Command | `/cbcstratagems` 下的 `license`、`unlock`、`resetcooldown`、`debug nocooldown`、`debug impactfx` | 权限等级 2，支持参数补全 |
+| Network | Protocol `10`，10 个 Payload | 详见 [`design.md` §6](../design.md#6-网络协议modpacketsprotocol-version-10) |
 
 ---
 
@@ -129,7 +129,7 @@ com.aeroseira.cbcstratagems
 | `orbital_smoke_strike` | 轨道烟雾攻击 | `→ → ↓ ↑` | `smoke_shell` + `impact_fuze` | `vector_path`（相对朝向横向 `-10 → +10`，3 发） | 2s / 50s | 沿用 CBC `smoke_shell` |
 | `orbital_120mm_he_barrage` | 轨道 120mm 高爆弹火力网 | `→ → ↓ ← → ↓` | `he_shell` + `impact_fuze` + `tracer_tip` | `random_area(r=18)`，5 轮 × 3 发 | 3.5s / 120s | Ordinance Shell 弹幕 |
 | `orbital_napalm_barrage` | 轨道凝固汽油弹火力网 | `→ → ↓ ← → ↑` | `fluid_shell`（`minecraft:lava`, `1000mB`）+ `impact_fuze` + `tracer_tip` | `random_area(r=22)`，5 轮 × 3 发 | 3s / 120s | **Fire Ordinance Shell**（燃烧火海，不留永久岩浆块） |
-| `orbital_walking_barrage` | 轨道步行火力网 | `→ ↓ → ↓ → ↓` | `he_shell` + `impact_fuze` + `tracer_tip` | `vector_path`（相对朝向向前 `0 → +45`，双齐射 6 轮推进） | 3.5s / 150s | Heavy Ordinance Shell 推进火力网 |
+| `orbital_walking_barrage` | 轨道步行火力网 | `→ ↓ → ↓ → ↓` | `he_shell` + `impact_fuze` + `tracer_tip` | `vector_path`（相对朝向向前 `Z: 0 → -45`，双齐射 6 轮推进） | 3.5s / 150s | Heavy Ordinance Shell 推进火力网 |
 | `orbital_380mm_he_barrage` | 轨道 380mm 高爆弹火力网 | `→ ↓ ↑ ↑ ← ↓ ↓` | `he_shell` + `ap_shell`(`delayed_impact_fuze`) 双齐射 | `random_area(r=32)`，6 轮 × 3 发 | 3.5s / 180s | Heavy / Super Heavy Ordinance 弹幕 |
 | `orbital_railcannon_strike` | 轨道磁轨炮攻击 | `→ ↑ ↓ ↓ →` | `ap_shot`(`power=28`) + 同 tick 补 `ap_shell`(`delayed_impact_fuze`) + `tracer_tip` | `auto_lock(lock_radius=24, hostile_only=true)` | 1.5s / 120s | **Kinetic Ordinance Shell** 高动能直击 |
 | `orbital_gas_strike` *(Warium 联动专属)* | 轨道毒气攻击 | `→ → ↓ →` | *(仅 Warium 联动加载时启用)* | `precise` + `random_area(r=4)`，1–2 发毒气覆盖 | 2s / 50s | **Toxic Gas Shell** |
@@ -138,7 +138,7 @@ com.aeroseira.cbcstratagems
 
 | ID (`cbc_stratagems:*`) | 名称 | 指令 | CBC 本体弹药与组件 | 落点与齐射编排 | 呼叫 / 冷却 | Warium 可选增强映射 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `eagle_strafing_run` | 飞鹰机枪扫射 | `↑ → →` | `drop_mortar_shell` + `impact_fuze` + `tracer_tip` | `vector_path`（相对朝向向前 `0 → +32`，10 发、间隔 2t），固定顺向低角切入 | 2s / 25s | 轻型机炮/高爆速射 |
+| `eagle_strafing_run` | 飞鹰机枪扫射 | `↑ → →` | `drop_mortar_shell` + `impact_fuze` + `tracer_tip` | `vector_path`（相对朝向向前 `Z: 0 → -32`，10 发、间隔 2t），固定顺向低角切入 | 2s / 25s | 轻型机炮/高爆速射 |
 | `eagle_airstrike` | 飞鹰空袭 | `↑ → ↓ →` | `he_shell` + `impact_fuze` + `tracer_tip` | `vector_path`（相对朝向横向 `-14 → +14`，5 发、间隔 3t），固定侧向掠过 | 2.5s / 35s | Ordinance Shell 横向地毯轰炸 |
 | `eagle_cluster_bomb` | 飞鹰集束炸弹 | `↑ → ↓ ↓ →` | `shrapnel_shell` + `proximity_fuze(dist=6)` | `vector_path`（相对朝向横向 `-20 → +20`，7 发、间隔 2t） | 2.5s / 35s | **Cluster Ordinance Shell** 集束爆裂 |
 | `eagle_500kg_bomb` | 飞鹰 500kg 炸弹 | `↑ → ↓ ↓ ↓` | 齐射 1：`ap_shell`(`delayed_impact_fuze`)；齐射 2（+6t）：3 发 `he_shell` 同点叠爆 | `precise`，固定斜射入角，两段滞后巨爆 | 2s / 60s | **Super Heavy (Block Buster) Ordinance Shell**（单发巨型冲击波与蘑菇云） |
@@ -149,22 +149,25 @@ com.aeroseira.cbcstratagems
 
 ### 4.3 开发迭代拆解（Sprint 1–5）
 
-#### Sprint 1：投掷朝向相对坐标 + Debug 无冷却 + 调试体验增强
+#### Sprint 1：投掷朝向相对坐标 + Debug 无冷却 + 调试体验增强（已完成）
+
 - **投掷朝向传递与相对坐标系**：
   - `StratagemBeaconProjectile` 捕获投掷者水平朝向 `throwerYaw` 并传入 `StratagemMarkerEntity`（持久化到 NBT）。
   - `StratagemTargetingSpec` 与 `StratagemTrajectorySpec`（`fixed` 模式）新增可选字段 `relative_to_thrower`（默认 `false`，兼容旧 JSON）：开启后落点矢量与固定入射方位按 `throwerYaw` 旋转。
   - `StratagemEditorScreen` 落点坐标系与弹道区同步支持 `relative_to_thrower` 开关及“前方 ↑”方向提示。
-  - 网络协议递增至 `PROTOCOL_VERSION = "7"`。
+  - 网络协议由 9 升至 `PROTOCOL_VERSION = "10"`。画布 −Z 向前、+X 向右；固定生成方位 0° 在前方、90° 在右侧。
 - **Debug 无冷却与倍率配置**：
   - `ModConfigs` 新增：
-    - `debug.noCooldown`（默认 `false`；开发/演示环境或命令开启后跳过冷却写入与冷却拦截）
-    - `gameplay.cooldownMultiplier`（默认 `1.0`，支持全局缩放内置与自定义战备冷却）
+    - `debug.noCooldown`（默认 `false`；开启后同步客户端，已有冷却按就绪处理并跳过新冷却写入，关闭后恢复剩余冷却）
+    - `gameplay.cooldownMultiplier`（默认 `1.0`，范围 0.0–10.0；内置与自定义战备的新冷却均取最近整数 tick）
 - **开箱即用便利性**：
-  - `ModCreativeTabs` 动态遍历 `StratagemRegistry` 列出全部已加载战备的绑定 `stratagem_license`。
+  - `ModCreativeTabs` 按 ID 排序列出服务端生效战备的绑定 `stratagem_license`。
   - `StratagemCommands` 补充：
     - `/cbcstratagems unlock <targets> <stratagem|all>`（一键解锁单个或全部战备）
     - `/cbcstratagems resetcooldown <targets>`（立即清空冷却）
     - `/cbcstratagems debug nocooldown <true|false>`（运行时切换无冷却模式）
+
+`./gradlew runGameTestServer --no-daemon` 在独立测试世界运行 Sprint 1 回归。客户端界面、跨服目录刷新与双人冷却显示的实机复核步骤见 [会话交接](session-handoff.md)。
 
 #### Sprint 2：HD2 风格左侧呼叫面板 HUD、物品表现与基础音效
 - **左侧战备呼叫面板（核心体验升级）**：
@@ -244,5 +247,5 @@ com.aeroseira.cbcstratagems
 
 - **CBC 与 Warium 内部依赖变更风险**：`ProjectileBlock`、`FuzeItem`、`CBCDataComponents`、`EndFluidStack` 及 Warium 弹药 ID 可能随上游更新变化，必须隔离在 `compat/cbc/` 与条件数据包中，且严禁将可选联动模组变成硬依赖。
 - **大型爆炸性能与兼容风险**：`fluid_shell` 熔岩、`eagle_500kg_bomb` 叠爆及 Warium 核弹在高并发时开销大，需在实机测试中控制发数/间隔并注意避免与冲突类爆炸大改模组混用。
-- **双端状态同步风险**：协议升级至 `7` 时需保持全 typed `StreamCodec` 一致性，高延迟下服务端始终保持权威裁决。
+- **双端状态同步风险**：协议 `10` 两端需保持全 typed `StreamCodec` 一致性，高延迟下服务端始终保持权威裁决。
 - **玩法参数调优风险**：`proximity_fuze` 空爆距离、`max_obstruction_blocks=16` 与洞穴 8 格深度阈值需在内置战备实战中持续校准。

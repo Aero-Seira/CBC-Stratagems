@@ -19,6 +19,7 @@ import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.CreativeModeTabs;
 
 public final class StratagemClientState {
     private static final int INPUT_FEEDBACK_TICKS = 40;
@@ -45,10 +46,14 @@ public final class StratagemClientState {
         for (StratagemDefinitionSummary definition : newDefinitions) {
             next.put(definition.id(), definition);
         }
+        if (!definitions.keySet().equals(next.keySet())) {
+            // Let the creative screen rebuild its selected tab and search trees on its next tick/open.
+            CreativeModeTabs.CACHED_PARAMETERS = null;
+        }
         definitions = Collections.unmodifiableMap(next);
     }
 
-    public static void replacePlayerData(List<ResourceLocation> unlocked, List<PlayerStratagemCooldown> newCooldowns) {
+    public static void replacePlayerData(List<ResourceLocation> unlocked, List<PlayerStratagemCooldown> newCooldowns, boolean noCooldown) {
         Set<ResourceLocation> nextUnlocked = new LinkedHashSet<>();
         for (ResourceLocation stratagemId : unlocked) {
             nextUnlocked.add(stratagemId);
@@ -60,7 +65,10 @@ public final class StratagemClientState {
         }
 
         unlockedStratagems = Collections.unmodifiableSet(nextUnlocked);
-        cooldowns = Collections.unmodifiableMap(nextCooldowns);
+        cooldowns = noCooldown ? Map.of() : Collections.unmodifiableMap(nextCooldowns);
+        if (noCooldown && inputFeedback == StratagemInputFeedback.COOLDOWN) {
+            clearTransientInputFeedback();
+        }
     }
 
     public static void replaceInputState(ClientboundStratagemInputStatePacket packet) {

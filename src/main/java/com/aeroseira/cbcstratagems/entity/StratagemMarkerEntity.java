@@ -53,6 +53,7 @@ public class StratagemMarkerEntity extends Entity {
 
     private ResourceLocation stratagemId;
     private UUID ownerUuid;
+    private float throwerYaw;
     private StratagemFirePlan firePlanSnapshot;
     private int remainingTicks;
     private int activeRemainingTicks;
@@ -69,9 +70,10 @@ public class StratagemMarkerEntity extends Entity {
         this.setNoGravity(true);
     }
 
-    public void configure(ResourceLocation stratagemId, UUID ownerUuid, Vec3 position) {
+    public void configure(ResourceLocation stratagemId, UUID ownerUuid, Vec3 position, float throwerYaw) {
         this.stratagemId = stratagemId;
         this.ownerUuid = ownerUuid;
+        this.throwerYaw = throwerYaw;
         this.setPos(position.x(), position.y(), position.z());
         // 快照 countdown 与 fire plan，避免信标落地后 /reload 混入新旧配置。
         StratagemRegistry.get(stratagemId).ifPresent(definition -> {
@@ -127,6 +129,7 @@ public class StratagemMarkerEntity extends Entity {
         if (compound.hasUUID(OWNER_UUID_KEY)) {
             ownerUuid = compound.getUUID(OWNER_UUID_KEY);
         }
+        throwerYaw = compound.getFloat(StratagemBeaconProjectile.THROWER_YAW_KEY);
         firePlanSnapshot = null;
         if (compound.contains(FIRE_PLAN_SNAPSHOT_KEY)) {
             var decoded = StratagemFirePlan.CODEC.parse(NbtOps.INSTANCE, compound.get(FIRE_PLAN_SNAPSHOT_KEY));
@@ -152,6 +155,7 @@ public class StratagemMarkerEntity extends Entity {
         if (ownerUuid != null) {
             compound.putUUID(OWNER_UUID_KEY, ownerUuid);
         }
+        compound.putFloat(StratagemBeaconProjectile.THROWER_YAW_KEY, throwerYaw);
         if (firePlanSnapshot != null) {
             var encoded = StratagemFirePlan.CODEC.encodeStart(NbtOps.INSTANCE, firePlanSnapshot);
             encoded.error().ifPresent(error -> CBCStratagems.LOGGER.warn("Failed to encode fire plan snapshot for {}: {}", stratagemId, error.message()));
@@ -189,8 +193,8 @@ public class StratagemMarkerEntity extends Entity {
         cooldownStarted = true;
 
         ServerPlayer owner = owner(level);
-        if (owner != null && definition.cooldownTicks() > 0) {
-            PlayerStratagemDataManager.startCooldown(owner, definition.id(), level.getGameTime() + definition.cooldownTicks());
+        if (owner != null) {
+            PlayerStratagemDataManager.applyCooldown(owner, definition.id(), definition.cooldownTicks());
         }
     }
 
@@ -205,7 +209,7 @@ public class StratagemMarkerEntity extends Entity {
             return false;
         }
 
-        StratagemEnvironment.ObstructionResult result = StratagemEnvironment.validateObstructions(level, this.position(), firePlan);
+        StratagemEnvironment.ObstructionResult result = StratagemEnvironment.validateObstructions(level, this.position(), firePlan, throwerYaw);
         if (!result.clear()) {
             denyStrike(level, Component.translatable(
                     "message.cbc_stratagems.strike.obstructed",
@@ -267,8 +271,8 @@ public class StratagemMarkerEntity extends Entity {
     private void fireArtilleryShot(ServerLevel level, StratagemDefinition definition, StratagemFireSchedule.ScheduledShot shot,
             StrikeImpactVfxPreset preset) {
         StratagemFireEntry entry = shot.entry();
-        Vec3 targetPos = entry.targeting().targetPosition(level, this.position(), shot.shotIndex(), shot.shotCount(), owner(level));
-        StratagemEnvironment.FirePath firePath = StratagemEnvironment.resolveFirePath(level, targetPos, entry);
+        Vec3 targetPos = entry.targeting().targetPosition(level, this.position(), shot.shotIndex(), shot.shotCount(), owner(level), throwerYaw);
+        StratagemEnvironment.FirePath firePath = StratagemEnvironment.resolveFirePath(level, targetPos, entry, throwerYaw);
         Vec3 spawnPos = targetPos
                 .add(firePath.horizontalOffset())
                 .add(randomHorizontalOffset(level, entry.launch().spawnScatter()))

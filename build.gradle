@@ -64,6 +64,7 @@ repositories {
 
 neoForge {
     version = neoforge_version
+    addModdingDependenciesTo(sourceSets.test)
 
     parchment {
         mappingsVersion = parchment_version
@@ -80,6 +81,12 @@ neoForge {
             server()
             programArgument '--nogui'
             systemProperty 'neoforge.enabledGameTestNamespaces', mod_id
+        }
+
+        gameTestServer {
+            type = 'gameTestServer'
+            gameDirectory = layout.buildDirectory.dir('gameTestServer')
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'minecraft'
         }
 
         data {
@@ -99,6 +106,7 @@ neoForge {
     mods {
         "${mod_id}" {
             sourceSet(sourceSets.main)
+            sourceSet(sourceSets.test)
         }
     }
 }

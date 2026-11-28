@@ -2,20 +2,26 @@ package com.aeroseira.cbcstratagems.player;
 
 import com.aeroseira.cbcstratagems.network.ClientboundPlayerStratagemDataPacket;
 import com.aeroseira.cbcstratagems.registry.ModAttachments;
+import com.aeroseira.cbcstratagems.registry.ModConfigs;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.event.config.ModConfigEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.OnDatapackSyncEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
 public final class PlayerStratagemDataManager {
     private PlayerStratagemDataManager() {
     }
 
-    public static void register() {
+    public static void register(IEventBus modBus) {
+        modBus.addListener(PlayerStratagemDataManager::onConfigReload);
         NeoForge.EVENT_BUS.addListener(PlayerStratagemDataManager::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(PlayerStratagemDataManager::onPlayerRespawn);
         NeoForge.EVENT_BUS.addListener(PlayerStratagemDataManager::onPlayerChangedDimension);
@@ -27,19 +33,40 @@ public final class PlayerStratagemDataManager {
     }
 
     public static boolean unlock(ServerPlayer player, ResourceLocation stratagemId) {
-        boolean changed = data(player).unlock(stratagemId);
-        if (changed) {
+        return unlock(player, List.of(stratagemId)) > 0;
+    }
+
+    public static int unlock(ServerPlayer player, Collection<ResourceLocation> ids) {
+        PlayerStratagemData data = data(player);
+        int added = 0;
+        for (ResourceLocation id : ids) {
+            if (data.unlock(id)) {
+                added++;
+            }
+        }
+        if (added > 0) {
             sync(player);
         }
-        return changed;
+        return added;
     }
 
     public static long getCooldownEnd(ServerPlayer player, ResourceLocation stratagemId) {
-        return data(player).getCooldownEnd(stratagemId);
+        return ModConfigs.NO_COOLDOWN.get() ? 0L : data(player).getCooldownEnd(stratagemId);
     }
 
-    public static void startCooldown(ServerPlayer player, ResourceLocation stratagemId, long endTime) {
-        data(player).startCooldown(stratagemId, endTime);
+    public static void applyCooldown(ServerPlayer player, ResourceLocation stratagemId, long baseTicks) {
+        if (ModConfigs.NO_COOLDOWN.get()) {
+            return;
+        }
+        long ticks = Math.round(baseTicks * ModConfigs.COOLDOWN_MULTIPLIER.get());
+        if (ticks > 0) {
+            data(player).startCooldown(stratagemId, player.level().getGameTime() + ticks);
+            sync(player);
+        }
+    }
+
+    public static void resetCooldowns(ServerPlayer player) {
+        data(player).clearCooldowns();
         sync(player);
     }
 
@@ -56,7 +83,14 @@ public final class PlayerStratagemDataManager {
                 .map(entry -> new PlayerStratagemCooldown(entry.getKey(), entry.getValue()))
                 .toList();
 
-        PacketDistributor.sendToPlayer(player, new ClientboundPlayerStratagemDataPacket(unlocked, cooldowns));
+        PacketDistributor.sendToPlayer(player, new ClientboundPlayerStratagemDataPacket(unlocked, cooldowns, ModConfigs.NO_COOLDOWN.get()));
+    }
+
+    private static void onConfigReload(ModConfigEvent.Reloading event) {
+        var server = ServerLifecycleHooks.getCurrentServer();
+        if (event.getConfig().getSpec() == ModConfigs.SERVER_SPEC && server != null) {
+            server.execute(() -> server.getPlayerList().getPlayers().forEach(PlayerStratagemDataManager::sync));
+        }
     }
 
     private static PlayerStratagemData data(ServerPlayer player) {

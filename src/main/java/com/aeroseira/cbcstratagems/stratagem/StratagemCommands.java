@@ -1,13 +1,18 @@
 package com.aeroseira.cbcstratagems.stratagem;
 
 import com.aeroseira.cbcstratagems.network.ClientboundStratagemImpactFxPacket;
-import com.aeroseira.cbcstratagems.registry.ModDataComponents;
-import com.aeroseira.cbcstratagems.registry.ModItems;
+import com.aeroseira.cbcstratagems.item.StratagemLicenseItem;
+import com.aeroseira.cbcstratagems.player.PlayerStratagemDataManager;
+import com.aeroseira.cbcstratagems.registry.ModConfigs;
+import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
+import java.util.Collection;
+import java.util.List;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.commands.arguments.coordinates.Vec3Argument;
 import net.minecraft.network.chat.Component;
@@ -43,7 +48,21 @@ public final class StratagemCommands {
         }
         event.getDispatcher().register(Commands.literal("cbcstratagems")
                 .requires(source -> source.hasPermission(2))
-                .then(Commands.literal("debug").then(impact))
+                .then(Commands.literal("debug").then(impact)
+                        .then(Commands.literal("nocooldown")
+                                .then(Commands.argument("enabled", BoolArgumentType.bool())
+                                        .executes(ctx -> setNoCooldown(ctx.getSource(), BoolArgumentType.getBool(ctx, "enabled"))))))
+                .then(Commands.literal("unlock")
+                        .then(Commands.argument("targets", EntityArgument.players())
+                                .then(Commands.literal("all").executes(ctx -> unlock(ctx.getSource(), EntityArgument.getPlayers(ctx, "targets"),
+                                        StratagemRegistry.definitions().stream().map(StratagemDefinition::id).toList())))
+                                .then(Commands.argument("stratagem", ResourceLocationArgument.id())
+                                        .suggests(STRATAGEM_ID_SUGGESTIONS)
+                                        .executes(ctx -> unlockOne(ctx.getSource(), EntityArgument.getPlayers(ctx, "targets"),
+                                                ResourceLocationArgument.getId(ctx, "stratagem"))))))
+                .then(Commands.literal("resetcooldown")
+                        .then(Commands.argument("targets", EntityArgument.players())
+                                .executes(ctx -> resetCooldowns(ctx.getSource(), EntityArgument.getPlayers(ctx, "targets")))))
                 .then(Commands.literal("license")
                         .then(Commands.argument("stratagem", ResourceLocationArgument.id())
                                 .suggests(STRATAGEM_ID_SUGGESTIONS)
@@ -65,6 +84,34 @@ public final class StratagemCommands {
                     StratagemRegistry.definitions().stream().map(StratagemDefinition::id),
                     builder
             );
+
+    private static int unlockOne(CommandSourceStack source, Collection<ServerPlayer> targets, ResourceLocation id) {
+        if (!StratagemRegistry.contains(id)) {
+            source.sendFailure(Component.translatable("message.cbc_stratagems.license.unknown_stratagem", id.toString()));
+            return 0;
+        }
+        return unlock(source, targets, List.of(id));
+    }
+
+    private static int unlock(CommandSourceStack source, Collection<ServerPlayer> targets, List<ResourceLocation> ids) {
+        int grants = targets.stream().mapToInt(player -> PlayerStratagemDataManager.unlock(player, ids)).sum();
+        source.sendSuccess(() -> Component.translatable("message.cbc_stratagems.command.unlock", grants, targets.size()), true);
+        return grants;
+    }
+
+    private static int resetCooldowns(CommandSourceStack source, Collection<ServerPlayer> targets) {
+        targets.forEach(PlayerStratagemDataManager::resetCooldowns);
+        source.sendSuccess(() -> Component.translatable("message.cbc_stratagems.command.reset_cooldown", targets.size()), true);
+        return targets.size();
+    }
+
+    private static int setNoCooldown(CommandSourceStack source, boolean enabled) {
+        ModConfigs.NO_COOLDOWN.set(enabled);
+        ModConfigs.NO_COOLDOWN.save();
+        source.sendSuccess(() -> Component.translatable(enabled ? "message.cbc_stratagems.command.no_cooldown_on"
+                : "message.cbc_stratagems.command.no_cooldown_off"), true);
+        return 1;
+    }
 
     private static int preview(CommandSourceStack source, StrikeImpactVfxPreset preset, Vec3 pos)
             throws com.mojang.brigadier.exceptions.CommandSyntaxException {
@@ -88,8 +135,7 @@ public final class StratagemCommands {
             return 0;
         }
 
-        ItemStack stack = new ItemStack(ModItems.STRATAGEM_LICENSE.get(), count);
-        stack.set(ModDataComponents.LICENSE_STRATAGEM, stratagemId);
+        ItemStack stack = StratagemLicenseItem.bound(stratagemId, count);
         if (!player.getInventory().add(stack)) {
             player.drop(stack, false);
         }

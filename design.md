@@ -57,10 +57,12 @@ fireTick = start_ticks + r * repeat_interval_ticks + i * shot_interval_ticks
 | `vector_path` | `start_offset_x/z`, `end_offset_x/z` | 按本轮发次进度 `shotIndex / (shotCount - 1)` 从起点偏移线性插值到终点偏移 |
 | `auto_lock` | `lock_radius`, `hostile_only` | 在以 `markerPos` 为中心、边长 `2 * lock_radius` 的立方体内搜索最近活体生物（排除施放者，开启 `hostile_only` 时仅限 `Enemy`）；无目标时回退到 `markerPos` |
 
+每条齐射可独立设置 `targeting.relative_to_thrower` 与 `trajectory.relative_to_thrower`，两项均默认 `false`。绝对坐标下，编辑器画布向右是东（+X），向上是北（−Z）。相对坐标下，同一张画布向右（+X）是投掷者右手方向，向上（−Z）是出手时的水平前方。例如从 `(0, 0)` 到 `(0, -32)` 的路径会向前推进 32 格。旋转保留连续偏航角，Minecraft yaw 0° 朝南，90° 朝西。圆盘采样的偏移同样随之旋转，自动锁定直接采用实体的世界坐标。
+
 ### 1.4 弹道路径、发射点与环境阻隔校验
 
 - **路径解析（`StratagemEnvironment.resolveFirePath`）**：
-  - `fixed`：按从北向顺时针方位角 `spawn_bearing_degrees` 与水平距离 `spawn_distance` 计算固定水平偏移。
+  - `fixed`：按从北向顺时针方位角 `spawn_bearing_degrees` 与水平距离 `spawn_distance` 计算固定水平偏移。相对模式下 0° 从投掷者前方来袭，90° 从右侧来袭。方位表示生成点相对落点的方向，落地阻隔预检与实际发射均使用同一投掷朝向。
   - `auto`：有效搜索半径 `r_max = min(search_radius, spawn_height / tan(min_elevation_degrees))`，按 `radius_steps × bearing_steps` 离散采样，选择阻隔跨度最小的候选路径（阻隔并列时优先水平偏移更大者，形成更明显的斜射入角）。
 - **发射点与方向**：
   - `spawnPos = clampY(targetPos + firePath.horizontalOffset + randomHorizontal(spawn_scatter) + up(spawn_height))`，Y 夹在世界 `[minBuildHeight + 1, maxBuildHeight - 1]` 内。
@@ -204,7 +206,7 @@ BEACON_THROWN
 
 ### 4.1 信标与 Marker 实体
 
-- **`StratagemBeaconProjectile`（`stratagem_beacon`）**：继承 `ThrowableItemProjectile`，`ThrownItemRenderer` 渲染，初速 `1.5F`、散布 `1.0F`；命中方块或实体后在服务端生成 `StratagemMarkerEntity`、播放 `beacon_land` 并销毁自身。
+- **`StratagemBeaconProjectile`（`stratagem_beacon`）**：在投出时记录水平偏航角，信标与落地 Marker 均以浮点 NBT 字段 `thrower_yaw` 保存它，旧存档缺省为 0°。继承 `ThrowableItemProjectile`，`ThrownItemRenderer` 渲染，初速 `1.5F`、散布 `1.0F`；命中方块或实体后在服务端生成 `StratagemMarkerEntity`、播放 `beacon_land` 并销毁自身。
 - **`StratagemMarkerEntity`（`stratagem_marker`）**：
   - 构造配置时从 `StratagemRegistry` 快照 `countdownTicks` 与 `firePlanSnapshot`，防止信标落地后 `/reload` 导致单次打击混用新旧配置；`firePlanSnapshot` 通过 `StratagemFirePlan.CODEC` + `NbtOps.INSTANCE` 随实体 NBT 持久化（解码失败时记日志并安全回退注册表）。
   - 同步实体数据：`DATA_STRATAGEM_ID`、`DATA_REMAINING_TICKS`（抵达倒计时）、`DATA_ACTIVE_REMAINING_TICKS`（打击中剩余时长，统一由 `StratagemFireSchedule.totalDurationTicks` 计算）。
@@ -255,7 +257,10 @@ BEACON_THROWN
 - 通过 NeoForge `AttachmentType`（`cbc_stratagems:player_stratagem_data`，启用 `copyOnDeath()`）保存在玩家实体上，包含：
   - `unlocked_stratagems: Set<ResourceLocation>`
   - `cooldowns: Map<ResourceLocation, Long>`（冷却结束 `gameTime`）
-- `PlayerStratagemDataManager` 负责登录同步、解锁/冷却读写与变更广播。
+- `PlayerStratagemDataManager` 负责登录同步、解锁/冷却读写与配置变更广播。落地校验通过后，新冷却时长为 `Math.round(cooldown_ticks × gameplay.cooldownMultiplier)`，倍率范围 0.0–10.0，默认 1.0；结果为 0 时跳过写入。
+- 服务端 `debug.noCooldown` 默认关闭。开启后已记录的截止时间按就绪处理，期间跳过新冷却。关闭后，仍在有效期内的旧冷却恢复。命令切换与配置重载都会向在线玩家同步，登录时也同步当前开关。
+- 权限等级 2 的管理员可用 `/cbcstratagems unlock <targets> <stratagem|all>` 解锁生效战备，`resetcooldown <targets>` 清空所选玩家的冷却，`debug nocooldown <true|false>` 保存全服无冷却开关。
+- 创造栏按命名空间、路径顺序展示每个生效战备的绑定许可证。客户端从服务端同步的目录构建列表，目录增删后重新生成创造栏与搜索索引。
 - *已知遗留*：战备被删除或改名后，旧存档玩家数据中可能残留孤儿 ID（仅占极少空间，不影响运行，后续可在同步/加载时按需清理或保留以便数据恢复）。
 
 ### 5.3 战略配备终端与编排编辑器
@@ -267,22 +272,23 @@ BEACON_THROWN
   1. **基础信息区**：可编辑 `custom/` ID（新建时客户端预检合法性与冲突、服务端冲突直接报错）、显示名称、图标路径与预览、WASD 指令录入板（实时前缀冲突高亮）、冷却/倒计时、启用开关。
   2. **炮弹与组件区**：炮弹（`CbcProjectileCatalog`）、引信（`FuzeItem`）、曳光（全物品）、流体（全流体）均采用带筛选框的模态下拉列表（物品带图标），引信计时/引爆距离与流体量采用纯数字输入。
   3. **时间轴区**：可视化齐射时间线，拖动齐射 marker 调整 `start_ticks`，步进编辑发数/间隔/重复/重复间隔，淡色预览重复轮次。
-  4. **落点坐标系区**：切换 4 种 targeting 类型并在 2D 坐标系中直接拖动对应几何（散布圆/矢量起终点/锁定半径），不覆盖已有类型。
+  4. **落点坐标系区**：切换 4 种 targeting 类型并在 2D 坐标系中直接拖动对应几何（散布圆/矢量起终点/锁定半径），相对投掷朝向可单独切换，启用时画布显示“前方 ↑”。固定弹道区另有独立朝向开关。
 - **保存与放弃保护**：客户端预检 + 服务端复验（含前缀冲突拒绝，避免“保存成功但被静默禁用”），具体错误由 `ClientboundStratagemSaveResultPacket` 逐条回显；存在未保存修改时 ESC/返回弹出放弃确认。
 
 ---
 
-## 6. 网络协议（`ModPackets`，Protocol Version `6`）
+## 6. 网络协议（`ModPackets`，Protocol Version `10`）
 
-全链路使用 NeoForge `PayloadRegistrar` 与 typed `StreamCodec`（无 JSON 字符串透传通道）：
+Sprint 1 将协议从 9 升至 10。落点与弹道的 typed codec 各追加一个朝向标志，玩家状态包追加无冷却标志。全链路使用 NeoForge `PayloadRegistrar` 与 typed `StreamCodec`（无 JSON 字符串透传通道）：
 
 | 方向 | Payload | 职责 |
 | --- | --- | --- |
 | S → C | `ClientboundStratagemDefinitionsPacket` | 登录、`/reload`、自定义变更后同步生效战备摘要（含完整 `StratagemFirePlan`） |
-| S → C | `ClientboundPlayerStratagemDataPacket` | 同步玩家已解锁战备集合与冷却结束时间戳 |
+| S → C | `ClientboundPlayerStratagemDataPacket` | 同步玩家已解锁战备集合、冷却结束时间戳与无冷却开关 |
 | S → C | `ClientboundStratagemInputStatePacket` | 同步输入状态（`INACTIVE`/`ACTIVE`/`COMPLETE`/`FAILED`）、当前输入序列、反馈类型与提示文本 |
 | S → C | `ClientboundOpenStratagemTerminalPacket` | 打开或刷新终端界面，携带全量目录（含禁用项）与 `canCustomize` 权限标记 |
 | S → C | `ClientboundStratagemSaveResultPacket` | 回显自定义战备保存结果、新 ID 或逐条校验错误 |
+| S → C | `ClientboundStratagemImpactFxPacket` | 同步打击演出的坐标、强度与预设 |
 | C → S | `ServerboundStratagemInputControlPacket` | 请求开启或取消呼叫输入会话 |
 | C → S | `ServerboundStratagemInputPacket` | 上报单次方向键上升沿与递增 `sequence` |
 | C → S | `ServerboundStratagemTerminalActionPacket` | 请求执行终端管理动作（复制、禁用/启用、删除） |
@@ -295,9 +301,7 @@ BEACON_THROWN
 以下议题不阻塞当前 0.1.0 核心闭环，已按最新确定的 **v0.2.0 初版可玩（内容展示优先）** 与 **v0.3+ 后续规划** 写入 [`docs/implementation-plan.md`](docs/implementation-plan.md)：
 
 1. **v0.2.0 近期演进（内容展示优先）**：
-   - **投掷朝向相对坐标系**：`StratagemBeaconProjectile` → `StratagemMarkerEntity` 持久化 `throwerYaw`，`targeting` 与 `fixed` 弹道支持 `relative_to_thrower`（协议升级至 `7`），以原生支撑飞鹰横向扫炸与纵向推进弹幕。
    - **HD2 左侧呼叫 HUD 与音画补齐**：输入面板接入 `StratagemUiTheme`（新增 `input_overlay` 段）、展示已解锁战备列表/箭头高亮/冷却，补齐 9 个默认音效与内置战备图标。
-   - **Debug 无冷却与展示便利**：新增服务端 `debug.noCooldown`、`gameplay.cooldownMultiplier`、创造栏动态绑定许可证与 `unlock`/`resetcooldown` 管理命令。
    - **内置 13 战备库与可选爆炸依赖联动**：基于纯 CBC 弹药交付 13 个零前缀冲突 HD2 战备，并增加条件加载机制对接 `Warium CE` + `CBC: Warium Projectiles`（可选软联动，解锁毒气/燃烧/集束/超重型 500kg 等高规格爆炸演出）。
 2. **v0.3+ 中期演进（暂缓）**：
    - **生存模式闭环与飞鹰机库**：Create/CBC 合成配方、生存许可证解锁路径，以及飞鹰共享弹药次数与重新武装指令。

@@ -11,7 +11,8 @@ import net.minecraft.resources.ResourceLocation;
 
 public record ClientboundPlayerStratagemDataPacket(
         List<ResourceLocation> unlockedStratagems,
-        List<PlayerStratagemCooldown> cooldowns
+        List<PlayerStratagemCooldown> cooldowns,
+        boolean noCooldown
 ) implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<ClientboundPlayerStratagemDataPacket> TYPE =
             new CustomPacketPayload.Type<>(CBCStratagems.id("player_stratagem_data"));
@@ -21,6 +22,8 @@ public record ClientboundPlayerStratagemDataPacket(
             ClientboundPlayerStratagemDataPacket::unlockedStratagems,
             PlayerStratagemCooldown.STREAM_CODEC.apply(ByteBufCodecs.list()),
             ClientboundPlayerStratagemDataPacket::cooldowns,
+            ByteBufCodecs.BOOL,
+            ClientboundPlayerStratagemDataPacket::noCooldown,
             ClientboundPlayerStratagemDataPacket::new
     );
 

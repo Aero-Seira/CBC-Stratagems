@@ -15,7 +15,8 @@ public record StratagemTrajectorySpec(
         double searchRadius,
         double minElevationDegrees,
         int bearingSteps,
-        int radiusSteps
+        int radiusSteps,
+        boolean relativeToThrower
 ) {
     public static final int DEFAULT_MAX_OBSTRUCTION_BLOCKS = 16;
     public static final double DEFAULT_SEARCH_RADIUS = 56.0D;
@@ -31,7 +32,8 @@ public record StratagemTrajectorySpec(
             DEFAULT_SEARCH_RADIUS,
             DEFAULT_MIN_ELEVATION_DEGREES,
             DEFAULT_BEARING_STEPS,
-            DEFAULT_RADIUS_STEPS
+            DEFAULT_RADIUS_STEPS,
+            false
     );
 
     public static final Codec<StratagemTrajectorySpec> CODEC = RecordCodecBuilder.create(instance -> instance.group(
@@ -42,7 +44,8 @@ public record StratagemTrajectorySpec(
             Codec.DOUBLE.optionalFieldOf("search_radius", DEFAULT.searchRadius()).forGetter(StratagemTrajectorySpec::searchRadius),
             Codec.DOUBLE.optionalFieldOf("min_elevation_degrees", DEFAULT.minElevationDegrees()).forGetter(StratagemTrajectorySpec::minElevationDegrees),
             Codec.INT.optionalFieldOf("bearing_steps", DEFAULT.bearingSteps()).forGetter(StratagemTrajectorySpec::bearingSteps),
-            Codec.INT.optionalFieldOf("radius_steps", DEFAULT.radiusSteps()).forGetter(StratagemTrajectorySpec::radiusSteps)
+            Codec.INT.optionalFieldOf("radius_steps", DEFAULT.radiusSteps()).forGetter(StratagemTrajectorySpec::radiusSteps),
+            Codec.BOOL.optionalFieldOf("relative_to_thrower", false).forGetter(StratagemTrajectorySpec::relativeToThrower)
     ).apply(instance, StratagemTrajectorySpec::new));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, StratagemTrajectorySpec> STREAM_CODEC = new StreamCodec<>() {
@@ -56,7 +59,8 @@ public record StratagemTrajectorySpec(
                     ByteBufCodecs.DOUBLE.decode(buffer),
                     ByteBufCodecs.DOUBLE.decode(buffer),
                     ByteBufCodecs.VAR_INT.decode(buffer),
-                    ByteBufCodecs.VAR_INT.decode(buffer)
+                    ByteBufCodecs.VAR_INT.decode(buffer),
+                    ByteBufCodecs.BOOL.decode(buffer)
             );
         }
 
@@ -70,6 +74,7 @@ public record StratagemTrajectorySpec(
             ByteBufCodecs.DOUBLE.encode(buffer, value.minElevationDegrees());
             ByteBufCodecs.VAR_INT.encode(buffer, value.bearingSteps());
             ByteBufCodecs.VAR_INT.encode(buffer, value.radiusSteps());
+            ByteBufCodecs.BOOL.encode(buffer, value.relativeToThrower());
         }
     };
 
@@ -82,7 +87,8 @@ public record StratagemTrajectorySpec(
                 entry.autoSearchRadius(),
                 entry.autoMinElevationDegrees(),
                 entry.autoBearingSteps(),
-                entry.autoRadiusSteps()
+                entry.autoRadiusSteps(),
+                false
         );
     }
 
@@ -95,16 +101,18 @@ public record StratagemTrajectorySpec(
                 searchRadius,
                 minElevationDegrees,
                 bearingSteps,
-                radiusSteps
+                radiusSteps,
+                relativeToThrower
         );
     }
 
-    public Vec3 fixedSpawnOffset() {
+    public Vec3 fixedSpawnOffset(float throwerYaw) {
         if (spawnDistance <= 0.0D) {
             return Vec3.ZERO;
         }
 
         double radians = Math.toRadians(spawnBearingDegrees);
-        return new Vec3(Math.sin(radians) * spawnDistance, 0.0D, -Math.cos(radians) * spawnDistance);
+        Vec3 offset = new Vec3(Math.sin(radians) * spawnDistance, 0.0D, -Math.cos(radians) * spawnDistance);
+        return relativeToThrower ? StratagemOrientation.toWorld(offset, throwerYaw) : offset;
     }
 }

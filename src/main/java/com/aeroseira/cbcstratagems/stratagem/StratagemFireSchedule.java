@@ -15,6 +15,10 @@ public final class StratagemFireSchedule {
     public record ScheduledShot(StratagemFireEntry entry, int fireTick, int order, int shotIndex, int shotCount) {
     }
 
+    public static int roundStartTick(StratagemFireEntry entry, int round) {
+        return entry.startTicks() + round * entry.repeatIntervalTicks();
+    }
+
     public static List<ScheduledShot> schedule(StratagemFirePlan plan) {
         List<ScheduledShot> shots = new ArrayList<>();
         int order = 0;
@@ -22,7 +26,7 @@ public final class StratagemFireSchedule {
             int repeats = Math.max(1, entry.repeat());
             int shotCount = Math.max(1, entry.shots());
             for (int repeatIndex = 0; repeatIndex < repeats; repeatIndex++) {
-                int base = entry.startTicks() + repeatIndex * entry.repeatIntervalTicks();
+                int base = roundStartTick(entry, repeatIndex);
                 for (int shotIndex = 0; shotIndex < shotCount; shotIndex++) {
                     shots.add(new ScheduledShot(entry, base + shotIndex * entry.shotIntervalTicks(), order++, shotIndex, shotCount));
                 }
@@ -48,8 +52,7 @@ public final class StratagemFireSchedule {
     public static int totalDurationTicks(StratagemFirePlan plan) {
         int duration = 0;
         for (StratagemFireEntry entry : plan.volleys()) {
-            int last = entry.startTicks()
-                    + (Math.max(1, entry.repeat()) - 1) * entry.repeatIntervalTicks()
+            int last = roundStartTick(entry, Math.max(1, entry.repeat()) - 1)
                     + (Math.max(1, entry.shots()) - 1) * entry.shotIntervalTicks();
             duration = Math.max(duration, last + 1);
         }

@@ -20,7 +20,10 @@ import net.minecraft.world.phys.HitResult;
 public class StratagemBeaconProjectile extends ThrowableItemProjectile {
     private static final String STRATAGEM_ID_KEY = "stratagem_id";
 
+    static final String THROWER_YAW_KEY = "thrower_yaw";
+
     private ResourceLocation stratagemId;
+    private float throwerYaw;
 
     public StratagemBeaconProjectile(EntityType<? extends StratagemBeaconProjectile> entityType, Level level) {
         super(entityType, level);
@@ -28,6 +31,7 @@ public class StratagemBeaconProjectile extends ThrowableItemProjectile {
 
     public StratagemBeaconProjectile(Level level, LivingEntity shooter) {
         super(ModEntityTypes.STRATAGEM_BEACON.get(), shooter, level);
+        this.throwerYaw = shooter.getYRot();
     }
 
     public StratagemBeaconProjectile(Level level, LivingEntity shooter, ResourceLocation stratagemId) {
@@ -43,6 +47,7 @@ public class StratagemBeaconProjectile extends ThrowableItemProjectile {
     @Override
     public void addAdditionalSaveData(CompoundTag compound) {
         super.addAdditionalSaveData(compound);
+        compound.putFloat(THROWER_YAW_KEY, throwerYaw);
         if (stratagemId != null) {
             compound.putString(STRATAGEM_ID_KEY, stratagemId.toString());
         }
@@ -51,6 +56,7 @@ public class StratagemBeaconProjectile extends ThrowableItemProjectile {
     @Override
     public void readAdditionalSaveData(CompoundTag compound) {
         super.readAdditionalSaveData(compound);
+        throwerYaw = compound.getFloat(THROWER_YAW_KEY);
         ResourceLocation.read(compound.getString(STRATAGEM_ID_KEY)).result().ifPresent(id -> stratagemId = id);
     }
 
@@ -74,7 +80,7 @@ public class StratagemBeaconProjectile extends ThrowableItemProjectile {
         }
 
         StratagemMarkerEntity marker = new StratagemMarkerEntity(ModEntityTypes.STRATAGEM_MARKER.get(), serverLevel);
-        marker.configure(stratagemId, player.getUUID(), result.getLocation());
+        marker.configure(stratagemId, player.getUUID(), result.getLocation(), throwerYaw);
         serverLevel.addFreshEntity(marker);
         serverLevel.playSound(null, marker.getX(), marker.getY(), marker.getZ(), ModSoundEvents.BEACON_LAND.get(), SoundSource.PLAYERS, 0.8F, 1.0F);
     }

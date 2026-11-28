@@ -207,6 +207,8 @@ public final class StratagemInputClient {
 
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         closeInput(false);
+        StratagemClientState.replaceDefinitions(List.of());
+        StratagemClientState.replacePlayerData(List.of(), List.of(), false);
         completedUntilRelease = false;
         inputBlockedUntilRelease = false;
         rightMouseHeld = false;

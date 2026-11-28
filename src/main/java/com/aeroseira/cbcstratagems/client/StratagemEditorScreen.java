@@ -514,7 +514,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
             StratagemFireEntry volley = volleys.get(i);
             int color = i == selectedVolley ? theme.accent() : theme.text();
             for (int round = 0; round < Math.max(1, volley.repeat()); round++) {
-                int tick = volley.startTicks() + round * volley.repeatIntervalTicks();
+                int tick = StratagemFireSchedule.roundStartTick(volley, round);
                 int markerX = timeline.x() + 6 + (int)Math.round((timeline.width() - 12.0D) * tick / duration);
                 int markerColor = round == 0 ? color : theme.muted();
                 int half = round == 0 ? 2 : 1;
@@ -555,6 +555,10 @@ public final class StratagemEditorScreen extends StratagemScreen {
                 graphics.fill(endX - 2, endY - 2, endX + 3, endY + 3, theme.text());
                 graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.plane_hint"), plane.x() + 6, plane.y() + plane.height() - 12, theme.muted(), false);
             }
+        }
+        if (targeting.relativeToThrower()) {
+            graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.plane_forward"),
+                    plane.x() + 6, plane.y() + 4, theme.accent(), true);
         }
     }
 
@@ -619,6 +623,9 @@ public final class StratagemEditorScreen extends StratagemScreen {
         rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.targeting_type"), targetingName(targeting.type()),
                 () -> cycleTargeting(-1), () -> cycleTargeting(1)));
         rowY += ROW_HEIGHT;
+        rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.relative_to_thrower"),
+                enabledText(targeting.relativeToThrower()), this::toggleRelativeTargeting, this::toggleRelativeTargeting));
+        rowY += ROW_HEIGHT;
         switch (targeting.type()) {
             case RANDOM_AREA -> {
                 rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.radius"), formatDecimal(targeting.radius()),
@@ -650,6 +657,9 @@ public final class StratagemEditorScreen extends StratagemScreen {
                 () -> cycleTrajectory(-1), () -> cycleTrajectory(1)));
         rowY += ROW_HEIGHT;
         if (trajectory.mode() == StratagemTrajectoryMode.FIXED) {
+            rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.relative_to_thrower"),
+                    enabledText(trajectory.relativeToThrower()), this::toggleRelativeTrajectory, this::toggleRelativeTrajectory));
+            rowY += ROW_HEIGHT;
             rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.bearing"), formatDecimal(trajectory.spawnBearingDegrees()),
                     () -> stepBearing(-5.0D), () -> stepBearing(5.0D)));
             rowY += ROW_HEIGHT;
@@ -796,9 +806,9 @@ public final class StratagemEditorScreen extends StratagemScreen {
                 double startDistance = Math.hypot(offsetX - spec.startOffsetX(), offsetZ - spec.startOffsetZ());
                 double endDistance = Math.hypot(offsetX - spec.endOffsetX(), offsetZ - spec.endOffsetZ());
                 if (startDistance <= endDistance) {
-                    return new StratagemTargetingSpec(spec.type(), spec.mode(), spec.distribution(), spec.radius(), offsetX, offsetZ, spec.endOffsetX(), spec.endOffsetZ(), spec.lockRadius(), spec.hostileOnly());
+                    return new StratagemTargetingSpec(spec.type(), spec.mode(), spec.distribution(), spec.radius(), offsetX, offsetZ, spec.endOffsetX(), spec.endOffsetZ(), spec.lockRadius(), spec.hostileOnly(), spec.relativeToThrower());
                 }
-                return new StratagemTargetingSpec(spec.type(), spec.mode(), spec.distribution(), spec.radius(), spec.startOffsetX(), spec.startOffsetZ(), offsetX, offsetZ, spec.lockRadius(), spec.hostileOnly());
+                return new StratagemTargetingSpec(spec.type(), spec.mode(), spec.distribution(), spec.radius(), spec.startOffsetX(), spec.startOffsetZ(), offsetX, offsetZ, spec.lockRadius(), spec.hostileOnly(), spec.relativeToThrower());
             });
             case PRECISE -> {
             }
@@ -1162,7 +1172,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
                 spec.endOffsetX(),
                 spec.endOffsetZ(),
                 spec.lockRadius(),
-                spec.hostileOnly()
+                spec.hostileOnly(), spec.relativeToThrower()
         ));
     }
 
@@ -1172,7 +1182,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
     private static StratagemTargetingSpec withRadius(StratagemTargetingSpec spec, double radius) {
         return new StratagemTargetingSpec(spec.type(), spec.mode(), spec.distribution(), Mth.clamp(radius, 0.0D, 512.0D),
-                spec.startOffsetX(), spec.startOffsetZ(), spec.endOffsetX(), spec.endOffsetZ(), spec.lockRadius(), spec.hostileOnly());
+                spec.startOffsetX(), spec.startOffsetZ(), spec.endOffsetX(), spec.endOffsetZ(), spec.lockRadius(), spec.hostileOnly(), spec.relativeToThrower());
     }
 
     private void stepLockRadius(double delta) {
@@ -1181,12 +1191,22 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
     private static StratagemTargetingSpec withLockRadius(StratagemTargetingSpec spec, double lockRadius) {
         return new StratagemTargetingSpec(spec.type(), spec.mode(), spec.distribution(), spec.radius(),
-                spec.startOffsetX(), spec.startOffsetZ(), spec.endOffsetX(), spec.endOffsetZ(), Mth.clamp(lockRadius, 1.0D, 512.0D), spec.hostileOnly());
+                spec.startOffsetX(), spec.startOffsetZ(), spec.endOffsetX(), spec.endOffsetZ(), Mth.clamp(lockRadius, 1.0D, 512.0D), spec.hostileOnly(), spec.relativeToThrower());
     }
 
     private void toggleHostile() {
         updateTargeting(spec -> new StratagemTargetingSpec(spec.type(), spec.mode(), spec.distribution(), spec.radius(),
-                spec.startOffsetX(), spec.startOffsetZ(), spec.endOffsetX(), spec.endOffsetZ(), spec.lockRadius(), !spec.hostileOnly()));
+                spec.startOffsetX(), spec.startOffsetZ(), spec.endOffsetX(), spec.endOffsetZ(), spec.lockRadius(), !spec.hostileOnly(), spec.relativeToThrower()));
+    }
+
+    private void toggleRelativeTargeting() {
+        updateTargeting(spec -> new StratagemTargetingSpec(spec.type(), spec.mode(), spec.distribution(), spec.radius(),
+                spec.startOffsetX(), spec.startOffsetZ(), spec.endOffsetX(), spec.endOffsetZ(), spec.lockRadius(), spec.hostileOnly(), !spec.relativeToThrower()));
+    }
+
+    private void toggleRelativeTrajectory() {
+        updateTrajectory(spec -> new StratagemTrajectorySpec(spec.mode(), spec.maxObstructionBlocks(), spec.spawnBearingDegrees(), spec.spawnDistance(),
+                spec.searchRadius(), spec.minElevationDegrees(), spec.bearingSteps(), spec.radiusSteps(), !spec.relativeToThrower()));
     }
 
     private void cycleTrajectory(int direction) {
@@ -1194,32 +1214,32 @@ public final class StratagemEditorScreen extends StratagemScreen {
         int next = Math.floorMod(selectedVolley().trajectory().mode().ordinal() + direction, modes.length);
         StratagemTrajectoryMode mode = modes[next];
         updateTrajectory(spec -> new StratagemTrajectorySpec(mode, spec.maxObstructionBlocks(), spec.spawnBearingDegrees(), spec.spawnDistance(),
-                spec.searchRadius(), spec.minElevationDegrees(), spec.bearingSteps(), spec.radiusSteps()));
+                spec.searchRadius(), spec.minElevationDegrees(), spec.bearingSteps(), spec.radiusSteps(), spec.relativeToThrower()));
     }
 
     private void stepBearing(double delta) {
         updateTrajectory(spec -> new StratagemTrajectorySpec(spec.mode(), spec.maxObstructionBlocks(), (spec.spawnBearingDegrees() + delta + 360.0D) % 360.0D, spec.spawnDistance(),
-                spec.searchRadius(), spec.minElevationDegrees(), spec.bearingSteps(), spec.radiusSteps()));
+                spec.searchRadius(), spec.minElevationDegrees(), spec.bearingSteps(), spec.radiusSteps(), spec.relativeToThrower()));
     }
 
     private void stepDistance(double delta) {
         updateTrajectory(spec -> new StratagemTrajectorySpec(spec.mode(), spec.maxObstructionBlocks(), spec.spawnBearingDegrees(), Mth.clamp(spec.spawnDistance() + delta, 0.0D, 512.0D),
-                spec.searchRadius(), spec.minElevationDegrees(), spec.bearingSteps(), spec.radiusSteps()));
+                spec.searchRadius(), spec.minElevationDegrees(), spec.bearingSteps(), spec.radiusSteps(), spec.relativeToThrower()));
     }
 
     private void stepSearchRadius(double delta) {
         updateTrajectory(spec -> new StratagemTrajectorySpec(spec.mode(), spec.maxObstructionBlocks(), spec.spawnBearingDegrees(), spec.spawnDistance(),
-                Mth.clamp(spec.searchRadius() + delta, 0.0D, 512.0D), spec.minElevationDegrees(), spec.bearingSteps(), spec.radiusSteps()));
+                Mth.clamp(spec.searchRadius() + delta, 0.0D, 512.0D), spec.minElevationDegrees(), spec.bearingSteps(), spec.radiusSteps(), spec.relativeToThrower()));
     }
 
     private void stepMinElevation(double delta) {
         updateTrajectory(spec -> new StratagemTrajectorySpec(spec.mode(), spec.maxObstructionBlocks(), spec.spawnBearingDegrees(), spec.spawnDistance(),
-                spec.searchRadius(), Mth.clamp(spec.minElevationDegrees() + delta, 1.0D, 89.0D), spec.bearingSteps(), spec.radiusSteps()));
+                spec.searchRadius(), Mth.clamp(spec.minElevationDegrees() + delta, 1.0D, 89.0D), spec.bearingSteps(), spec.radiusSteps(), spec.relativeToThrower()));
     }
 
     private void stepObstruction(int delta) {
         updateTrajectory(spec -> new StratagemTrajectorySpec(spec.mode(), Mth.clamp(spec.maxObstructionBlocks() + delta, 0, 512), spec.spawnBearingDegrees(), spec.spawnDistance(),
-                spec.searchRadius(), spec.minElevationDegrees(), spec.bearingSteps(), spec.radiusSteps()));
+                spec.searchRadius(), spec.minElevationDegrees(), spec.bearingSteps(), spec.radiusSteps(), spec.relativeToThrower()));
     }
 
     private void stepSpawnHeight(int delta) {

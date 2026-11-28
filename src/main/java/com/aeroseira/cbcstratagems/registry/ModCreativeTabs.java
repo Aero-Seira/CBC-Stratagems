@@ -1,11 +1,20 @@
 package com.aeroseira.cbcstratagems.registry;
 
 import com.aeroseira.cbcstratagems.CBCStratagems;
+import com.aeroseira.cbcstratagems.client.StratagemClientState;
+import com.aeroseira.cbcstratagems.item.StratagemLicenseItem;
+import com.aeroseira.cbcstratagems.stratagem.StratagemDefinition;
+import com.aeroseira.cbcstratagems.stratagem.StratagemDefinitionSummary;
+import com.aeroseira.cbcstratagems.stratagem.StratagemRegistry;
+import java.util.stream.Stream;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.loading.FMLEnvironment;
+import net.neoforged.fml.util.thread.EffectiveSide;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
@@ -21,11 +30,20 @@ public final class ModCreativeTabs {
                         output.accept(ModItems.STRATAGEM_DEVICE.get());
                         output.accept(ModItems.STRATAGEM_LICENSE.get());
                         output.accept(ModItems.STRATAGEM_TERMINAL.get());
+                        licenseIds().sorted(ResourceLocation::compareNamespaced)
+                                .forEach(id -> output.accept(StratagemLicenseItem.bound(id, 1)));
                     })
                     .build()
     );
 
     private ModCreativeTabs() {
+    }
+
+    private static Stream<ResourceLocation> licenseIds() {
+        if (FMLEnvironment.dist.isClient() && EffectiveSide.get().isClient()) {
+            return StratagemClientState.definitions().stream().map(StratagemDefinitionSummary::id);
+        }
+        return StratagemRegistry.definitions().stream().map(StratagemDefinition::id);
     }
 
     public static void register(IEventBus modEventBus) {

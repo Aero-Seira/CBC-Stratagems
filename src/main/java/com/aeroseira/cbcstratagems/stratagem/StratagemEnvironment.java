@@ -31,12 +31,12 @@ public final class StratagemEnvironment {
         return !level.canSeeSky(pos) && surfaceY - pos.getY() > 8;
     }
 
-    public static ObstructionResult validateObstructions(ServerLevel level, Vec3 target, StratagemFirePlan firePlan) {
+    public static ObstructionResult validateObstructions(ServerLevel level, Vec3 target, StratagemFirePlan firePlan, float throwerYaw) {
         int worstSpan = 0;
         int strictestLimit = Integer.MAX_VALUE;
 
         for (StratagemFireEntry entry : firePlan.volleys()) {
-            FirePath path = resolveFirePath(level, target, entry);
+            FirePath path = resolveFirePath(level, target, entry, throwerYaw);
             int span = path.obstructionBlocks();
             int limit = entry.trajectory().maxObstructionBlocks();
             worstSpan = Math.max(worstSpan, span);
@@ -49,13 +49,11 @@ public final class StratagemEnvironment {
         return new ObstructionResult(true, worstSpan, strictestLimit == Integer.MAX_VALUE ? 0 : strictestLimit);
     }
 
-    public static FirePath resolveFirePath(ServerLevel level, Vec3 target, StratagemFireEntry entry) {
-        return resolveFirePath(level, target, entry.trajectory(), entry.launch());
-    }
-
-    private static FirePath resolveFirePath(ServerLevel level, Vec3 target, StratagemTrajectorySpec trajectory, StratagemLaunchSpec launch) {
+    public static FirePath resolveFirePath(ServerLevel level, Vec3 target, StratagemFireEntry entry, float throwerYaw) {
+        StratagemTrajectorySpec trajectory = entry.trajectory();
+        StratagemLaunchSpec launch = entry.launch();
         if (trajectory.mode() == StratagemTrajectoryMode.FIXED) {
-            return firePath(level, target, trajectory.fixedSpawnOffset(), launch.spawnHeight());
+            return firePath(level, target, trajectory.fixedSpawnOffset(throwerYaw), launch.spawnHeight());
         }
 
         double maxByElevation = launch.spawnHeight() / Math.tan(Math.toRadians(trajectory.minElevationDegrees()));
