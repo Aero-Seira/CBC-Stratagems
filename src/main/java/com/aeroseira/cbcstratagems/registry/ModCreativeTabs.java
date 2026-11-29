@@ -2,6 +2,7 @@ package com.aeroseira.cbcstratagems.registry;
 
 import com.aeroseira.cbcstratagems.CBCStratagems;
 import com.aeroseira.cbcstratagems.client.StratagemClientState;
+import com.aeroseira.cbcstratagems.compat.cbc.CbcStrikeShells;
 import com.aeroseira.cbcstratagems.item.StratagemLicenseItem;
 import com.aeroseira.cbcstratagems.stratagem.StratagemDefinition;
 import com.aeroseira.cbcstratagems.stratagem.StratagemDefinitionSummary;
@@ -30,6 +31,7 @@ public final class ModCreativeTabs {
                         output.accept(ModItems.STRATAGEM_DEVICE.get());
                         output.accept(ModItems.STRATAGEM_LICENSE.get());
                         output.accept(ModItems.STRATAGEM_TERMINAL.get());
+                        CbcStrikeShells.addCreativeItems(output);
                         licenseIds().sorted(ResourceLocation::compareNamespaced)
                                 .forEach(id -> output.accept(StratagemLicenseItem.bound(id, 1)));
                     })

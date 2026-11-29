@@ -1,8 +1,6 @@
 package com.aeroseira.cbcstratagems;
-import com.aeroseira.cbcstratagems.compat.cbc.CbcExplosionCompat;
-import com.aeroseira.cbcstratagems.registry.ModParticleTypes;
-import net.neoforged.neoforge.common.NeoForge;
 
+import com.aeroseira.cbcstratagems.compat.cbc.CbcStrikeShells;
 import com.aeroseira.cbcstratagems.player.PlayerStratagemDataManager;
 import com.aeroseira.cbcstratagems.registry.ModAttachments;
 import com.aeroseira.cbcstratagems.registry.ModBlocks;
@@ -12,6 +10,7 @@ import com.aeroseira.cbcstratagems.registry.ModDataComponents;
 import com.aeroseira.cbcstratagems.registry.ModEntityTypes;
 import com.aeroseira.cbcstratagems.registry.ModItems;
 import com.aeroseira.cbcstratagems.registry.ModPackets;
+import com.aeroseira.cbcstratagems.registry.ModParticleTypes;
 import com.aeroseira.cbcstratagems.registry.ModSoundEvents;
 import com.aeroseira.cbcstratagems.stratagem.StratagemCommands;
 import com.aeroseira.cbcstratagems.stratagem.StratagemCustomManager;
@@ -42,7 +41,7 @@ public final class CBCStratagems {
         ModSoundEvents.register(modEventBus);
         ModCreativeTabs.register(modEventBus);
         ModParticleTypes.TYPES.register(modEventBus);
-        NeoForge.EVENT_BUS.addListener(CbcExplosionCompat::detonate);
+        CbcStrikeShells.register(modEventBus);
         ModPackets.register(modEventBus);
         StratagemCommands.register();
         StratagemReloadListener.register();

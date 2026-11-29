@@ -14,7 +14,7 @@ public record StratagemFireEntry(
         StratagemProjectileStackSpec projectileStack,
         int startTicks,
         int shots,
-        int shotIntervalTicks,
+        double shotIntervalTicks,
         int repeat,
         int repeatIntervalTicks,
         StratagemTargetingSpec targeting,
@@ -25,7 +25,7 @@ public record StratagemFireEntry(
             StratagemProjectileStackSpec.CODEC.fieldOf("projectile_stack").forGetter(StratagemFireEntry::projectileStack),
             Codec.INT.optionalFieldOf("start_ticks", 0).forGetter(StratagemFireEntry::startTicks),
             Codec.INT.optionalFieldOf("shots", 1).forGetter(StratagemFireEntry::shots),
-            Codec.INT.optionalFieldOf("shot_interval_ticks", 0).forGetter(StratagemFireEntry::shotIntervalTicks),
+            Codec.DOUBLE.optionalFieldOf("shot_interval_ticks", 0.0D).forGetter(StratagemFireEntry::shotIntervalTicks),
             Codec.INT.optionalFieldOf("repeat", 1).forGetter(StratagemFireEntry::repeat),
             Codec.INT.optionalFieldOf("repeat_interval_ticks", 0).forGetter(StratagemFireEntry::repeatIntervalTicks),
             StratagemTargetingSpec.CODEC.optionalFieldOf("targeting", StratagemTargetingSpec.DEFAULT).forGetter(StratagemFireEntry::targeting),
@@ -40,7 +40,7 @@ public record StratagemFireEntry(
                     StratagemProjectileStackSpec.STREAM_CODEC.decode(buffer),
                     ByteBufCodecs.VAR_INT.decode(buffer),
                     ByteBufCodecs.VAR_INT.decode(buffer),
-                    ByteBufCodecs.VAR_INT.decode(buffer),
+                    ByteBufCodecs.DOUBLE.decode(buffer),
                     ByteBufCodecs.VAR_INT.decode(buffer),
                     ByteBufCodecs.VAR_INT.decode(buffer),
                     StratagemTargetingSpec.STREAM_CODEC.decode(buffer),
@@ -54,7 +54,7 @@ public record StratagemFireEntry(
             StratagemProjectileStackSpec.STREAM_CODEC.encode(buffer, value.projectileStack());
             ByteBufCodecs.VAR_INT.encode(buffer, value.startTicks());
             ByteBufCodecs.VAR_INT.encode(buffer, value.shots());
-            ByteBufCodecs.VAR_INT.encode(buffer, value.shotIntervalTicks());
+            ByteBufCodecs.DOUBLE.encode(buffer, value.shotIntervalTicks());
             ByteBufCodecs.VAR_INT.encode(buffer, value.repeat());
             ByteBufCodecs.VAR_INT.encode(buffer, value.repeatIntervalTicks());
             StratagemTargetingSpec.STREAM_CODEC.encode(buffer, value.targeting());
@@ -91,7 +91,7 @@ public record StratagemFireEntry(
         );
     }
 
-    public StratagemFireEntry withTiming(int newStartTicks, int newShots, int newShotIntervalTicks, int newRepeat, int newRepeatIntervalTicks) {
+    public StratagemFireEntry withTiming(int newStartTicks, int newShots, double newShotIntervalTicks, int newRepeat, int newRepeatIntervalTicks) {
         return new StratagemFireEntry(
                 projectileStack,
                 newStartTicks,

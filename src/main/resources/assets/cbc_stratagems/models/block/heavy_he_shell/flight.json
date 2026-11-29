@@ -1,0 +1,8 @@
+{
+  "parent": "cbc_stratagems:block/heavy_he_shell",
+  "transform": {
+    "origin": "center",
+    "translation": [0, -0.13175802, 0],
+    "scale": 1
+  }
+}

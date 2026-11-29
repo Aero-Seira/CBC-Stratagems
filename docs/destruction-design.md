@@ -5,13 +5,13 @@
 | Phase 1 | HEAVY (380mm), SUPER_HEAVY (500kg) | Both cores excavate on impact. Only 500kg schedules a surface wave. |
 | Phase 2 | FISSION, FUSION | Prompt flash, Mach shock, single-pass radial excavation and optional exposed-surface scorch |
 
-Distances are Minecraft blocks, times are server ticks, and damage is in health points. All four presets use Protocol 15. The implementation and test fixtures are original MIT code.
+Distances are Minecraft blocks, times are server ticks, and damage is in health points. All four presets use Protocol 16. The implementation and test fixtures are original MIT code.
 
 ## Ownership and lifetime
 
-Only a pending, marked CBC shell's main `ShellExplosion` qualifies. On the server, `CbcExplosionCompat` consumes the marker once. For an enabled, supported preset it clears the two mutable `Detonate` lists, then passes the level, explosion center, preset, direct source and indirect owner to `StrikeDestructionManager.trigger`. The manager emits the custom impact packet once. The bridge sends a preview packet itself when destruction is disabled. CBC proceeds through finalization and sends its native sound/effect packet. Unmarked shells, other explosion classes, and disabled destruction use ordinary CBC gameplay.
+Each dedicated strike shell binds a preset to its entity type. CBC transfers the fuze and tracer from the mounted cannon load or the stratagem item stack. Its fuze callbacks control when the round detonates and when CBC removes it. The stratagem launcher supplies an impact fuze if the slot is empty.
 
-CBC also has a block-transformation callback *during* ray collection. A narrow hook at entry to vanilla `Explosion.explode` turns off CBC's per-explosion terrain permission for the claimed shell before the first ray. CBC assigns this flag after `ExplosionEvent.Start`. This ordering protects surviving crater walls even with CBC's surroundings transformations enabled. The effects of the projectile's preceding flight and collision remain part of CBC's projectile simulation.
+On detonation, the shell passes the server level, fuze position, preset, projectile and owner to `StrikeDestructionManager.trigger`. The manager broadcasts the impact with the pre-excavation ground clearance. With destruction disabled, the shell samples the terrain and sends a visual-only impact. Native CBC ammunition follows its own explosion, terrain and sound handling for both launch paths.
 
 The `destruction` package owns terrain, entity hits and scheduling. It consumes the common preset, shared wave math and server configuration. `StrikeDestructionEvent` is a synchronous, non-cancellable NeoForge game-bus notification issued once before the custom core hit. Its accessors expose `level()`, `center()`, `preset()`, `craterRadius()`, `outerRadius()` and nullable `owner()`. The event reports terrain radii, including per-strike variation and the configured radius multiplier. For 380mm both radii equal the core radius. External listeners can schedule independent work against these values.
 
@@ -252,7 +252,7 @@ Both the clean build and the release build passed all 78 required GameTests on t
 
 ### Reproducing the run
 
-Run `./gradlew --offline clean test runGameTestServer build` with Java 21. The build starts the dedicated NeoForge GameTest server. The tests cover the CBC raycast and marked-shell bridge, command/event routing, stone and soil penetration, a connected buried cavity, an airburst beside a tower and immune panels, upper and lower wave caps, surface-fuze visibility, and equal-distance horizontal and overhead targets. Other fixtures verify boundary notifications, stack caps, loaded-chunk safety, and the shared 250-edit budget across two simultaneous waves.
+Run `./gradlew --offline clean test runGameTestServer build` with Java 21. The build starts the dedicated NeoForge GameTest server. The tests cover dedicated shell fuze routing and native CBC HE explosions, command/event routing, stone and soil penetration, a connected buried cavity, an airburst beside a tower and immune panels, upper and lower wave caps, surface-fuze visibility, and equal-distance horizontal and overhead targets. Other fixtures verify boundary notifications, stack caps, loaded-chunk safety, and the shared 250-edit budget across two simultaneous waves.
 
 The `barrageLatency` GameTest times a single 500kg impact and four simultaneous 380mm impacts three ticks later, while the first wave is active. Each of the 40 measured server ticks includes the Post scheduler and must finish in less than 35 ms. The log line `Strike benchmark (ms)` reports the synchronous trigger times and the whole-tick measurements separately.
 

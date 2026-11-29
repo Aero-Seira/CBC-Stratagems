@@ -1,0 +1,75 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "casing": "cbc_stratagems:block/heavy_he_shell",
+    "particle": "#casing"
+  },
+  "elements": [
+    {
+      "name": "retaining nut",
+      "from": [6.75, 0, 6.75],
+      "to": [9.25, 0.7, 9.25],
+      "faces": {
+        "north": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "east": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "south": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "west": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "up": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "down": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"}
+      }
+    },
+    {
+      "name": "fuze crown",
+      "from": [8.49, 0.7, 7.02],
+      "to": [8.98, 1.5, 8.49],
+      "faces": {
+        "north": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "east": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "south": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "west": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "up": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "down": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"}
+      }
+    },
+    {
+      "name": "fuze crown",
+      "from": [7.51, 0.7, 8.49],
+      "to": [8.98, 1.5, 8.98],
+      "faces": {
+        "east": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "south": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "west": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "north": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "up": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "down": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"}
+      }
+    },
+    {
+      "name": "fuze crown",
+      "from": [7.02, 0.7, 7.51],
+      "to": [7.51, 1.5, 8.98],
+      "faces": {
+        "south": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "west": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "north": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "east": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "up": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "down": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"}
+      }
+    },
+    {
+      "name": "fuze crown",
+      "from": [7.02, 0.7, 7.02],
+      "to": [8.49, 1.5, 7.51],
+      "faces": {
+        "west": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "north": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "east": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "south": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "up": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
+        "down": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"}
+      }
+    }
+  ]
+}

@@ -51,10 +51,10 @@ Windows 环境将 `./gradlew` 替换为 `gradlew.bat`。
 
 # 示例：获取内置调试战备许可证
 /cbcstratagems license cbc_stratagems:debug_test
-/cbcstratagems license cbc_stratagems:debug_380mm_he_barrage
+/cbcstratagems license cbc_stratagems:debug_120mm_he_barrage
 ```
 
-内置调试战备位于 `src/main/resources/data/cbc_stratagems/cbc_stratagems/stratagems/`。
+两个调试战备和四个专用打击战备均位于 `src/main/resources/data/cbc_stratagems/cbc_stratagems/stratagems/`。
 
 ## 文档导航
 

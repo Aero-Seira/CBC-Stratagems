@@ -1,6 +1,6 @@
 {
   "name": {
-    "translate": "stratagem.cbc_stratagems.debug_380mm_he_barrage"
+    "translate": "stratagem.cbc_stratagems.orbital_380mm_he_barrage"
   },
   "icon": "cbc_stratagems:textures/icon/orbital_380mm_he_barrage.png",
   "command": [
@@ -12,40 +12,35 @@
     "down",
     "down"
   ],
-  "cooldown_ticks": 200,
-  "countdown_ticks": 160,
+  "cooldown_ticks": 3600,
+  "countdown_ticks": 70,
   "fire_plan": {
     "volleys": [
       {
         "projectile_stack": {
-          "id": "createbigcannons:he_shell",
+          "id": "cbc_stratagems:heavy_he_shell",
           "count": 1,
           "fuze": {
             "id": "createbigcannons:impact_fuze"
+          },
+          "tracer": {
+            "id": "createbigcannons:tracer_tip"
           }
         },
-        "start_ticks": 0,
         "shots": 3,
         "shot_interval_ticks": 20,
         "repeat": 6,
         "repeat_interval_ticks": 100,
         "targeting": {
           "type": "random_area",
-          "radius": 36.0
+          "radius": 32.0
         },
         "trajectory": {
-          "mode": "auto",
-          "max_obstruction_blocks": 16,
-          "search_radius": 56.0,
-          "min_elevation_degrees": 30.0,
-          "bearing_steps": 16,
-          "radius_steps": 2
+          "mode": "auto"
         },
         "launch": {
           "spawn_height": 96,
-          "spawn_scatter": 0.0,
-          "power": 16.0,
-          "spread": 0.0
+          "power": 16.0
         }
       }
     ]

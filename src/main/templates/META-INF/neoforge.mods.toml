@@ -11,10 +11,10 @@ authors = "${mod_authors}"
 description = '''${mod_description}'''
 
 [[mixins]]
-config = "cbc_stratagems.mixins.json"
+config = "cbc_stratagems.terrain.mixins.json"
 
 [[mixins]]
-config = "cbc_stratagems.terrain.mixins.json"
+config = "cbc_stratagems.projectiles.mixins.json"
 
 [[dependencies.${mod_id}]]
 modId = "neoforge"

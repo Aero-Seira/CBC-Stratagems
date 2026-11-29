@@ -1,7 +1,7 @@
 package com.aeroseira.cbcstratagems.compat.cbc;
 
+import com.aeroseira.cbcstratagems.stratagem.StratagemLaunchSpec;
 import com.aeroseira.cbcstratagems.stratagem.StratagemProjectileStackSpec;
-import com.aeroseira.cbcstratagems.stratagem.StrikeImpactVfxPreset;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -46,7 +46,8 @@ public final class CbcProjectileLauncher {
             float spread,
             Entity owner
     ) {
-        return launch(level, projectileSpec, spawnPos, targetPos, power, spread, owner, StrikeImpactVfxPreset.HEAVY);
+        return launch(level, projectileSpec, spawnPos, targetPos,
+                StratagemLaunchSpec.DEFAULT.withLaunchParameters(StratagemLaunchSpec.DEFAULT_SPAWN_HEIGHT, 0, power, spread), owner);
     }
 
     public static CbcProjectileLaunchResult launch(
@@ -54,16 +55,14 @@ public final class CbcProjectileLauncher {
             StratagemProjectileStackSpec projectileSpec,
             Vec3 spawnPos,
             Vec3 targetPos,
-            float power,
-            float spread,
-            Entity owner,
-            StrikeImpactVfxPreset preset
+            StratagemLaunchSpec launch,
+            Entity owner
     ) {
         ItemStack projectileStack = createProjectileStack(level, projectileSpec);
         if (projectileStack.isEmpty()) {
             return CbcProjectileLaunchResult.CREATE_FAILED;
         }
-        return launch(level, projectileStack, spawnPos, targetPos, power, spread, owner, preset);
+        return launch(level, projectileStack, spawnPos, targetPos, launch, owner);
     }
 
     public static CbcProjectileLaunchResult launch(
@@ -75,7 +74,8 @@ public final class CbcProjectileLauncher {
             float spread,
             Entity owner
     ) {
-        return launch(level, projectileStack, spawnPos, targetPos, power, spread, owner, StrikeImpactVfxPreset.HEAVY);
+        return launch(level, projectileStack, spawnPos, targetPos,
+                StratagemLaunchSpec.DEFAULT.withLaunchParameters(StratagemLaunchSpec.DEFAULT_SPAWN_HEIGHT, 0, power, spread), owner);
     }
 
     public static CbcProjectileLaunchResult launch(
@@ -83,10 +83,8 @@ public final class CbcProjectileLauncher {
             ItemStack projectileStack,
             Vec3 spawnPos,
             Vec3 targetPos,
-            float power,
-            float spread,
-            Entity owner,
-            StrikeImpactVfxPreset preset
+            StratagemLaunchSpec launch,
+            Entity owner
     ) {
         AbstractCannonProjectile projectile;
         Item item = projectileStack.getItem();
@@ -116,14 +114,13 @@ public final class CbcProjectileLauncher {
                     : projectileStack.getOrDefault(CBCDataComponents.AUTOCANNON_TRACER, false);
             if (tracer) autocannon.setTracer(true);
             autocannon.setLifetime(CBCAutocannonMaterials.STEEL.properties().projectileLifetime());
-        } else {
-            CbcExplosionCompat.mark(projectile, preset);
         }
+        ((CbcLaunchModifiers) projectile).cbcStratagems$apply(launch);
         projectile.setOwner(owner);
         projectile.setPos(spawnPos);
-        projectile.setChargePower(power);
+        projectile.setChargePower(launch.power());
         Vec3 normalized = direction.normalize();
-        projectile.shoot(normalized.x(), normalized.y(), normalized.z(), power, spread);
+        projectile.shoot(normalized.x(), normalized.y(), normalized.z(), launch.power(), launch.spread());
 
         return level.addFreshEntity(projectile) ? CbcProjectileLaunchResult.SUCCESS : CbcProjectileLaunchResult.SPAWN_FAILED;
     }
@@ -166,7 +163,7 @@ public final class CbcProjectileLauncher {
 
     private static boolean applyTracer(ItemStack projectileStack, StratagemProjectileStackSpec.TracerSpec tracerSpec) {
         Optional<Item> tracerItem = BuiltInRegistries.ITEM.getOptional(tracerSpec.id());
-        if (tracerItem.isEmpty() || tracerItem.get() == Items.AIR) {
+        if (tracerItem.isEmpty() || !CbcProjectileCatalog.isTracerItem(tracerItem.get())) {
             return false;
         }
 

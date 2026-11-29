@@ -34,17 +34,25 @@
 - **时序参数**：`start_ticks`（相对打击开始）、`shots`、`shot_interval_ticks`、`repeat`、`repeat_interval_ticks`。
 - **落点策略（`targeting`）**：见 §1.3。
 - **弹道寻路（`trajectory`）**：见 §1.4。
-- **发射参数（`launch`）**：`spawn_height`、`spawn_scatter`、`power`、`spread`。
+- **发射参数（`launch`）**：`spawn_height`、`spawn_scatter`、`power`、`spread`。每轮齐射还可设置下列四项。省略时沿用 CBC 默认行为。
+
+| JSON 字段 | 默认值 | 可选行为 |
+| --- | --- | --- |
+| `motion_mode` | `"ballistic"` | `"glide"` 沿初速直线飞行，自由飞行期间的重力和阻力为零 |
+| `smoke_trail` | `true` | `false` 关闭飞行烟迹，曳光组件仍可使用 |
+| `no_ricochet` | `false` | `true` 禁止方块跳弹，CBC 继续判定穿透或停止 |
+| `impact_effect` | `"default"` | `"sparks"` 使用 CBC 金属火花，`"none"` 隐藏方块命中粒子；声音、水花和爆炸由 CBC 处理 |
 
 ### 1.2 单一调度源（`StratagemFireSchedule`）
 
 对于每条齐射，第 `r` 轮（`0 <= r < repeat`）第 `i` 发（`0 <= i < shots`）的开火时刻固定为：
 
 ```text
-fireTick = start_ticks + r * repeat_interval_ticks + i * shot_interval_ticks
+exactFireTick = start_ticks + r * repeat_interval_ticks + i * shot_interval_ticks
+fireTick = floor(exactFireTick + 1e-9)
 ```
 
-- 全部展开后的 `ScheduledShot` 按 `(fireTick, order)` 稳定排序。
+- 全部展开后的 `ScheduledShot` 按 `(exactFireTick, order)` 稳定排序。发射间隔接受 0 至 6000 之间的有限小数，旧整数 JSON 保留原时序。
 - 计划总时长 `totalDurationTicks = max(lastFireTick + 1)`（空计划为 `0`）。
 - 服务端 `StratagemMarkerEntity` 打击执行、`StratagemTerminalScreen` 详情统计、`StratagemEditorScreen` 时间轴预览三处全部调用 `StratagemFireSchedule`，禁止复制展开逻辑。
 
@@ -57,7 +65,7 @@ fireTick = start_ticks + r * repeat_interval_ticks + i * shot_interval_ticks
 | `vector_path` | `start_offset_x/z`, `end_offset_x/z`, `path_speed` | 速度为 0（默认）时按本轮发次线性均分路径，单发取起点。正值以格/秒计，从整条齐射的起始时刻连续推进，抵达终点后停留 |
 | `auto_lock` | `lock_radius`, `hostile_only` | 在以 `markerPos` 为中心、边长 `2 * lock_radius` 的立方体内搜索最近活体生物（排除施放者，开启 `hostile_only` 时仅限 `Enemy`）；无目标时回退到 `markerPos` |
 
-`path_speed` 接受 0 至 512 之间的有限数值。正速度下，每发沿路径前进的总距离为 `path_speed * max(0, fireTick - start_ticks) / 20`，上限为路径长度。轮间等待也计入经过时间，同 tick 发射的炮弹共用落点。路径长度不超过 `1e-6` 格时取起点。
+`path_speed` 接受 0 至 512 之间的有限数值。正速度下，每发沿路径前进的总距离为 `path_speed * max(0, exactFireTick - start_ticks) / 20`，上限为路径长度。轮间等待也计入经过时间，同 tick 内各发按精确时间各自取点。路径长度不超过 `1e-6` 格时取起点。
 
 每条齐射可独立设置 `targeting.relative_to_thrower` 与 `trajectory.relative_to_thrower`，两项均默认 `false`。绝对坐标下，编辑器画布向右是东（+X），向上是北（−Z）。相对坐标下，同一张画布向右（+X）是投掷者右手方向，向上（−Z）是出手时的水平前方。例如从 `(0, 0)` 到 `(0, -32)` 的路径会向前推进 32 格。旋转保留连续偏航角，Minecraft yaw 0° 朝南，90° 朝西。圆盘采样的偏移同样随之旋转，自动锁定直接采用实体的世界坐标。
 
@@ -83,25 +91,26 @@ fireTick = start_ticks + r * repeat_interval_ticks + i * shot_interval_ticks
 
 ```json
 {
-  "name": { "translate": "stratagem.cbc_stratagems.debug_380mm_he_barrage" },
+  "name": { "translate": "stratagem.cbc_stratagems.orbital_380mm_he_barrage" },
   "icon": "cbc_stratagems:textures/icon/orbital_380mm_he_barrage.png",
   "command": ["right", "down", "up", "up", "left", "down", "down"],
-  "cooldown_ticks": 200,
-  "countdown_ticks": 160,
+  "cooldown_ticks": 3600,
+  "countdown_ticks": 70,
   "fire_plan": {
     "volleys": [
       {
         "projectile_stack": {
-          "id": "createbigcannons:he_shell",
+          "id": "cbc_stratagems:heavy_he_shell",
           "count": 1,
-          "fuze": { "id": "createbigcannons:impact_fuze" }
+          "fuze": { "id": "createbigcannons:impact_fuze" },
+          "tracer": { "id": "createbigcannons:tracer_tip" }
         },
         "start_ticks": 0,
         "shots": 3,
         "shot_interval_ticks": 20,
         "repeat": 6,
         "repeat_interval_ticks": 100,
-        "targeting": { "type": "random_area", "radius": 36.0 },
+        "targeting": { "type": "random_area", "radius": 32.0 },
         "trajectory": {
           "mode": "auto",
           "max_obstruction_blocks": 16,
@@ -143,21 +152,23 @@ fireTick = start_ticks + r * repeat_interval_ticks + i * shot_interval_ticks
 
 ### 2.2 适配层设计（`compat/cbc/`）
 
-- **`CbcProjectileCatalog`** 按命名空间与路径排序、缓存可选物品 ID。大炮弹按 `BlockItem` 的 `ProjectileBlock<?>` 判定。机炮弹通过 `AutocannonRoundItem` 或 `AutocannonAmmoItem` 的 `getEntityType(defaultStack)` 判定，引信使用 `FuzeItem`。编辑器与服务端校验共用该目录。
+- **`CbcProjectileCatalog`** 按命名空间与路径排序、缓存可选物品 ID。大炮弹按 `BlockItem` 的 `ProjectileBlock<?>` 判定。机炮弹通过 `AutocannonRoundItem` 或 `AutocannonAmmoItem` 的 `getEntityType(defaultStack)` 判定，引信使用 `FuzeItem`，曳光物品按 CBC 配方匹配 `CBCItems.TRACER_TIP`。编辑器与服务端校验共用该目录。
 - **`CbcProjectileLauncher`** 从物品默认栈创建配置指定数量的副本。大炮弹由方块工厂读取引信、曳光和流体组件，带引信槽的大炮弹沿用碰炸引信缺省值。机炮弹使用 CBC 的 `getAutocannonProjectile(stack, level)` 工厂。AP、高射榴弹和机枪弹可按各自物品 ID 配置。通用机炮弹药筒的 `ItemStack` 入口支持已装弹的栈，弹头的 `FUZE` 和机炮曳光标志随弹生效。
-- 两类实体均设置发射者、生成点与装药，按目标方向调用 `shoot` 后加入服务端世界。机炮弹寿命读取 CBC 钢制机炮材质的 `projectileLifetime`。高射榴弹按所配引信产生 CBC 的 `FlakExplosion` 和破片，战备主爆标记仅写入大炮炮弹。
+- 两类实体均设置发射者、生成点与装药，按目标方向调用 `shoot` 后加入服务端世界。机炮弹寿命读取 CBC 钢制机炮材质的 `projectileLifetime`。高射榴弹按所配引信产生 CBC 的 `FlakExplosion` 和破片。
+- 四种专用弹共用 CBC 引信、曳光和炮管装填流程。实体类型确定打击档位，CBC 引信决定起爆时机。实炮发射空引信槽炮弹时保留空槽；战备发射时沿用缺省碰炸引信。原生 CBC 弹药从两种入口发射时都使用自身的起爆逻辑。
+- 四种外壳模型从地面起高 24、31、28、32 像素。放置态与装填快照默认使用 `in_flight=false`。弹体渲染时选择朝北的 `in_flight=true` 模型，烘焙时沿弹轴校准支点并缩放外壳，朝向与曳光绘制沿用 CBC。物品、放置方块与 Flywheel 实例共用同一组头部和底部引信附件。
 
 ### 2.3 兼容红线与隔离状态
 
 - **不支持边界**：第一阶段不支持只注册实体、不提供可发射弹药物品的 entity-only 附属炮弹。
 - **禁止依赖**：禁止调用 `MountedBigCannonContraption#fireShot` 或复制炮管装填/故障/后坐逻辑；禁止为附属炮弹维护硬编码白名单。
-- **包隔离状态**：所有 `rbasamoyai.createbigcannons.*` 直接引用已完全收敛在 `compat/cbc/`（发射、弹种目录与主爆适配）。
+- **包隔离状态**：所有 `rbasamoyai.createbigcannons.*` 直接引用已完全收敛在 `compat/cbc/`（发射、弹种目录、专用弹注册与渲染）。
 
 ### 2.4 服务端打击破坏
 
 马赫波与常规外圈共用脆弱方块判定。天然地层和松土受保护，未标记的模组装饰方块可按低于泥土基准的静态硬度和抗爆性参与清扫。判定按方块状态缓存，数据包重载标签时刷新。
 
-四档带标记的主爆均由服务端接管。默认倍率下，380mm 在起爆时一次开挖半径 11–13 格的球形核心，同时对两倍核心半径内的实体造成伤害和击退，随后结束。500kg 瞬时开挖半径 26–30 格的核心，外波分 10 道球壳推进至 52–60 格。实体默认按距离承受全额暴露伤害和冲量，服主可用 `destruction.entityDamageShielding` 启用掩体减伤。裂变与聚变在起爆地形上判定地表热闪光视线，接地与地下起爆时按水平欧氏距离与四象限轮转推进连续坑面。空爆时按各列原始柱顶到爆心的水平距离和下落高度确定到达 tick，同一 4×4 小片中的高塔与低地可分别命中。每列一次掘到终深，外圈结构扫描上限逐渐收向原地表。马赫波按白色穹顶的服务端半径推进。独立的四象限游标只枚举一次 4×4 小片，按起爆时柱顶的三维距离启用小片，各列与断开的脆弱方块分别等到球面抵达。爆心距正下方地表达到脆弱半径时跳过该扫描。外缘 80% 至 100% 按固定种子的 4×4 斑块平滑衰减。小片在持续波抵达后触发实体接触，原版爆炸粒子沿当 tick 实际开挖的平均半径均匀分布。尘裙与持续波共享加速后的推进曲线，尘裙生成持续至演出时长的 95%，底部烟雾追随本地已加载区块的碰撞面。烟柱对坑底的追随权重从根部的 1 平滑降至半高处的 0。默认保留裸露岩层的原材质，服务器可通过 `destruction.alterBlockMaterials` 开启焦化。聚变额外在第 0–9 tick 施加 EMP。CBC 继续发送原生爆音，每次起爆发布一次扩展事件。水面与水下起爆均以原始海床计算挖深，核心将普通方块与流体清为空气，保留不可破坏方块及达到阈值的宿主。外圈射线中纯水每格消耗 0.06 透射预算。服务器按独立配额唤醒暴露的流体边界。核心横向半径分别为 56 格与 76 格。爆心以下逐列按方块中心与三维核心球的交点拆分开挖区间，球外流体保留。持续波按实体中心到爆心的三维距离衰减，地表粒子也按采样点的三维距离限界。地表起爆时，核心内穿过爆心水平面的高柱从原柱顶切至以爆心为基准的碗底，外圈逐渐减弱对崖顶的削平。干燥空爆的挖深与削坡均按爆心下方的间距衰减。主线程复制区块数据，工作线程按列规划坡度与连续开挖区间，主线程按到达时间提交。同一批次内，核爆按区段合并可安全直写的列区间，逐格登记区块同步，按区段合并寻路更新。方块实体和自定义移除回调沿用原版方块写入流程。普通模组方块按当前位置的物理属性透射和开挖，硬遮挡阈值 `destruction.shieldResistanceThreshold` 默认为 3,600,000。服务器在起爆时读取破坏半径、威力、阈值与实体遮挡设置。威力控制掘进、穿透与实体打击，波的水平范围与时序由半径参数决定。树冠从实际命中的树干或叶片逐列向上清理，每格检查起爆时的掩体。预算、材质与时序见[打击破坏规格](docs/destruction-design.md)。
+四种专用弹在服务端由引信回调启动对应的打击破坏。默认倍率下，380mm 在起爆时一次开挖半径 11–13 格的球形核心，同时对两倍核心半径内的实体造成伤害和击退，随后结束。500kg 瞬时开挖半径 26–30 格的核心，外波分 10 道球壳推进至 52–60 格。实体默认按距离承受全额暴露伤害和冲量，服主可用 `destruction.entityDamageShielding` 启用掩体减伤。裂变与聚变在起爆地形上判定地表热闪光视线，接地与地下起爆时按水平欧氏距离与四象限轮转推进连续坑面。空爆时按各列原始柱顶到爆心的水平距离和下落高度确定到达 tick，同一 4×4 小片中的高塔与低地可分别命中。每列一次掘到终深，外圈结构扫描上限逐渐收向原地表。马赫波按白色穹顶的服务端半径推进。独立的四象限游标只枚举一次 4×4 小片，按起爆时柱顶的三维距离启用小片，各列与断开的脆弱方块分别等到球面抵达。爆心距正下方地表达到脆弱半径时跳过该扫描。外缘 80% 至 100% 按固定种子的 4×4 斑块平滑衰减。小片在持续波抵达后触发实体接触，原版爆炸粒子沿当 tick 实际开挖的平均半径均匀分布。尘裙与持续波共享加速后的推进曲线，尘裙生成持续至演出时长的 95%，底部烟雾追随本地已加载区块的碰撞面。烟柱对坑底的追随权重从根部的 1 平滑降至半高处的 0。默认保留裸露岩层的原材质，服务器可通过 `destruction.alterBlockMaterials` 开启焦化。聚变额外在第 0–9 tick 施加 EMP。每次启用破坏的专用弹起爆发布一次扩展事件。关闭破坏时仍发送带离地距离的打击特效。水面与水下起爆均以原始海床计算挖深，核心将普通方块与流体清为空气，保留不可破坏方块及达到阈值的宿主。外圈射线中纯水每格消耗 0.06 透射预算。服务器按独立配额唤醒暴露的流体边界。核心横向半径分别为 56 格与 76 格。爆心以下逐列按方块中心与三维核心球的交点拆分开挖区间，球外流体保留。持续波按实体中心到爆心的三维距离衰减，地表粒子也按采样点的三维距离限界。地表起爆时，核心内穿过爆心水平面的高柱从原柱顶切至以爆心为基准的碗底，外圈逐渐减弱对崖顶的削平。干燥空爆的挖深与削坡均按爆心下方的间距衰减。主线程复制区块数据，工作线程按列规划坡度与连续开挖区间，主线程按到达时间提交。同一批次内，核爆按区段合并可安全直写的列区间，逐格登记区块同步，按区段合并寻路更新。方块实体和自定义移除回调沿用原版方块写入流程。普通模组方块按当前位置的物理属性透射和开挖，硬遮挡阈值 `destruction.shieldResistanceThreshold` 默认为 3,600,000。服务器在起爆时读取破坏半径、威力、阈值与实体遮挡设置。威力控制掘进、穿透与实体打击，波的水平范围与时序由半径参数决定。树冠从实际命中的树干或叶片逐列向上清理，每格检查起爆时的掩体。预算、材质与时序见[打击破坏规格](docs/destruction-design.md)。
 
 ---
 
@@ -302,16 +313,18 @@ BEACON_THROWN
 - **权限控制**：服务端配置 `ModConfigs.CREATIVE_PLAYERS_ONLY_CAN_CUSTOMIZE`（默认 `true`），决定是否仅创造模式玩家允许修改自定义战备。
 - **终端屏（`StratagemTerminalScreen`）**：左侧为内置/自定义战备目录（标注禁用态），右侧展示基于 `StratagemFireSchedule` 的火力计划详情预览及管理操作（创建、编辑、复制为自定义、禁用/启用、删除）。复制操作自动分配不冲突的 `custom/` ID 且默认设为禁用，防止立刻触发指令冲突。
 - **编辑器屏（`StratagemEditorScreen`）**：基于 `StratagemScreen` 基类，按四区组织：
-  1. **基础信息区**：可编辑 `custom/` ID（新建时客户端预检合法性与冲突、服务端冲突直接报错）、显示名称、图标路径与预览、WASD 指令录入板（实时前缀冲突高亮）、冷却/倒计时、启用开关。
-  2. **炮弹与组件区**：炮弹（`CbcProjectileCatalog`）、引信（`FuzeItem`）、曳光（全物品）、流体（全流体）均采用带筛选框的模态下拉列表（物品带图标），引信计时/引爆距离与流体量采用纯数字输入。
-  3. **时间轴区**：可视化齐射时间线，拖动齐射 marker 调整 `start_ticks`，编辑发数/间隔/重复/重复间隔，淡色预览重复轮次。
+  1. **基础信息区**：可编辑 `custom/` ID（新建时客户端预检合法性与冲突、服务端冲突直接报错）、显示名称、自定义图标路径与实时预览，或从当前资源包的 `textures/icon/**/*.png` 搜索带缩略图的图标、WASD 指令录入板（实时前缀冲突高亮）、冷却/倒计时、启用开关。
+  2. **炮弹与组件区**：炮弹（`CbcProjectileCatalog`）、引信（`FuzeItem`）、曳光（CBC 曳光弹头）、流体（全流体）均采用带筛选框的模态下拉列表（物品带图标），引信计时/引爆距离与流体量采用纯数字输入。
+  3. **时间轴区**：可视化齐射时间线，拖动齐射 marker 调整 `start_ticks`，编辑发数/间隔/重复/重复间隔，淡色预览重复轮次。间隔以 0.25 tick 步进，也接受直接输入小数。可滚动的发射参数区提供四项飞行与命中设置。
   4. **落点坐标系区**：切换 4 种 targeting 类型并在 2D 坐标系中直接拖动对应几何（散布圆/矢量起终点/锁定半径），相对投掷朝向可单独切换，启用时画布显示“前方 ↑”。矢量路径上的圆点标出选中齐射各轮的计划落点。输入路径速度时即时预览，Esc 恢复原值；步进按钮每次调整 1 格/秒。固定弹道区另有独立朝向开关。
 - **精确数值输入**：点击步进按钮之间的数值，直接输入原始 tick 数或坐标。Enter 或小键盘回车提交，Esc 撤销本次输入。鼠标切换控件、滚动参数栏或保存时先提交当前数值。所有步进与输入共用字段范围；数量上限取自弹药物品，固定方位角按 360° 取模。矢量起终点的四个有符号坐标与画布双向同步，自动弹道可编辑方位和半径采样数。
 - **保存与放弃保护**：客户端预检 + 服务端复验（含前缀冲突拒绝，避免“保存成功但被静默禁用”），具体错误由 `ClientboundStratagemSaveResultPacket` 逐条回显；存在未保存修改时 ESC/返回弹出放弃确认。
 
 ---
 
-## 6. 网络协议（`ModPackets`，Protocol Version `16`）
+## 6. 网络协议（`ModPackets`，Protocol Version `17`）
+
+协议 17 将发射间隔编码为 double，随齐射传输四项发射设置。服务端在生成前设置实体同步标志并保存到 NBT，保存校验错误按可翻译组件传输。
 
 协议 16 将起爆包末尾的接地标记改为开挖前的离地距离（float，单位为格）。正无穷表示采样范围内无支撑面，NaN 供预览在创建时采样一次本地地形。协议 15 将玩家眼位进入马赫波的服务端 tick 单播给本人，计时先于击退生效。协议 14 在起爆包末尾追加 groundAtIgnition（boolean），记录服务端开挖前的接地状态，供迟到的客户端重放。协议 13 在起爆包末尾新增 blastId（long），并按跟踪区块同步已提交表面的修订。协议 12 引入服务端起爆 tick、共享随机种子与半径倍率。协议 11 在落点的 `StreamCodec` 末尾追加 `path_speed`（double）。客户端与服务端须使用同一协议版本。全链路使用 NeoForge `PayloadRegistrar` 与 typed `StreamCodec`（无 JSON 字符串透传通道）：
 
@@ -323,6 +336,7 @@ BEACON_THROWN
 | S → C | `ClientboundOpenStratagemTerminalPacket` | 打开或刷新终端界面，携带全量目录（含禁用项）与 `canCustomize` 权限标记 |
 | S → C | `ClientboundStratagemSaveResultPacket` | 回显自定义战备保存结果、新 ID 或逐条校验错误 |
 | S → C | `ClientboundStratagemImpactFxPacket` | 坐标、强度、预设、起爆 gameTime、变化种子、半径倍率、blastId 与开挖前离地距离。纯预览使用 tick −1、倍率 1、ID 0 |
+| S → C | `CbcBlockImpactPacket` | 为自选方块命中特效携带 CBC 原始命中包及粒子模式，炮弹移除后仍可播放 |
 | S → C | `BlastArrivalPacket` | 爆炸 ID 与相对起爆时刻的穿越 tick。旁观者同样收到本人的穿越时刻 |
 | S → C | `BlastSurfacePacket` | 爆炸 ID、区块坐标、修订号、提交 tick、最多 32 个接触点。点含局部 X/Z、真实表面 Y、法向、流体标记及进度 |
 | C → S | `ServerboundStratagemInputControlPacket` | 请求开启或取消呼叫输入会话 |

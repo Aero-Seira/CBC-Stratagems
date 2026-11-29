@@ -14,7 +14,7 @@
     "volleys": [
       {
         "projectile_stack": {
-          "id": "createbigcannons:he_shell",
+          "id": "cbc_stratagems:super_heavy_bomb",
           "count": 1,
           "fuze": {
             "id": "createbigcannons:impact_fuze"

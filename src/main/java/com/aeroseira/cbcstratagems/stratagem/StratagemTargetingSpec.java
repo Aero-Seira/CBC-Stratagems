@@ -148,7 +148,7 @@ public record StratagemTargetingSpec(
     }
 
     private Vec3 targetPosition(ServerLevel level, Vec3 markerPosition, int shotIndex, int shotCount,
-                               int elapsedVolleyTicks, Entity owner, float throwerYaw) {
+                               double elapsedVolleyTicks, Entity owner, float throwerYaw) {
         return switch (type) {
             case PRECISE -> markerPosition;
             case RANDOM_AREA -> markerPosition.add(worldOffset(randomDiscOffset(level, radius), throwerYaw));
@@ -177,7 +177,7 @@ public record StratagemTargetingSpec(
     }
 
     /** Offset in the target plane, before optional rotation into world coordinates. */
-    public Vec3 vectorPathOffset(int shotIndex, int shotCount, int elapsedVolleyTicks) {
+    public Vec3 vectorPathOffset(int shotIndex, int shotCount, double elapsedVolleyTicks) {
         double dx = endOffsetX - startOffsetX;
         double dz = endOffsetZ - startOffsetZ;
         double progress;

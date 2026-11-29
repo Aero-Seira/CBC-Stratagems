@@ -844,13 +844,13 @@ public class NuclearDestructionGameTests {
                     test.assertTrue(
                             packet.equals(ClientboundStratagemImpactFxPacket.STREAM_CODEC.decode(buf))
                                     && !buf.isReadable(),
-                            "protocol 16 round trip");
+                            "impact packet round trip");
                 } finally {
                     buf.release();
                 }
             }
             test.assertTrue(
-                    ModPackets.PROTOCOL_VERSION.equals("16")
+                    ModPackets.PROTOCOL_VERSION.equals("17")
                             && Float.isNaN(preview.groundClearance())
                             && preview.emissionTick() == -1
                             && preview.radiusScale() == 1,

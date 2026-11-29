@@ -34,8 +34,12 @@ com.aeroseira.cbcstratagems
   compat/cbc/
     CbcProjectileLauncher.java       # CBC 炮弹构造、组件写入与发射适配
     CbcProjectileLaunchResult.java   # 发射结果枚举
-    CbcProjectileCatalog.java        # 注册表大炮弹、机炮弹及引信候选扫描与类型判定
-    CbcExplosionCompat.java / mixin/ExplosionMixin.java  # 战备主爆认领及射线阶段保护
+    CbcProjectileCatalog.java        # 大炮弹、机炮弹、引信及 CBC 曳光弹头目录
+    CbcLaunchModifiers.java / mixin/ # 实体同步、飞行、跳弹与命中粒子
+    CbcBlockImpactPacket.java / CbcBlockImpactClient.java # CBC 方块命中播放
+    CbcStrikeShells.java / CbcStrikeShellsClient.java  # 专用弹注册、属性与渲染
+    StrikeShellFuzeRenderer.java                       # 放置引信与 Flywheel 实例共享物品引信模型
+    StrikeShellBlock.java / StrikeShellProjectile.java  # CBC 装填、引信与打击回调
   destruction/                       # 分世界任务、服务器共享预算、常规射线开挖、核爆同心环单遍掘进、三维球壳、遮挡与扩展事件
     CanopySweep.java                     # 常规与核爆共用的逐格树冠清理与掩体检查
     NuclearDestruction.java / ThermalFlash.java / FusionEmp.java / NuclearSurface.java
@@ -51,7 +55,7 @@ com.aeroseira.cbcstratagems
     StratagemDeviceItem.java         # 呼叫装置/信标双形态物品 + 许可证解锁入口
     StratagemDeviceMode.java         # CALLER / BEACON 枚举
     StratagemLicenseItem.java        # 战略配备许可证物品
-  network/                           # 协议版本 16（8 S2C + 4 C2S，typed StreamCodec）
+  network/                           # 协议版本 17（9 S2C + 4 C2S，typed StreamCodec）
   player/
     PlayerStratagemData.java         # 解锁集合与独立冷却（Attachment 持久化）
     PlayerStratagemCooldown.java
@@ -77,9 +81,9 @@ com.aeroseira.cbcstratagems
 
 资源目录：
 - `assets/cbc_stratagems/cbc_stratagems/ui/default.json`：终端配色、Marker 卡片与呼叫面板布局和配色。
-- `assets/cbc_stratagems/textures/icon/`：§4.2 全部 14 张图标（含联动专用毒气图标），箭头位于 `textures/ui/`。
+- `assets/cbc_stratagems/textures/icon/`：§4.2 的 14 张图标及两张专用核弹图标，箭头位于 `textures/ui/`。
 - `assets/cbc_stratagems/sounds.json`：9 个基础交互事件和 5 个爆炸事件的 Vorbis 资源映射。
-- `data/cbc_stratagems/cbc_stratagems/stratagems/`：内置战备 JSON（当前为 `debug_test.json`、`debug_380mm_he_barrage.json`）。
+- `data/cbc_stratagems/cbc_stratagems/stratagems/` 收录六个战备：`debug_test`、`debug_120mm_he_barrage`、`orbital_380mm_he_barrage`、`eagle_500kg_bomb`、`experimental_hellbomb`、`shredder_nuke`。
 
 ---
 
@@ -88,6 +92,8 @@ com.aeroseira.cbcstratagems
 | 类型 | 注册项 | 说明 |
 | --- | --- | --- |
 | Block | `stratagem_terminal` | 2 格多方块终端（`FACING` + `BedPart`），右键打开管理终端 |
+| Block / Item / EntityType | `heavy_he_shell`, `super_heavy_bomb`, `fission_shell`, `fusion_shell` | 380mm、500kg、裂变、聚变专用弹，可用于 CBC 实炮与战备编辑器 |
+| BlockEntityType | `fuzed_strike_shell` | 四种弹体共用的 CBC 引信与曳光存储 |
 | Item | `stratagem_device`, `stratagem_license`, `stratagem_terminal` | 呼叫装置/信标双态物品、许可证物品、终端方块物品 |
 | EntityType | `stratagem_beacon`, `stratagem_marker` | 投掷信标与落点标记实体 |
 | DataComponent | `device_mode`, `selected_stratagem`, `license_stratagem` | 持久化 + 网络同步 |
@@ -96,7 +102,7 @@ com.aeroseira.cbcstratagems
 | SoundEvent | `ui_open`, `ui_close`, `input`, `input_failed`, `input_complete`, `beacon_throw`, `beacon_land`, `strike_denied`, `strike_start` | 9 个交互音效均已接入并附带 MIT 默认音频 |
 | Config (SERVER) | `terminal.creativePlayersOnlyCanCustomize`、`debug.noCooldown`、`gameplay.cooldownMultiplier` | 默认分别为 `true`、`false`、`1.0` |
 | Command | `/cbcstratagems` 下的 `license`、`unlock`、`resetcooldown`、`debug nocooldown`、`debug impactfx` | 权限等级 2，支持参数补全 |
-| Network | Protocol `16`，12 个 Payload | 详见 [`design.md` §6](../design.md#6-网络协议modpacketsprotocol-version-16) |
+| Network | Protocol `17`，13 个 Payload | 详见 [`design.md` §6](../design.md#6-网络协议modpacketsprotocol-version-17) |
 
 打击破坏阶段 1 新增四项 `destruction.*` 服务端配置、`debug blast` 管理命令与 `StrikeDestructionEvent`。阶段 2 已接入裂变／聚变的热闪光、连续坑面、聚变 EMP、马赫波、小片剥蚀与区块锚点同步。`NuclearMachWave` 与持续波复用 `CraterRings` 的四象限顺序，按实时球面半径分别处理脆弱方块和相连树冠。`CraterSnapshot` 固化区块数据，`CraterPlanner` 与 `ReliefEnvelope` 根据快照生成逐列计划。`destruction.workerThreads` 控制后台规划线程数。服务器可通过 `destruction.powerMultiplier` 调节四档打击威力，默认 1.0。外露地层焦化由 `destruction.alterBlockMaterials` 控制，默认关闭。见[打击破坏规格](destruction-design.md)。
 
@@ -143,7 +149,7 @@ com.aeroseira.cbcstratagems
 | `orbital_120mm_he_barrage` | 轨道 120mm 高爆弹火力网 | `→ → ↓ ← → ↓` | `he_shell` + `impact_fuze` + `tracer_tip` | `random_area(r=18)`，5 轮 × 3 发 | 3.5s / 120s | Ordinance Shell 弹幕 |
 | `orbital_napalm_barrage` | 轨道凝固汽油弹火力网 | `→ → ↓ ← → ↑` | `fluid_shell`（`minecraft:lava`, `1000mB`）+ `impact_fuze` + `tracer_tip` | `random_area(r=22)`，5 轮 × 3 发 | 3s / 120s | **Fire Ordinance Shell**（燃烧火海，不留永久岩浆块） |
 | `orbital_walking_barrage` | 轨道步行火力网 | `→ ↓ → ↓ → ↓` | `he_shell` + `impact_fuze` + `tracer_tip` | `vector_path`（相对朝向向前 `Z: 0 → -45`，双齐射 6 轮推进） | 3.5s / 150s | Heavy Ordinance Shell 推进火力网 |
-| `orbital_380mm_he_barrage` | 轨道 380mm 高爆弹火力网 | `→ ↓ ↑ ↑ ← ↓ ↓` | `he_shell` + `ap_shell`(`delayed_impact_fuze`) 双齐射 | `random_area(r=32)`，6 轮 × 3 发 | 3.5s / 180s | Heavy / Super Heavy Ordinance 弹幕 |
+| `orbital_380mm_he_barrage` | 轨道380mm高爆弹火力网 | `→ ↓ ↑ ↑ ← ↓ ↓` | `cbc_stratagems:heavy_he_shell` + `impact_fuze` + `tracer_tip` | `random_area(r=32)`，6 轮 × 3 发 | 3.5s / 180s | Heavy / Super Heavy Ordinance 弹幕 |
 | `orbital_railcannon_strike` | 轨道磁轨炮攻击 | `→ ↑ ↓ ↓ →` | `ap_shot`(`power=28`) + 同 tick 补 `ap_shell`(`delayed_impact_fuze`) + `tracer_tip` | `auto_lock(lock_radius=24, hostile_only=true)` | 1.5s / 120s | **Kinetic Ordinance Shell** 高动能直击 |
 | `orbital_gas_strike` *(Warium 联动专属)* | 轨道毒气攻击 | `→ → ↓ →` | *(仅 Warium 联动加载时启用)* | `precise` + `random_area(r=4)`，1–2 发毒气覆盖 | 2s / 50s | **Toxic Gas Shell** |
 
@@ -154,7 +160,7 @@ com.aeroseira.cbcstratagems
 | `eagle_strafing_run` | 飞鹰机枪扫射 | `↑ → →` | `drop_mortar_shell` + `impact_fuze` + `tracer_tip` | `vector_path`（相对朝向向前 `Z: 0 → -32`，10 发、间隔 2t），固定顺向低角切入 | 2s / 25s | 轻型机炮/高爆速射 |
 | `eagle_airstrike` | 飞鹰空袭 | `↑ → ↓ →` | `he_shell` + `impact_fuze` + `tracer_tip` | `vector_path`（相对朝向横向 `-14 → +14`，5 发、间隔 3t），固定侧向掠过 | 2.5s / 35s | Ordinance Shell 横向地毯轰炸 |
 | `eagle_cluster_bomb` | 飞鹰集束炸弹 | `↑ → ↓ ↓ →` | `shrapnel_shell` + `proximity_fuze(dist=6)` | `vector_path`（相对朝向横向 `-20 → +20`，7 发、间隔 2t） | 2.5s / 35s | **Cluster Ordinance Shell** 集束爆裂 |
-| `eagle_500kg_bomb` | 飞鹰 500kg 炸弹 | `↑ → ↓ ↓ ↓` | 齐射 1：`ap_shell`(`delayed_impact_fuze`)；齐射 2（+6t）：3 发 `he_shell` 同点叠爆 | `precise`，固定斜射入角，两段滞后巨爆 | 2s / 60s | **Super Heavy (Block Buster) Ordinance Shell**（单发巨型冲击波与蘑菇云） |
+| `eagle_500kg_bomb` | “飞鹰”500KG炸弹 | `↑ → ↓ ↓ ↓` | `cbc_stratagems:super_heavy_bomb` + `impact_fuze` + `tracer_tip` | `precise`，单发，相对投掷朝向 180°、水平距离 48 格 | 2s / 60s | **Super Heavy (Block Buster) Ordinance Shell**（单发巨型冲击波与蘑菇云） |
 
 > 可选展示彩蛋（Warium 联动）：可追加战术核打击 / 地狱火炸弹（Fission / Fusion Shell），默认作为演示战备或由玩家在终端启用。
 
@@ -210,12 +216,12 @@ com.aeroseira.cbcstratagems
   - 评估在 `StratagemMarkerEntity` / 客户端补充基础打击氛围（如高空来袭呼啸/冲击提示、可选轻度屏幕震动或光柱收束反馈），让纯 CBC 模式也有出色的视听张力。
 
 #### Sprint 4：内置战备数据包制作与实机弹道调参
-- 编写全部 13 个纯 CBC 基座战备 JSON 与对应 Warium 联动战备 JSON，移除旧 `debug_test` 与 `debug_380mm_he_barrage`。
+- 补齐 13 个基座战备与对应 Warium 联动战备数据。现有测试使用 `debug_test`，正式版 120mm 战备与调试版使用相同指令，不可同时启用。
 - 补全 `en_us.json` 与 `zh_cn.json` 全量中英文词条。
 - 实机逐一验证并调优参数：
   - `shrapnel_shell` + `proximity_fuze` 高空俯射空爆高度与弹片覆盖；
   - `fluid_shell`（熔岩）爆裂半径与客户端帧率开销；
-  - `eagle_500kg_bomb` 两段叠爆（以及 Warium 超重型单发）的破坏表现与延迟节奏；
+  - `eagle_500kg_bomb` 单发入射方向、倒计时与破坏表现；
   - `orbital_walking_barrage`、`eagle_airstrike`、`eagle_strafing_run` 在不同朝向（东南西北斜角）下的相对坐标系精准度；
   - `orbital_railcannon_strike`（`auto_lock`）对敌对生物的命中表现。
 
@@ -267,6 +273,6 @@ com.aeroseira.cbcstratagems
 ## 7. 持续风险与关注项
 
 - **CBC 与 Warium 内部依赖变更风险**：`ProjectileBlock`、`FuzeItem`、`CBCDataComponents`、`EndFluidStack` 及 Warium 弹药 ID 可能随上游更新变化，必须隔离在 `compat/cbc/` 与条件数据包中，且严禁将可选联动模组变成硬依赖。
-- **大型爆炸性能与兼容风险**：`fluid_shell` 熔岩、`eagle_500kg_bomb` 叠爆及 Warium 核弹在高并发时开销大，需在实机测试中控制发数/间隔并注意避免与冲突类爆炸大改模组混用。
-- **双端状态同步风险**：协议 `16` 两端需保持全 typed `StreamCodec` 一致性，高延迟下服务端始终保持权威裁决。
+- **大型爆炸性能与兼容风险**：`fluid_shell` 熔岩、`eagle_500kg_bomb` 及 Warium 核弹在高并发时开销大，需在实机测试中控制发数/间隔并注意避免与冲突类爆炸大改模组混用。
+- **双端状态同步风险**：协议 `17` 两端需保持全 typed `StreamCodec` 一致性，高延迟下服务端始终保持权威裁决。
 - **玩法参数调优风险**：`proximity_fuze` 空爆距离、`max_obstruction_blocks=16` 与洞穴 8 格深度阈值需在内置战备实战中持续校准。

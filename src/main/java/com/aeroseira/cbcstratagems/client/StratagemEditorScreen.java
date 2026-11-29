@@ -11,7 +11,9 @@ import com.aeroseira.cbcstratagems.stratagem.StratagemDefinitionSummary;
 import com.aeroseira.cbcstratagems.stratagem.StratagemFireEntry;
 import com.aeroseira.cbcstratagems.stratagem.StratagemFirePlan;
 import com.aeroseira.cbcstratagems.stratagem.StratagemFireSchedule;
+import com.aeroseira.cbcstratagems.stratagem.StratagemImpactEffect;
 import com.aeroseira.cbcstratagems.stratagem.StratagemLaunchSpec;
+import com.aeroseira.cbcstratagems.stratagem.StratagemMotionMode;
 import com.aeroseira.cbcstratagems.stratagem.StratagemProjectileStackSpec;
 import com.aeroseira.cbcstratagems.stratagem.StratagemTargetDistribution;
 import com.aeroseira.cbcstratagems.stratagem.StratagemTargetingSpec;
@@ -98,6 +100,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
     private EditBox nameBox;
     private EditBox iconBox;
+    private Button iconSelector;
     private EditBox idBox;
     private EditBox fuzeTimerBox;
     private EditBox fuzeDistanceBox;
@@ -168,7 +171,10 @@ public final class StratagemEditorScreen extends StratagemScreen {
             }
         });
 
-        iconBox = addBox(layout.leftX() + 8, layout.top() + 56, layout.leftWidth() - 40, 16, 128);
+        iconBox = addBox(layout.leftX() + 8, layout.top() + 56, layout.leftWidth() - 80, 16, 32767);
+        iconSelector = addRenderableWidget(Button.builder(Component.translatable("screen.cbc_stratagems.editor.browse_icons"),
+                        button -> openDropdown(DropdownTarget.ICON))
+                .bounds(layout.leftX() + layout.leftWidth() - 48, layout.top() + 56, 40, 16).build());
         iconBox.setValue(iconText);
         iconBox.setResponder(value -> {
             if (!suppressBoxEvents) {
@@ -299,6 +305,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
             return true;
         }
         if (super.mouseClicked(mouseX, mouseY, button)) {
+            if (dropdownOpen) setFocused(dropdownFilterBox);
             return true;
         }
         if (button != 0) {
@@ -479,7 +486,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
         }
         saveErrors = result.errors().isEmpty()
                 ? List.of(Component.translatable("message.cbc_stratagems.terminal.action_failed"))
-                : result.errors().stream().<Component>map(Component::literal).toList();
+                : result.errors();
     }
 
     // ---------------------------------------------------------------- 渲染
@@ -536,7 +543,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
         graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.name"), x, layout.top() + 8, theme.accent(), false);
         graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.icon"), x, layout.top() + 44, theme.accent(), false);
         ResourceLocation icon = ResourceLocation.tryParse(iconText);
-        graphics.blit(icon != null ? icon : FALLBACK_ICON, x + width - 16, layout.top() + 56, 16, 16, 0.0F, 0.0F, 32, 32, 32, 32);
+        graphics.blit(icon != null ? icon : FALLBACK_ICON, iconSelector.getX() - 20, layout.top() + 56, 16, 16, 0.0F, 0.0F, 32, 32, 32, 32);
 
         graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.id"), x, layout.top() + 80, theme.accent(), false);
         graphics.drawString(this.font, Component.literal("cbc_stratagems:custom/"), x, layout.top() + 110, theme.disabled(), false);
@@ -721,8 +728,8 @@ public final class StratagemEditorScreen extends StratagemScreen {
         rightRows.add(Row.numeric(x, rowY, width, "field.shots",
                 EditorNumericField.integer(1, 256, 1, () -> selectedVolley().shots(), this::setShots)));
         rowY += ROW_HEIGHT;
-        rightRows.add(Row.numeric(x, rowY, width, "field.interval", volley.shotIntervalTicks() + "t",
-                EditorNumericField.integer(0, 6000, 5, () -> selectedVolley().shotIntervalTicks(), this::setInterval)));
+        var interval = EditorNumericField.decimal(0, 6000, 0.25, () -> selectedVolley().shotIntervalTicks(), this::setInterval);
+        rightRows.add(Row.numeric(x, rowY, width, "field.interval", interval.raw() + "t", interval));
         rowY += ROW_HEIGHT;
         rightRows.add(Row.numeric(x, rowY, width, "field.repeat",
                 EditorNumericField.integer(1, 64, 1, () -> selectedVolley().repeat(), this::setRepeat)));
@@ -827,6 +834,21 @@ public final class StratagemEditorScreen extends StratagemScreen {
                 EditorNumericField.decimal(0, 512, 1, () -> selectedVolley().launch().spawnScatter(), this::setSpawnScatter)));
         rowY += ROW_HEIGHT;
 
+        rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.motion_mode"),
+                Component.translatable("screen.cbc_stratagems.editor.motion_mode." + launch.motionMode().getSerializedName()).getString(),
+                this::toggleMotion, this::toggleMotion));
+        rowY += ROW_HEIGHT;
+        rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.smoke_trail"),
+                enabledText(launch.smokeTrail()), this::toggleSmoke, this::toggleSmoke));
+        rowY += ROW_HEIGHT;
+        rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.no_ricochet"),
+                enabledText(launch.noRicochet()), this::toggleRicochet, this::toggleRicochet));
+        rowY += ROW_HEIGHT;
+        rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.impact_effect"),
+                Component.translatable("screen.cbc_stratagems.editor.impact_effect." + launch.impactEffect().getSerializedName()).getString(),
+                () -> cycleImpact(-1), () -> cycleImpact(1)));
+        rowY += ROW_HEIGHT;
+
         int contentTop = layout.top() + 4;
         int contentBottom = layout.bottom() - 4;
         maxRightScroll = Math.max(0, rowY - contentBottom);
@@ -868,6 +890,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
         boolean mainVisible = !confirmingExit;
         nameBox.visible = mainVisible;
         iconBox.visible = mainVisible;
+        iconSelector.visible = mainVisible;
         idBox.visible = mainVisible;
         for (EditBox box : stripBoxes) {
             box.visible = mainVisible;
@@ -957,9 +980,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
         } else if (!overwrite && idTaken(requestedId)) {
             errors.add(Component.translatable("screen.cbc_stratagems.editor.id_exists", requestedId.toString()));
         }
-        for (String error : StratagemValidator.validateDefinition(summary.definition())) {
-            errors.add(Component.literal(error));
-        }
+        errors.addAll(StratagemValidator.validateDefinitionMessages(summary.definition()));
         ResourceLocation conflict = commandConflictId(summary.id(), summary.command());
         if (conflict != null) {
             errors.add(Component.translatable("screen.cbc_stratagems.editor.command_conflict_with", conflict.toString()));
@@ -1129,6 +1150,9 @@ public final class StratagemEditorScreen extends StratagemScreen {
         dropdownTarget = target;
         dropdownAll.clear();
         switch (target) {
+            case ICON -> minecraft.getResourceManager().listResources("textures/icon", id -> id.getPath().endsWith(".png"))
+                    .keySet().stream().sorted(ResourceLocation::compareNamespaced)
+                    .forEach(id -> dropdownAll.add(new DropdownEntry(Optional.empty(), id.toString(), id)));
             case PROJECTILE -> {
                 for (ResourceLocation itemId : CbcProjectileCatalog.projectileItemIds()) {
                     dropdownAll.add(new DropdownEntry(itemIcon(itemId), itemId.toString(), itemId));
@@ -1142,8 +1166,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
             }
             case TRACER -> {
                 dropdownAll.add(DropdownEntry.none());
-                BuiltInRegistries.ITEM.keySet().stream()
-                        .sorted(ResourceLocation::compareNamespaced)
+                CbcProjectileCatalog.tracerItemIds().stream()
                         .forEach(itemId -> dropdownAll.add(new DropdownEntry(itemIcon(itemId), itemId.toString(), itemId)));
             }
             case FLUID -> {
@@ -1205,6 +1228,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
     private void selectDropdownEntry(DropdownEntry entry) {
         switch (dropdownTarget) {
+            case ICON -> iconBox.setValue(entry.value().toString());
             case PROJECTILE -> updateProjectile(spec -> new StratagemProjectileStackSpec(entry.value(), Mth.clamp(spec.count(), 1, maxCount(entry.value())), spec.fuze(), spec.tracer(), spec.fluid()));
             case FUZE -> {
                 fuzeId = entry.value();
@@ -1244,7 +1268,10 @@ public final class StratagemEditorScreen extends StratagemScreen {
                     graphics.fill(bounds.x() + 4, rowY, bounds.x() + bounds.width() - 4, rowY + rowHeight, theme.hovered());
                 }
                 int textX = bounds.x() + 10;
-                if (entry.icon().isPresent()) {
+                if (dropdownTarget == DropdownTarget.ICON) {
+                    graphics.blit(entry.value(), bounds.x() + 8, rowY + 1, 0, 0, 16, 16, 16, 16);
+                    textX = bounds.x() + 28;
+                } else if (entry.icon().isPresent()) {
                     graphics.renderItem(entry.icon().get(), bounds.x() + 8, rowY + 1);
                     textX = bounds.x() + 28;
                 }
@@ -1282,7 +1309,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
         updateSelected(entry -> entry.withTiming(entry.startTicks(), value, entry.shotIntervalTicks(), entry.repeat(), entry.repeatIntervalTicks()));
     }
 
-    private void setInterval(int value) {
+    private void setInterval(double value) {
         updateSelected(entry -> entry.withTiming(entry.startTicks(), entry.shots(), value, entry.repeat(), entry.repeatIntervalTicks()));
     }
 
@@ -1409,20 +1436,39 @@ public final class StratagemEditorScreen extends StratagemScreen {
                 spec.searchRadius(), spec.minElevationDegrees(), spec.bearingSteps(), spec.radiusSteps(), spec.relativeToThrower()));
     }
 
+    private void toggleMotion() {
+        updateLaunch(s -> s.withModifiers(s.motionMode() == StratagemMotionMode.BALLISTIC ? StratagemMotionMode.GLIDE : StratagemMotionMode.BALLISTIC,
+                s.smokeTrail(), s.noRicochet(), s.impactEffect()));
+    }
+
+    private void toggleSmoke() {
+        updateLaunch(s -> s.withModifiers(s.motionMode(), !s.smokeTrail(), s.noRicochet(), s.impactEffect()));
+    }
+
+    private void toggleRicochet() {
+        updateLaunch(s -> s.withModifiers(s.motionMode(), s.smokeTrail(), !s.noRicochet(), s.impactEffect()));
+    }
+
+    private void cycleImpact(int direction) {
+        StratagemImpactEffect[] effects = StratagemImpactEffect.values();
+        updateLaunch(s -> s.withModifiers(s.motionMode(), s.smokeTrail(), s.noRicochet(),
+                effects[Math.floorMod(s.impactEffect().ordinal() + direction, effects.length)]));
+    }
+
     private void setSpawnHeight(int value) {
-        updateLaunch(spec -> new StratagemLaunchSpec(value, spec.spawnScatter(), spec.power(), spec.spread()));
+        updateLaunch(spec -> spec.withLaunchParameters(value, spec.spawnScatter(), spec.power(), spec.spread()));
     }
 
     private void setPower(double value) {
-        updateLaunch(spec -> new StratagemLaunchSpec(spec.spawnHeight(), spec.spawnScatter(), (float) value, spec.spread()));
+        updateLaunch(spec -> spec.withLaunchParameters(spec.spawnHeight(), spec.spawnScatter(), (float) value, spec.spread()));
     }
 
     private void setSpread(double value) {
-        updateLaunch(spec -> new StratagemLaunchSpec(spec.spawnHeight(), spec.spawnScatter(), spec.power(), (float) value));
+        updateLaunch(spec -> spec.withLaunchParameters(spec.spawnHeight(), spec.spawnScatter(), spec.power(), (float) value));
     }
 
     private void setSpawnScatter(double value) {
-        updateLaunch(spec -> new StratagemLaunchSpec(spec.spawnHeight(), value, spec.power(), spec.spread()));
+        updateLaunch(spec -> spec.withLaunchParameters(spec.spawnHeight(), value, spec.power(), spec.spread()));
     }
 
     // ---------------------------------------------------------------- 工具
@@ -1600,6 +1646,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
     // ---------------------------------------------------------------- 内部类型
 
     private enum DropdownTarget {
+        ICON,
         PROJECTILE,
         FUZE,
         TRACER,

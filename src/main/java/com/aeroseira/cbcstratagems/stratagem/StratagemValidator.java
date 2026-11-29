@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -37,7 +38,19 @@ public final class StratagemValidator {
     }
 
     public static List<String> validateDefinition(StratagemDefinition definition) {
-        List<String> errors = new ArrayList<>();
+        return validateDefinitionMessages(definition).stream().map(Component::getString).toList();
+    }
+
+    private static final class ValidationErrors {
+        private final List<Component> messages = new ArrayList<>();
+
+        void add(String text) {
+            messages.add(Component.literal(text));
+        }
+    }
+
+    public static List<Component> validateDefinitionMessages(StratagemDefinition definition) {
+        ValidationErrors errors = new ValidationErrors();
 
         if (definition.command().isEmpty()) {
             errors.add("command must not be empty");
@@ -74,7 +87,7 @@ public final class StratagemValidator {
             validateFireEntry("fire_plan.volleys[" + i + "]", firePlan.volleys().get(i), errors);
         }
 
-        return errors;
+        return errors.messages;
     }
 
     public static List<String> validateNoPrefixConflicts(Collection<StratagemDefinition> definitions) {
@@ -110,7 +123,7 @@ public final class StratagemValidator {
         errorsByDefinition.computeIfAbsent(id, ignored -> new ArrayList<>()).add(message);
     }
 
-    private static void validateFireEntry(String path, StratagemFireEntry entry, List<String> errors) {
+    private static void validateFireEntry(String path, StratagemFireEntry entry, ValidationErrors errors) {
         validateProjectileStack(path + ".projectile_stack", entry.projectileStack(), errors);
 
         if (entry.startTicks() < 0) {
@@ -123,10 +136,8 @@ public final class StratagemValidator {
         } else if (entry.shots() > MAX_SHOTS) {
             errors.add(path + ".shots must be <= " + MAX_SHOTS);
         }
-        if (entry.shotIntervalTicks() < 0) {
-            errors.add(path + ".shot_interval_ticks must be >= 0");
-        } else if (entry.shotIntervalTicks() > MAX_INTERVAL_TICKS) {
-            errors.add(path + ".shot_interval_ticks must be <= " + MAX_INTERVAL_TICKS);
+        if (!Double.isFinite(entry.shotIntervalTicks()) || entry.shotIntervalTicks() < 0 || entry.shotIntervalTicks() > MAX_INTERVAL_TICKS) {
+            errors.messages.add(Component.translatable("validation.cbc_stratagems.shot_interval", path + ".shot_interval_ticks", MAX_INTERVAL_TICKS));
         }
         if (entry.repeat() < 1) {
             errors.add(path + ".repeat must be >= 1");
@@ -144,7 +155,7 @@ public final class StratagemValidator {
         validateLaunch(path + ".launch", entry.launch(), errors);
     }
 
-    private static void validateProjectileStack(String path, StratagemProjectileStackSpec spec, List<String> errors) {
+    private static void validateProjectileStack(String path, StratagemProjectileStackSpec spec, ValidationErrors errors) {
         if (spec.count() < 1) {
             errors.add(path + ".count must be >= 1");
         }
@@ -172,11 +183,11 @@ public final class StratagemValidator {
             });
         }, () -> errors.add(path + ".fuze.id is not a registered item: " + fuze.id())));
 
-        spec.tracer().ifPresent(tracer -> BuiltInRegistries.ITEM.getOptional(tracer.id()).ifPresentOrElse(item -> {
-            if (item == Items.AIR) {
-                errors.add(path + ".tracer.id must not be minecraft:air");
+        spec.tracer().ifPresent(tracer -> {
+            if (BuiltInRegistries.ITEM.getOptional(tracer.id()).filter(CbcProjectileCatalog::isTracerItem).isEmpty()) {
+                errors.messages.add(Component.translatable("validation.cbc_stratagems.tracer", path + ".tracer.id", tracer.id().toString()));
             }
-        }, () -> errors.add(path + ".tracer.id is not a registered item: " + tracer.id())));
+        });
 
         spec.fluid().ifPresent(fluid -> {
             if (fluid.amount() < 1) {
@@ -190,7 +201,7 @@ public final class StratagemValidator {
         });
     }
 
-    private static void validateProjectileItem(String path, String encodedId, Item item, List<String> errors) {
+    private static void validateProjectileItem(String path, String encodedId, Item item, ValidationErrors errors) {
         if (item == Items.AIR) {
             errors.add(path + " must not be minecraft:air");
             return;
@@ -200,7 +211,7 @@ public final class StratagemValidator {
         }
     }
 
-    private static void validateTargeting(String path, StratagemTargetingSpec targeting, List<String> errors) {
+    private static void validateTargeting(String path, StratagemTargetingSpec targeting, ValidationErrors errors) {
         if (!Double.isFinite(targeting.pathSpeed()) || targeting.pathSpeed() < 0.0D || targeting.pathSpeed() > MAX_TARGETING_SPEED) {
             errors.add(path + ".path_speed must be finite and between 0 and " + MAX_TARGETING_SPEED);
         }
@@ -223,13 +234,13 @@ public final class StratagemValidator {
         validateOffset(path + ".end_offset_z", targeting.endOffsetZ(), errors);
     }
 
-    private static void validateOffset(String path, double offset, List<String> errors) {
+    private static void validateOffset(String path, double offset, ValidationErrors errors) {
         if (!Double.isFinite(offset) || Math.abs(offset) > MAX_TARGETING_RADIUS) {
             errors.add(path + " must be a finite number within +/-" + MAX_TARGETING_RADIUS);
         }
     }
 
-    private static void validateTrajectory(String path, StratagemTrajectorySpec trajectory, List<String> errors) {
+    private static void validateTrajectory(String path, StratagemTrajectorySpec trajectory, ValidationErrors errors) {
         if (trajectory.maxObstructionBlocks() < 0) {
             errors.add(path + ".max_obstruction_blocks must be >= 0");
         } else if (trajectory.maxObstructionBlocks() > MAX_OBSTRUCTION_BLOCKS) {
@@ -260,7 +271,7 @@ public final class StratagemValidator {
         }
     }
 
-    private static void validateLaunch(String path, StratagemLaunchSpec launch, List<String> errors) {
+    private static void validateLaunch(String path, StratagemLaunchSpec launch, ValidationErrors errors) {
         if (launch.spawnHeight() <= 0) {
             errors.add(path + ".spawn_height must be > 0");
         } else if (launch.spawnHeight() > MAX_SPAWN_HEIGHT) {

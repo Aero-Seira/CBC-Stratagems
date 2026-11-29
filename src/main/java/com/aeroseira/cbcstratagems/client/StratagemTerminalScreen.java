@@ -17,6 +17,7 @@ import com.aeroseira.cbcstratagems.stratagem.StratagemTerminalAction;
 import com.aeroseira.cbcstratagems.stratagem.StratagemTerminalEntry;
 import com.aeroseira.cbcstratagems.stratagem.StratagemTrajectoryMode;
 import com.aeroseira.cbcstratagems.stratagem.StratagemTrajectorySpec;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -433,11 +434,13 @@ public final class StratagemTerminalScreen extends StratagemScreen {
         return new Layout(top, bottom, listWidth, detailX, detailWidth, actionX);
     }
 
-    private String ticks(int ticks) {
+    private String ticks(double ticks) {
         if (ticks <= 0) {
             return "0t";
         }
-        return ticks + "t / " + decimal(ticks / 20.0D) + "s";
+        BigDecimal value = BigDecimal.valueOf(ticks);
+        String seconds = value.divide(BigDecimal.valueOf(20)).stripTrailingZeros().toPlainString();
+        return value.stripTrailingZeros().toPlainString() + "t / " + seconds + "s";
     }
 
     private String decimal(double value) {

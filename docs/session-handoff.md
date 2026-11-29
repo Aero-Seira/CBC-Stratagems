@@ -7,6 +7,46 @@
 
 ---
 
+## 齐射飞行、亚 tick 调度与编辑器（协议 17）
+
+旧战备 JSON 继续沿用 CBC 弹道、烟迹、跳弹与材质命中效果。齐射可独立选滑翔、隐藏烟迹、禁止方块跳弹以及金属火花或无命中粒子。编辑器与服务端使用 CBC 曳光弹头目录，图标选择器列出已加载资源包的 PNG。间隔接受小数，速度路径按每发精确时间取点。
+
+离线 JUnit 37 项通过。定向 GameTest `tracerAndSubTickVolley` 验证真实标记实体一次 tick 发射四弹及其落点；`cbcLaunchModifiers` 验证大炮弹和机炮弹的飞行、NBT、实体同步与命中包，以及铁块上跳弹和禁止跳弹的对照。JAR 已核对四个 Mixin 和双语资源，兼容包外 CBC 导入为零。客户端画面待手验：加载含自定义图标的资源包，搜索并选中缩略图，再对照有无烟迹、石块上的火花与无粒子命中。
+
+<details>
+<summary>本次变更文件（36 个）</summary>
+
+| 目录 | 文件 |
+| --- | --- |
+| `.` | `design.md` |
+| `docs/` | `implementation-plan.md`, `session-handoff.md` |
+| `research/` | `cbc-source-map.md` |
+| `src/main/java/com/aeroseira/cbcstratagems/client/` | `StratagemClientState.java`, `StratagemEditorScreen.java`, `StratagemTerminalScreen.java` |
+| `src/main/java/com/aeroseira/cbcstratagems/compat/cbc/` | `CbcBlockImpactClient.java`, `CbcBlockImpactPacket.java`, `CbcLaunchModifiers.java`, `CbcProjectileCatalog.java`, `CbcProjectileLauncher.java` |
+| `src/main/java/com/aeroseira/cbcstratagems/compat/cbc/mixin/` | `BackupBlockHitEffectMixin.java`, `BlockHitEffectMixin.java`, `CannonProjectileMixin.java`, `ProjectileFlightMixin.java` |
+| `src/main/java/com/aeroseira/cbcstratagems/entity/` | `StratagemMarkerEntity.java` |
+| `src/main/java/com/aeroseira/cbcstratagems/network/` | `ClientboundStratagemSaveResultPacket.java`, `ServerboundStratagemTerminalActionPacket.java` |
+| `src/main/java/com/aeroseira/cbcstratagems/registry/` | `ModPackets.java` |
+| `src/main/java/com/aeroseira/cbcstratagems/stratagem/` | `StratagemCustomManager.java`, `StratagemFireEntry.java`, `StratagemFirePlan.java`, `StratagemFireSchedule.java`, `StratagemImpactEffect.java`, `StratagemLaunchSpec.java`, `StratagemMotionMode.java`, `StratagemTargetingSpec.java`, `StratagemValidator.java` |
+| `src/main/resources/` | `cbc_stratagems.projectiles.mixins.json` |
+| `src/main/resources/assets/cbc_stratagems/lang/` | `en_us.json`, `zh_cn.json` |
+| `src/main/templates/META-INF/` | `neoforge.mods.toml` |
+| `src/test/java/com/aeroseira/cbcstratagems/compat/cbc/` | `VolleyGameTests.java` |
+| `src/test/java/com/aeroseira/cbcstratagems/destruction/` | `NuclearDestructionGameTests.java` |
+| `src/test/java/com/aeroseira/cbcstratagems/stratagem/` | `VolleyCodecTest.java` |
+
+</details>
+
+## 内置战备与专用 CBC 炮弹
+
+四弹的原创 64×64 贴图和网格分别由 `tools/generate_shell_textures.py` 与 `tools/generate_shell_models.py` 再生。离线资源校验可运行 `python3 -B tools/validate_shell_models.py`。四弹的头引信分别齐平于 Y=24、31、28、32，底引信嵌入弹底。离线预览已核对三种引信状态的物品外观。实机复核可对照左右手与展示框，在 Flywheel 开启和关闭时各查看横置弹的引信，再观察竖直落弹与曳光。
+
+四个专用战备各用对应炮弹：轨道 380mm、“飞鹰”500KG、试验型地狱火炸弹和撕裂者核弹。四种炮弹沿用原注册 ID。调试 120mm 使用 CBC 原生 HE 弹，`debug_test` 保留 500kg 单发与 `→ → ↑` 指令。两张核弹图标由 `tools/generate_ui_assets.py` 生成。
+
+六项定义均已核对中英文名称、图标、弹药和指令。离线 JUnit 34 项通过，单独运行的 `builtInStratagemsLoad` 确认服务端加载全部六项，指令前缀冲突为零。`compat/cbc/` 外的 CBC 导入为零，JAR 已打包。
+
+此前的两个炮弹 GameTest 已覆盖引信与曳光装配、CBC 手装快照、击发后的近炸空爆、四档打击事件，以及原生 HE 的爆炸事件与实际玻璃破坏。客户端手验可在创造栏终端后取出四弹，检查物品与放置外观，再用已装引信和曳光的炮弹实炮试射，观察弹头朝向与曳光。
+
 ## 常规打击半径
 
 默认倍率下，380mm 在起爆时开挖 11–13 格核心，一次打击 22–26 格内的实体。核心完成即结束，无外圈破坏或后续树冠清扫。500kg 核心扩大至 26–30 格，外波分 10 道球壳推进至 52–60 格。500kg 特效的火球半径、尘环半径、烟柱高度和云冠半径分别为 20、68、58、18 格。

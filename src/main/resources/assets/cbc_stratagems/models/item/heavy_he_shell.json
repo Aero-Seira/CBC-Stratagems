@@ -1,0 +1,17 @@
+{
+  "parent": "cbc_stratagems:block/heavy_he_shell",
+  "overrides": [
+    {
+      "predicate": {
+        "createbigcannons:fuze_state": 1
+      },
+      "model": "cbc_stratagems:item/heavy_he_shell_head_fuze"
+    },
+    {
+      "predicate": {
+        "createbigcannons:fuze_state": 2
+      },
+      "model": "cbc_stratagems:item/heavy_he_shell_base_fuze"
+    }
+  ]
+}

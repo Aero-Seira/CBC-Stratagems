@@ -109,6 +109,28 @@ def air_support(pen, kind):
         pen.line((14, 19, 18, 19), fill=STEEL)
 
 
+def nuclear_strike(pen, kind):
+    if kind == "experimental_hellbomb":
+        # A squat warning canister with a carry handle and ribbed side guards.
+        pen.rectangle((13, 4, 18, 8), outline=STEEL, width=2)
+        pen.polygon([(12, 7), (19, 7), (22, 10), (22, 18), (19, 21),
+                     (12, 21), (9, 18), (9, 10)], fill=IVORY)
+        for x in (8, 22):
+            pen.rectangle((x, 11, x+1, 17), fill=STEEL)
+        pen.line((11, 9, 20, 9), fill=STEEL)
+        pen.polygon([(15, 10), (18, 10), (16, 13), (19, 13),
+                     (14, 19), (15, 15), (12, 15)], fill=INK)
+    elif kind == "shredder_nuke":
+        # A wide mushroom cap and narrow stem above a ground-level shock ring.
+        pen.ellipse((7, 21, 24, 25), outline=IVORY)
+        pen.polygon([(13, 13), (19, 13), (17, 16), (17, 19), (20, 22),
+                     (12, 22), (15, 19), (15, 16)], fill=IVORY)
+        pen.polygon([(5, 12), (7, 8), (10, 8), (12, 5), (15, 5), (17, 4),
+                     (20, 5), (22, 8), (25, 9), (27, 12), (25, 14),
+                     (21, 14), (19, 16), (12, 16), (10, 14), (7, 14)], fill=IVORY)
+        pen.line([(9, 11), (12, 13), (19, 13), (22, 11)], fill=STEEL)
+
+
 def beacon_orbs():
     # Curved armor plates with a recessed lens and a light band that wraps away at the sides.
     shell = (
@@ -191,14 +213,15 @@ def equipment():
 
 def main():
     for prefix, painter, kinds in [
-        ("orbital", orbital, ("gatling_barrage", "airburst_strike", "smoke_strike", "120mm_he_barrage",
+        ("orbital_", orbital, ("gatling_barrage", "airburst_strike", "smoke_strike", "120mm_he_barrage",
                               "napalm_barrage", "walking_barrage", "railcannon_strike", "gas_strike")),
-        ("eagle", air_support, ("strafing_run", "airstrike", "cluster_bomb", "500kg_bomb")),
+        ("eagle_", air_support, ("strafing_run", "airstrike", "cluster_bomb", "500kg_bomb")),
+        ("", nuclear_strike, ("experimental_hellbomb", "shredder_nuke")),
     ]:
         for kind in kinds:
             image = badge()
             painter(ImageDraw.Draw(image), kind)
-            image.save(TEXTURES / f"icon/{prefix}_{kind}.png")
+            image.save(TEXTURES / f"icon/{prefix}{kind}.png")
     (TEXTURES / "ui").mkdir(exist_ok=True)
     arrow = Image.new("RGBA", (9, 9))
     ImageDraw.Draw(arrow).polygon([(4, 0), (8, 4), (8, 5), (5, 5), (5, 8),

@@ -49,6 +49,18 @@ public class SprintOneGameTests {
     private static final ResourceLocation ID = CBCStratagems.id("debug_test");
 
     @GameTest(template = EMPTY)
+    public static void builtInStratagemsLoad(GameTestHelper test) {
+        var definitions = StratagemRegistry.definitions();
+        for (String id : List.of("debug_test", "debug_120mm_he_barrage", "orbital_380mm_he_barrage",
+                "eagle_500kg_bomb", "experimental_hellbomb", "shredder_nuke")) {
+            test.assertTrue(StratagemRegistry.contains(CBCStratagems.id(id)), "Missing built-in stratagem " + id);
+        }
+        var conflicts = StratagemValidator.validateNoPrefixConflicts(definitions);
+        test.assertTrue(conflicts.isEmpty(), "Conflicting stratagem commands: " + conflicts);
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY)
     public static void eightHeadings(GameTestHelper test) {
         var path = StratagemTargetingSpec.CODEC.parse(JsonOps.INSTANCE, targeting(true)).getOrThrow();
         var ahead = StratagemTrajectorySpec.CODEC.parse(JsonOps.INSTANCE, trajectory(true, 0)).getOrThrow();

@@ -6,6 +6,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
+import rbasamoyai.createbigcannons.index.CBCItems;
 import rbasamoyai.createbigcannons.munitions.autocannon.AutocannonAmmoItem;
 import rbasamoyai.createbigcannons.munitions.autocannon.AutocannonRoundItem;
 import rbasamoyai.createbigcannons.munitions.big_cannon.ProjectileBlock;
@@ -58,6 +59,14 @@ public final class CbcProjectileCatalog {
         if (item instanceof AutocannonAmmoItem ammo) return ammo.getEntityType(item.getDefaultInstance()) != null;
         if (item instanceof AutocannonRoundItem round) return round.getEntityType(item.getDefaultInstance()) != null;
         return item instanceof BlockItem blockItem && blockItem.getBlock() instanceof ProjectileBlock<?>;
+    }
+
+    public static List<ResourceLocation> tracerItemIds() {
+        return List.of(CBCItems.TRACER_TIP.getId());
+    }
+
+    public static boolean isTracerItem(Item item) {
+        return item == CBCItems.TRACER_TIP.get();
     }
 
     public static boolean isFuzeItem(Item item) {

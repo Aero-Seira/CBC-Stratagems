@@ -4,6 +4,8 @@ import com.aeroseira.cbcstratagems.CBCStratagems;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -17,7 +19,7 @@ import net.minecraft.resources.ResourceLocation;
 public record ClientboundStratagemSaveResultPacket(
         boolean success,
         Optional<ResourceLocation> id,
-        List<String> errors
+        List<Component> errors
 ) implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<ClientboundStratagemSaveResultPacket> TYPE =
             new CustomPacketPayload.Type<>(CBCStratagems.id("stratagem_save_result"));
@@ -27,7 +29,7 @@ public record ClientboundStratagemSaveResultPacket(
             ClientboundStratagemSaveResultPacket::success,
             ByteBufCodecs.optional(ResourceLocation.STREAM_CODEC),
             ClientboundStratagemSaveResultPacket::id,
-            ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list()),
+            ComponentSerialization.STREAM_CODEC.apply(ByteBufCodecs.list()),
             ClientboundStratagemSaveResultPacket::errors,
             ClientboundStratagemSaveResultPacket::new
     );

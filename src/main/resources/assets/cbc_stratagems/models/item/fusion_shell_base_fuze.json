@@ -1,0 +1,13 @@
+{
+  "parent": "cbc_stratagems:block/fusion_shell",
+  "loader": "neoforge:composite",
+  "render_type": "minecraft:cutout",
+  "children": {
+    "shell": {
+      "parent": "cbc_stratagems:block/fusion_shell"
+    },
+    "fuze": {
+      "parent": "cbc_stratagems:block/fusion_shell/base_fuze"
+    }
+  }
+}

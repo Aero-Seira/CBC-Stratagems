@@ -193,4 +193,23 @@
 
 ## 战备主爆的地形接管（CBC 5.11.6，NeoForge 21.1.225）
 
-本地依赖 JAR 的 `javap -c -l` 行号表显示，`CreateBigCannons.java:85–104` 先发 Start，再设置单次地形权限，随后调用原版 explode、finalizeExplosion 并广播 CBC 包。CBC 的 `mixin/ExplosionMixin.java:36–38` 在获取射线阻力前调用可破坏地形实例的 `editBlock`；`munitions/ShellExplosion.java:68–73` 在配置允许时直接转换并写入方块。仅清 Detonate 列表无法阻止该早期写入。打过补丁的 `net/minecraft/world/level/Explosion.java:263–272` 在收集方块与实体后发布 Detonate。适配层在原版 explode 入口关闭受支持且已标记实例的 CBC 射线改块权限，再在 Detonate 接管两个列表。
+本地依赖 JAR 的 `javap -c -l` 行号表显示，`CreateBigCannons.java:85–104` 先发 Start，再设置单次地形权限，随后调用原版 explode、finalizeExplosion 并广播 CBC 包。CBC 的 `mixin/ExplosionMixin.java:36–38` 在获取射线阻力前调用可破坏地形实例的 `editBlock`；`munitions/ShellExplosion.java:68–73` 在配置允许时直接转换并写入方块。仅清 Detonate 列表无法阻止该早期写入。打过补丁的 `net/minecraft/world/level/Explosion.java:263–272` 在收集方块与实体后发布 Detonate。旧版战备适配层曾在原版 explode 入口关闭已标记实例的 CBC 射线改块权限，并在 Detonate 接管两个列表。
+
+## 专用炮弹接入（5.11.6+mc.1.21.1 发布 JAR）
+
+以下路径相对于 `rbasamoyai/createbigcannons/`，源码行号取自 `javap -c -l -p` 的行号表。
+
+- `cannon_control/contraption/MountedBigCannonContraption.java:368,422` 使用方块的结构列表工厂。 `munitions/big_cannon/FuzedProjectileBlock.java:54–67,100–105` 在结构快照、手装物品和实体间迁移引信与曳光。`ProjectileBlock.java:124,138–142` 依据炮轴判定装填并记录朝向。
+- `munitions/big_cannon/FuzedProjectileBlock.java:238` 的 ticker 比较 CBC 自有方块实体类型。专用类型需使用自身的类型检查并调用同一个 tick 函数。`FuzedBigCannonProjectile.java:32–60,82–83` 处理计时、飞行路径、碰撞与移除。
+- `munitions/big_cannon/he_shell/HEShellProjectile.java:31–40,46–68` 使用通用炮弹属性，渲染状态朝北，起爆回调不负责丢弃实体。`index/CBCEntityTypes.java:165–172,214–218` 绑定属性处理器及精确运动标签，配置 0.8 方格碰撞体、逐 tick 更新和 16 区块追踪。
+- JAR 中 `assets/createbigcannons/blockstates/he_shell.json` 的模型原型朝上，朝北旋转 X 轴 90°。物品模型使用 `createbigcannons:fuze_state` 区分头部和底部引信。`CBCClientCommon.java:122–127` 的通用属性读取实际引信组件和方块属性。CBC 的 HE 弹出现在 `createbigcannons:big_cannon_projectiles` 物品标签、`ritchiesprojectilelib:precise_motion` 实体标签及两种原版采掘工具标签中。
+- `munitions/big_cannon/BigCannonProjectileRenderer.java:34–55` 读取朝向向量，在独立姿态中将模型平移 `(-0.5,-0.5,-0.5)` 并按曳光状态选用光照。第 56–85 行在恢复姿态后绘制面向相机的曳光。`FuzedBlockEntityRenderer.java:25–34` 与 `FuzedBlockVisual.java:24–49` 分别负责普通渲染与实例化引信。后者通过 `fuzeProvider(Direction)` 选择局部模型，底引信取放置方向的反向。
+
+## 齐射飞行与方块命中（5.11.6+mc.1.21.1 发布 JAR）
+
+路径相对于 `rbasamoyai/createbigcannons/`，行号来自本地 JAR 的 `javap -p -c -l`。
+
+- `munitions/big_cannon/ProjectileBlock.java:107–115` 提供实体工厂。 `munitions/AbstractCannonProjectile.java:189–190,219–345,457–460` 分别合成飞行力、处理碰撞后向追踪者发送命中包、定义实体同步数据。
+- `munitions/big_cannon/AbstractBigCannonProjectile.java:63–101,156–243` 和 `munitions/autocannon/AbstractAutocannonProjectile.java:68–142,166–226` 分别在 tick 中发射烟迹，在方块穿透判定中读取 `projectilesCanBounce`。
+- `network/ClientboundPlayBlockHitEffectPacket.java:22–37` 记录方块、实体类型、方向与位置。`network/CBCClientHandlers.java:137–162` 读取材质与弹种的命中配置，缺少材质配置时调用 `block_hit_effects/BackupBlockHitEffects.java:23–31`。`block_hit_effects/BlockHitEffect.java:31–38` 按弹种调整粒子并播放材质音效。铁块使用 `assets/createbigcannons/block_hit_effects/block/tags/spark_effect_on_impact.json`。 `CBCClientCommon.java:95–100` 注册粒子工厂。
+- `crafting/munition_assembly/TracerApplicationRecipe.java:24–44` 直接匹配 `CBCItems.TRACER_TIP`。该版本的 `CBCTags.CBCItemTags` 未定义曳光物品标签。

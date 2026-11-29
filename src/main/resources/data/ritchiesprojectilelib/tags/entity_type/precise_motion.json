@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "cbc_stratagems:heavy_he_shell",
+    "cbc_stratagems:super_heavy_bomb",
+    "cbc_stratagems:fission_shell",
+    "cbc_stratagems:fusion_shell"
+  ]
+}

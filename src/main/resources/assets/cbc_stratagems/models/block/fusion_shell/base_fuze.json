@@ -1,0 +1,7 @@
+{
+  "parent": "cbc_stratagems:item/strike_fuze_base",
+  "textures": {
+    "casing": "cbc_stratagems:block/fusion_shell",
+    "particle": "#casing"
+  }
+}

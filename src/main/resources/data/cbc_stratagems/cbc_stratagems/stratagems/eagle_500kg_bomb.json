@@ -1,0 +1,46 @@
+{
+  "name": {
+    "translate": "stratagem.cbc_stratagems.eagle_500kg_bomb"
+  },
+  "icon": "cbc_stratagems:textures/icon/eagle_500kg_bomb.png",
+  "command": [
+    "up",
+    "right",
+    "down",
+    "down",
+    "down"
+  ],
+  "cooldown_ticks": 1200,
+  "countdown_ticks": 40,
+  "fire_plan": {
+    "volleys": [
+      {
+        "projectile_stack": {
+          "id": "cbc_stratagems:super_heavy_bomb",
+          "count": 1,
+          "fuze": {
+            "id": "createbigcannons:impact_fuze"
+          },
+          "tracer": {
+            "id": "createbigcannons:tracer_tip"
+          }
+        },
+        "shots": 1,
+        "targeting": {
+          "type": "precise"
+        },
+        "trajectory": {
+          "mode": "fixed",
+          "relative_to_thrower": true,
+          "spawn_bearing_degrees": 180.0,
+          "spawn_distance": 48.0,
+          "max_obstruction_blocks": 16
+        },
+        "launch": {
+          "spawn_height": 96,
+          "power": 16.0
+        }
+      }
+    ]
+  }
+}

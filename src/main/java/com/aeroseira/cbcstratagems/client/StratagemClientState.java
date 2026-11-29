@@ -114,7 +114,7 @@ public final class StratagemClientState {
         if (!packet.success() && minecraft.player != null) {
             minecraft.player.displayClientMessage(packet.errors().isEmpty()
                     ? Component.translatable("message.cbc_stratagems.terminal.action_failed")
-                    : Component.literal(packet.errors().getFirst()), true);
+                    : packet.errors().getFirst(), true);
         }
     }
 

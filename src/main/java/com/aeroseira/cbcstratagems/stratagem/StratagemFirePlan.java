@@ -90,10 +90,10 @@ public record StratagemFirePlan(List<StratagemFireEntry> volleys) {
             List<StratagemFireEntry> expanded = new ArrayList<>();
             if (fireGrid) {
                 for (LegacyPhase phase : phases) {
-                    int localCursor = phase.delayTicks();
+                    double localCursor = phase.delayTicks();
                     for (StratagemFireEntry entry : phase.entries()) {
                         expanded.add(entry.withTiming(
-                                localCursor,
+                                StratagemFireSchedule.dispatchTick(localCursor),
                                 entry.shots(),
                                 entry.shotIntervalTicks(),
                                 Math.max(1, phase.iterations()),
@@ -103,10 +103,10 @@ public record StratagemFirePlan(List<StratagemFireEntry> volleys) {
                     }
                 }
             } else {
-                int cursor = 0;
+                double cursor = 0;
                 for (LegacyPhase phase : phases) {
                     for (StratagemFireEntry entry : phase.entries()) {
-                        expanded.add(entry.withTiming(cursor, entry.shots(), entry.shotIntervalTicks(), 1, 0));
+                        expanded.add(entry.withTiming(StratagemFireSchedule.dispatchTick(cursor), entry.shots(), entry.shotIntervalTicks(), 1, 0));
                         cursor += Math.max(0, entry.shots() * entry.shotIntervalTicks());
                     }
                 }

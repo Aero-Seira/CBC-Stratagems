@@ -132,7 +132,7 @@ public class AutocannonGameTests {
         var level = test.getLevel();
         Vec3 spawn = Vec3.atCenterOf(test.absolutePos(BlockPos.ZERO).above(50));
         var result = CbcProjectileLauncher.launch(level, timedTracer(), spawn, spawn.add(0, -20, 0), 2, 0, null);
-        test.assertTrue(result == CbcProjectileLaunchResult.SUCCESS, "flak spec launched with the default stratagem preset");
+        test.assertTrue(result == CbcProjectileLaunchResult.SUCCESS, "launcher accepted the timed flak round");
         var shot = projectileAt(test, spawn);
         var saved = shot.saveWithoutId(new CompoundTag());
         var fuze = ItemStack.parseOptional(level.registryAccess(), saved.getCompound("Fuze"));

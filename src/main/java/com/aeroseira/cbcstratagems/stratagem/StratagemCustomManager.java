@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -170,14 +171,14 @@ public final class StratagemCustomManager {
         if (!overwrite) {
             // 新建使用用户指定的 id；冲突直接报错而不是自动加后缀，保证 id 可预期、可复用。
             if (datapackDefinitions.containsKey(id) || customDefinitions.containsKey(id) || Files.exists(customFile(server, id))) {
-                return ActionResult.failed(List.of("stratagem id already exists: " + id));
+                return ActionResult.failed(List.of(Component.translatable("screen.cbc_stratagems.editor.id_exists", id.toString())));
             }
         }
         StratagemDefinition resolvedDefinition = definition.withId(resolvedId);
-        List<String> errors = StratagemValidator.validateDefinition(resolvedDefinition);
+        List<Component> errors = StratagemValidator.validateDefinitionMessages(resolvedDefinition);
         if (!errors.isEmpty()) {
-            for (String error : errors) {
-                CBCStratagems.LOGGER.error("Refused to save custom stratagem {}: {}", resolvedId, error);
+            for (Component error : errors) {
+                CBCStratagems.LOGGER.error("Refused to save custom stratagem {}: {}", resolvedId, error.getString());
             }
             return ActionResult.failed(errors);
         }
@@ -196,7 +197,7 @@ public final class StratagemCustomManager {
             for (String conflict : conflicts) {
                 CBCStratagems.LOGGER.error("Refused to save custom stratagem {}: {}", resolvedId, conflict);
             }
-            return ActionResult.failed(conflicts);
+            return ActionResult.failed(conflicts.stream().<Component>map(Component::literal).toList());
         }
 
         try {
@@ -423,7 +424,7 @@ public final class StratagemCustomManager {
         FAILED
     }
 
-    public record ActionResult(ActionStatus status, Optional<ResourceLocation> id, List<String> errors) {
+    public record ActionResult(ActionStatus status, Optional<ResourceLocation> id, List<Component> errors) {
         public static ActionResult success(ResourceLocation id) {
             return new ActionResult(ActionStatus.SUCCESS, Optional.of(id), List.of());
         }
@@ -440,7 +441,7 @@ public final class StratagemCustomManager {
             return new ActionResult(ActionStatus.FAILED, Optional.empty(), List.of());
         }
 
-        public static ActionResult failed(List<String> errors) {
+        public static ActionResult failed(List<Component> errors) {
             return new ActionResult(ActionStatus.FAILED, Optional.empty(), List.copyOf(errors));
         }
     }

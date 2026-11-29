@@ -1,0 +1,34 @@
+{
+  "variants": {
+    "in_flight=true": {
+      "model": "cbc_stratagems:block/fission_shell/flight",
+      "x": 90
+    },
+    "facing=up,in_flight=false": {
+      "model": "cbc_stratagems:block/fission_shell"
+    },
+    "facing=down,in_flight=false": {
+      "model": "cbc_stratagems:block/fission_shell",
+      "x": 180
+    },
+    "facing=north,in_flight=false": {
+      "model": "cbc_stratagems:block/fission_shell",
+      "x": 90
+    },
+    "facing=east,in_flight=false": {
+      "model": "cbc_stratagems:block/fission_shell",
+      "x": 90,
+      "y": 90
+    },
+    "facing=south,in_flight=false": {
+      "model": "cbc_stratagems:block/fission_shell",
+      "x": 90,
+      "y": 180
+    },
+    "facing=west,in_flight=false": {
+      "model": "cbc_stratagems:block/fission_shell",
+      "x": 90,
+      "y": 270
+    }
+  }
+}

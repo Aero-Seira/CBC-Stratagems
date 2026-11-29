@@ -80,7 +80,7 @@ public record ServerboundStratagemTerminalActionPacket(
             if (result.errors().isEmpty()) {
                 player.displayClientMessage(Component.translatable("message.cbc_stratagems.terminal.action_failed"), true);
             } else {
-                player.displayClientMessage(Component.literal(result.errors().getFirst()), true);
+                player.displayClientMessage(result.errors().getFirst(), true);
             }
             return;
         }

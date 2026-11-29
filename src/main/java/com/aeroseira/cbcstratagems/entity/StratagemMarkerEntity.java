@@ -1,5 +1,4 @@
 package com.aeroseira.cbcstratagems.entity;
-import com.aeroseira.cbcstratagems.stratagem.StrikeImpactVfxPreset;
 
 import com.aeroseira.cbcstratagems.CBCStratagems;
 import com.aeroseira.cbcstratagems.compat.cbc.CbcProjectileLaunchResult;
@@ -243,10 +242,8 @@ public class StratagemMarkerEntity extends Entity {
         }
 
         List<StratagemFireSchedule.ScheduledShot> shots = StratagemFireSchedule.schedule(firePlan);
-        var preset = CBCStratagems.id("debug_test").equals(stratagemId)
-                ? StrikeImpactVfxPreset.SUPER_HEAVY : StrikeImpactVfxPreset.HEAVY;
         while (nextScheduledShotIndex < shots.size() && shots.get(nextScheduledShotIndex).fireTick() <= fireTick) {
-            fireArtilleryShot(level, definition, shots.get(nextScheduledShotIndex), preset);
+            fireArtilleryShot(level, definition, shots.get(nextScheduledShotIndex));
             nextScheduledShotIndex++;
         }
 
@@ -268,8 +265,7 @@ public class StratagemMarkerEntity extends Entity {
         level.playSound(null, this.getX(), this.getY(), this.getZ(), ModSoundEvents.STRIKE_START.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 
-    private void fireArtilleryShot(ServerLevel level, StratagemDefinition definition, StratagemFireSchedule.ScheduledShot shot,
-            StrikeImpactVfxPreset preset) {
+    private void fireArtilleryShot(ServerLevel level, StratagemDefinition definition, StratagemFireSchedule.ScheduledShot shot) {
         StratagemFireEntry entry = shot.entry();
         Vec3 targetPos = entry.targeting().targetPosition(level, this.position(), shot, owner(level), throwerYaw);
         StratagemEnvironment.FirePath firePath = StratagemEnvironment.resolveFirePath(level, targetPos, entry, throwerYaw);
@@ -284,10 +280,8 @@ public class StratagemMarkerEntity extends Entity {
                 entry.projectileStack(),
                 spawnPos,
                 targetPos,
-                entry.launch().power(),
-                entry.launch().spread(),
-                owner(level),
-                preset
+                entry.launch(),
+                owner(level)
         );
         if (result != CbcProjectileLaunchResult.SUCCESS) {
             failLaunch(level, definition, entry, result);
