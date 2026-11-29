@@ -30,14 +30,23 @@ final class ImpactFeedback {
             playBlast(sounds, new Blast(ModSoundEvents.IMPACT_FUSION_PLASMA.get(), fx.pos, gain,
                     PLASMA_PEAK, fx.variation.plasmaPitch));
         }
-        if (fx.age == fx.arrivalTick) {
+        arrivalSound(fx);
+    }
+
+    static void arrivalSound(ImpactPlume fx) {
+        // Allow a recently missed crossing to sound once on delivery, while the visual feedback
+        // retains its historical phase. A stale packet must not replay an old boom.
+        if (!fx.arrivalSoundPlayed && fx.age >= fx.arrivalTick && fx.age - fx.arrivalTick <= 6) {
+            fx.arrivalSoundPlayed = true;
             var voice = switch (fx.preset) {
                 case HEAVY -> ModSoundEvents.IMPACT_HEAVY;
                 case SUPER_HEAVY -> ModSoundEvents.IMPACT_SUPER_HEAVY;
                 case FISSION -> ModSoundEvents.IMPACT_FISSION;
                 case FUSION -> ModSoundEvents.IMPACT_FUSION;
             };
-            playBlast(sounds, new Blast(voice.get(), fx.pos, gain, BLAST_PEAK, fx.variation.blastPitch));
+            float gain = Math.min(1f, fx.intensity / fx.preset.intensity);
+            playBlast(Minecraft.getInstance().getSoundManager(),
+                    new Blast(voice.get(), fx.pos, gain, BLAST_PEAK, fx.variation.blastPitch));
         }
     }
 
@@ -155,7 +164,7 @@ final class ImpactFeedback {
                 double strength = pressureGain(fx, camera.getPosition()) * (1-ImpactPlume.smooth(pass/4));
                 if (strength > rush) {
                     rush = strength;
-                    rushTint = fusion ? 0xff8c58 : 0xffeed6;
+                    rushTint = fusion ? 0xffe8cf : 0xffeed6;
                 }
             }
             double pulse = nuclear ? nuclearFlash(fusion, t)
@@ -167,7 +176,7 @@ final class ImpactFeedback {
             double view = nuclear
                     ? .42 + .58*Math.pow(Math.clamp((facing+.28)/1.28, 0, 1), 1.1)
                     : .13 + .87*Math.pow(Math.clamp((facing+.20)/1.20, 0, 1), 1.3);
-            double conventionalPeak = fx.preset == StrikeImpactVfxPreset.SUPER_HEAVY ? .44 : .31;
+            double conventionalPeak = fx.preset == StrikeImpactVfxPreset.SUPER_HEAVY ? .54 : .31;
             double energy = nuclear
                     ? .70 * pulse * Math.min(1, 1.04 * fx.intensity * view) * nuclearFlashReach(fx.preset, distance)
                     : conventionalPeak * pulse * fx.intensity * view * attenuation(distance, fx.preset.ring*2.15);
@@ -175,7 +184,7 @@ final class ImpactFeedback {
                 exposure = energy;
                 nuclearGlare = nuclear;
                 tint = nuclear ? FastColor.ARGB32.lerp((float) ImpactPlume.smooth((pulse-.32)/.50),
-                        fusion ? 0xff9b6e : 0xfff8ea, 0xffffff)
+                        fusion ? 0xffe6d8 : 0xfff8ea, 0xffffff)
                         : fx.preset == StrikeImpactVfxPreset.HEAVY ? 0xffe2b5 : 0xfff2d2;
             }
         }
@@ -261,7 +270,7 @@ final class ImpactFeedback {
                     twist = .025*kick*Math.cos(phase);
                 }
                 case SUPER_HEAVY -> {
-                    peak = 2.6;
+                    peak = 3.25;
                     kick = Math.exp(-t/4.2)*Math.cos(.91*t) + .22*Math.sin(1.64*t)*Math.exp(-t/10);
                     sway = .24*Math.sin(.71*t+phase)*Math.exp(-t/8);
                     twist = .11*Math.sin(.82*t)*Math.exp(-t/7);

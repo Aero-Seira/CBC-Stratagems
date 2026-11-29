@@ -23,6 +23,7 @@ com.aeroseira.cbcstratagems
     StratagemMarkerRenderer.java     # Marker 3D 红色信标光柱渲染
     StratagemTerminalScreen.java     # 终端目录与火力计划预览界面
     StratagemEditorScreen.java       # 四区自定义战备编排编辑器
+    EditorNumericField.java          # 步进与直接输入共用的数值解析、夹限与方位角回绕
     vfx/
       StrikeImpactVfx.java           # 客户端粒子预算与事件订阅
       ImpactPlume.java / ImpactGround.java / ImpactParticle.java / ImpactTrail.java
@@ -33,9 +34,16 @@ com.aeroseira.cbcstratagems
   compat/cbc/
     CbcProjectileLauncher.java       # CBC 炮弹构造、组件写入与发射适配
     CbcProjectileLaunchResult.java   # 发射结果枚举
-    CbcProjectileCatalog.java        # 注册表 CBC 炮弹/引信候选扫描与类型判定
+    CbcProjectileCatalog.java        # 注册表大炮弹、机炮弹及引信候选扫描与类型判定
     CbcExplosionCompat.java / mixin/ExplosionMixin.java  # 战备主爆认领及射线阶段保护
-  destruction/                       # 分世界任务、服务器共享预算、球形射线开挖、三维球壳、遮挡与扩展事件
+  destruction/                       # 分世界任务、服务器共享预算、常规射线开挖、核爆同心环单遍掘进、三维球壳、遮挡与扩展事件
+    CanopySweep.java                     # 常规与核爆共用的逐格树冠清理与掩体检查
+    NuclearDestruction.java / ThermalFlash.java / FusionEmp.java / NuclearSurface.java
+    CraterProfile.java / CraterPlanner.java / ReliefEnvelope.java  # 爆心基准碗底、原始海床耦合与外圈削坡
+    NuclearCrater.java / IgnitionTerrain.java / TerrainTransmission.java  # 起爆快照、按位置计算透射、按环提交列区间
+    RockColumns.java / ClearedBlocks.java   # 核爆分区批写、逐格同步与存活边界通知
+    BlastSurfaces.java
+  mixin/IgnitionTerrainMixin.java    # 服务端区块首次修改前的地形版本
   entity/
     StratagemBeaconProjectile.java   # 可投掷战略配备信标实体
     StratagemMarkerEntity.java       # 落点标记、阻隔校验、倒计时与打击调度
@@ -43,7 +51,7 @@ com.aeroseira.cbcstratagems
     StratagemDeviceItem.java         # 呼叫装置/信标双形态物品 + 许可证解锁入口
     StratagemDeviceMode.java         # CALLER / BEACON 枚举
     StratagemLicenseItem.java        # 战略配备许可证物品
-  network/                           # 协议版本 10（6 S2C + 4 C2S，typed StreamCodec）
+  network/                           # 协议版本 16（8 S2C + 4 C2S，typed StreamCodec）
   player/
     PlayerStratagemData.java         # 解锁集合与独立冷却（Attachment 持久化）
     PlayerStratagemCooldown.java
@@ -88,9 +96,9 @@ com.aeroseira.cbcstratagems
 | SoundEvent | `ui_open`, `ui_close`, `input`, `input_failed`, `input_complete`, `beacon_throw`, `beacon_land`, `strike_denied`, `strike_start` | 9 个交互音效均已接入并附带 MIT 默认音频 |
 | Config (SERVER) | `terminal.creativePlayersOnlyCanCustomize`、`debug.noCooldown`、`gameplay.cooldownMultiplier` | 默认分别为 `true`、`false`、`1.0` |
 | Command | `/cbcstratagems` 下的 `license`、`unlock`、`resetcooldown`、`debug nocooldown`、`debug impactfx` | 权限等级 2，支持参数补全 |
-| Network | Protocol `10`，10 个 Payload | 详见 [`design.md` §6](../design.md#6-网络协议modpacketsprotocol-version-10) |
+| Network | Protocol `16`，12 个 Payload | 详见 [`design.md` §6](../design.md#6-网络协议modpacketsprotocol-version-16) |
 
-打击破坏阶段 1 新增四项 `destruction.*` 服务端配置、`debug blast` 管理命令与 `StrikeDestructionEvent`。核爆三阶段规格锁定到下一里程碑。见[打击破坏规格](destruction-design.md)。
+打击破坏阶段 1 新增四项 `destruction.*` 服务端配置、`debug blast` 管理命令与 `StrikeDestructionEvent`。阶段 2 已接入裂变／聚变的热闪光、连续坑面、聚变 EMP、马赫波、小片剥蚀与区块锚点同步。`NuclearMachWave` 与持续波复用 `CraterRings` 的四象限顺序，按实时球面半径分别处理脆弱方块和相连树冠。`CraterSnapshot` 固化区块数据，`CraterPlanner` 与 `ReliefEnvelope` 根据快照生成逐列计划。`destruction.workerThreads` 控制后台规划线程数。服务器可通过 `destruction.powerMultiplier` 调节四档打击威力，默认 1.0。外露地层焦化由 `destruction.alterBlockMaterials` 控制，默认关闭。见[打击破坏规格](destruction-design.md)。
 
 ---
 
@@ -260,5 +268,5 @@ com.aeroseira.cbcstratagems
 
 - **CBC 与 Warium 内部依赖变更风险**：`ProjectileBlock`、`FuzeItem`、`CBCDataComponents`、`EndFluidStack` 及 Warium 弹药 ID 可能随上游更新变化，必须隔离在 `compat/cbc/` 与条件数据包中，且严禁将可选联动模组变成硬依赖。
 - **大型爆炸性能与兼容风险**：`fluid_shell` 熔岩、`eagle_500kg_bomb` 叠爆及 Warium 核弹在高并发时开销大，需在实机测试中控制发数/间隔并注意避免与冲突类爆炸大改模组混用。
-- **双端状态同步风险**：协议 `10` 两端需保持全 typed `StreamCodec` 一致性，高延迟下服务端始终保持权威裁决。
+- **双端状态同步风险**：协议 `16` 两端需保持全 typed `StreamCodec` 一致性，高延迟下服务端始终保持权威裁决。
 - **玩法参数调优风险**：`proximity_fuze` 空爆距离、`max_obstruction_blocks=16` 与洞穴 8 格深度阈值需在内置战备实战中持续校准。

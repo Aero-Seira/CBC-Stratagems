@@ -15,17 +15,20 @@ final class ConventionalDestruction implements StrikeDestructionTask {
     private final BlastExposure entities;
     private final BlastBlocks blocks;
     private final Vec3 center;
+    private CanopySweep canopy;
+    private final long seed;
     private int step = 1;
     private SurfaceWave shell;
 
     ConventionalDestruction(ServerLevel level, Vec3 center, StrikeImpactVfxPreset preset,
             @Nullable Entity direct, @Nullable Entity owner) {
         this.center = center;
-        var random = new SplittableRandom(level.random.nextLong());
+        seed = level.random.nextLong();
+        var random = new SplittableRandom(seed);
         boolean heavy = preset == StrikeImpactVfxPreset.HEAVY;
         double scale = ModConfigs.destructionRadiusMultiplier();
-        radius = (heavy ? random.nextDouble(11, 13) : random.nextDouble(21, 25)) * scale;
-        duration = heavy ? 5 : 10;
+        radius = (heavy ? random.nextDouble(11, 13) : random.nextDouble(26, 30)) * scale;
+        duration = heavy ? 0 : 10;
         startTick = level.getServer().getTickCount();
         // Context for position-sensitive resistance and entity immunity hooks; it is never detonated.
         var context = new Explosion(level, direct, center.x, center.y, center.z, (float) radius, false,
@@ -35,10 +38,16 @@ final class ConventionalDestruction implements StrikeDestructionTask {
         entities = new BlastExposure(blocks, center, radius * 2, heavy ? 50 : 160, direct, owner);
     }
 
+    double outerRadius() {
+        return duration == 0 ? radius : radius * 2;
+    }
+
     int impact() {
-        entities.hitShell(0, radius);
+        if (duration > 0) canopy = new CanopySweep(new IgnitionTerrain(blocks, center, outerRadius()));
+        BlastParticles.detonate(blocks, center, radius, false);
+        entities.hitShell(0, duration == 0 ? radius * 2 : radius);
         try (var drops = blocks.limitDrops()) {
-            return new CraterExcavation(blocks, center, radius).carve();
+            return new CraterExcavation(blocks, center, radius).carve(canopy);
         }
     }
 
@@ -49,7 +58,7 @@ final class ConventionalDestruction implements StrikeDestructionTask {
             double inner = radius * (1 + (step - 1.0) / duration);
             double outer = radius * (1 + (double) step / duration);
             entities.hitShell(inner, outer);
-            shell = new SurfaceWave(blocks, center, radius, inner, outer);
+            shell = new SurfaceWave(canopy, center, radius, inner, outer, seed);
         }
         Work used;
         try (var drops = blocks.limitDrops()) {
@@ -61,6 +70,10 @@ final class ConventionalDestruction implements StrikeDestructionTask {
         }
         return used;
     }
+
+    @Override public void terrainBudget(long deadline, int waterBudget) { blocks.terrainDeadline = deadline; }
+
+    @Override public void close() { if (canopy != null) canopy.terrain.close(); }
 
     @Override public boolean finished() { return step > duration; }
 }

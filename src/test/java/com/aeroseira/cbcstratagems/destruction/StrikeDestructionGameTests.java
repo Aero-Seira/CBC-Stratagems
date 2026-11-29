@@ -8,6 +8,16 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.UUID;
+import com.mojang.authlib.GameProfile;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -41,13 +51,84 @@ public class StrikeDestructionGameTests {
     private static final StrikeImpactVfxPreset HEAVY = StrikeImpactVfxPreset.HEAVY;
     private static final StrikeImpactVfxPreset SUPER = StrikeImpactVfxPreset.SUPER_HEAVY;
 
+    static final class ParticleObserver extends FakePlayer {
+        final List<Packet<?>> packets = new ArrayList<>();
+
+        ParticleObserver(ServerLevel level) {
+            super(level, new GameProfile(UUID.randomUUID(), "BlastObserver"));
+            connection = new ServerGamePacketListenerImpl(level.getServer(), new Connection(PacketFlow.SERVERBOUND), this,
+                    CommonListenerCookie.createInitial(getGameProfile(), false)) {
+                @Override public void send(Packet<?> packet) { packets.add(packet); }
+            };
+        }
+
+        void observe(Runnable action) {
+            var players = serverLevel().players();
+            players.add(this);
+            try { action.run(); } finally { players.remove(this); }
+        }
+    }
+
+    @GameTest(template = ARENA, skyAccess = true, batch = "strike_look_target")
+    public static void debugBlastUsesLookHitAndGroundSnap(GameTestHelper test) throws Exception {
+        var level = test.getLevel();
+        var feet = test.absolutePos(new BlockPos(20, 35, 35));
+        var player = new ParticleObserver(level);
+        player.moveTo(Vec3.atBottomCenterOf(feet));
+        player.setYRot(-90);
+        player.setYHeadRot(-90);
+        player.setXRot(0);
+        var source = player.createCommandSourceStack().withPermission(2).withSuppressedOutput();
+        var commands = level.getServer().getCommands().getDispatcher();
+        var events = new ArrayList<StrikeDestructionEvent>();
+        Consumer<StrikeDestructionEvent> listener = events::add;
+        NeoForge.EVENT_BUS.addListener(StrikeDestructionEvent.class, listener);
+        try {
+            var wall = feet.east(17).above();
+            set(level, wall, Blocks.STONE);
+            commands.execute("cbcstratagems debug impactfx 380mm", source);
+            commands.execute("cbcstratagems debug blast 380mm", source);
+            var hit = events.getLast().center();
+            test.assertTrue(Math.abs(hit.x - wall.getX()) < .001 && Math.abs(hit.y - player.getEyeY()) < .001,
+                    "look ray struck the wall face");
+            var end = player.pick(HEAVY.ring * 1.8, 1, false);
+            test.assertTrue(end.getType() == net.minecraft.world.phys.HitResult.Type.MISS, "clear horizontal look ray");
+            var floor = BlockPos.containing(end.getLocation()).below(7);
+            set(level, floor, Blocks.DIRT);
+            commands.execute("cbcstratagems debug blast 380mm", source);
+            var expected = new Vec3(end.getLocation().x, floor.getY() + 1, end.getLocation().z);
+            test.assertTrue(events.getLast().center().distanceToSqr(expected) < 1.e-8, "miss snapped down onto ground");
+        } finally { NeoForge.EVENT_BUS.unregister(listener); }
+        NuclearDestructionGameTests.succeedWhenIdle(test);
+    }
+
+    @GameTest(template = ARENA, skyAccess = true, batch = "strike_particles")
+    public static void conventionalDetonationPackets(GameTestHelper test) {
+        var level = test.getLevel();
+        var top = test.absolutePos(new BlockPos(60, 24, 36));
+        var observer = new ParticleObserver(level);
+        observer.moveTo(Vec3.atCenterOf(top.west(50)));
+        for (var preset : List.of(HEAVY, SUPER)) {
+            fill(level, top.offset(-26,0,-26), top.offset(26,0,26), Blocks.STONE);
+            observer.packets.clear();
+            observer.observe(() -> trigger(level, top, preset));
+            var packets = observer.packets.stream().filter(ClientboundLevelParticlesPacket.class::isInstance)
+                    .map(ClientboundLevelParticlesPacket.class::cast).toList();
+            test.assertTrue(packets.stream().anyMatch(p -> p.getParticle() == ParticleTypes.EXPLOSION_EMITTER
+                            && p.getX() == top.getX() + .5)
+                    && packets.stream().anyMatch(p -> p.getParticle() == ParticleTypes.EXPLOSION
+                            && Math.abs(p.getX() - top.getX() - .5) > 3), "vanilla center and rim visible beyond 32 blocks");
+        }
+        NuclearDestructionGameTests.succeedWhenIdle(test);
+    }
+
     @GameTest(template = ARENA, skyAccess = true, batch = "strike_craters")
     public static void pureCraterGeometryAndLoot(GameTestHelper test) {
         double original = ModConfigs.destructionDropChance();
         try {
             ModConfigs.DESTRUCTION_DROP_CHANCE.set(1.0);
-            int[] small = measureGroundCrater(test, test.absolutePos(new BlockPos(28, 15, 34)), HEAVY);
-            int[] large = measureGroundCrater(test, test.absolutePos(new BlockPos(89, 15, 34)), SUPER);
+            int[] small = measureGroundCrater(test, test.absolutePos(new BlockPos(28, 22, 34)), HEAVY);
+            int[] large = measureGroundCrater(test, test.absolutePos(new BlockPos(89, 22, 34)), SUPER);
             test.assertTrue(large[0] > small[0] * 1.5 && large[1] > small[1] + 1, "500kg wider and deeper");
         } finally {
             ModConfigs.DESTRUCTION_DROP_CHANCE.set(original);
@@ -58,21 +139,22 @@ public class StrikeDestructionGameTests {
     private static int[] measureGroundCrater(GameTestHelper test, BlockPos top, StrikeImpactVfxPreset preset) {
         var level = test.getLevel();
         boolean big = preset == SUPER;
-        int reach = big ? 29 : 16;
-        fill(level, top.offset(-reach, -16, -reach), top.offset(reach, 0, reach), Blocks.STONE_BRICKS);
+        int reach = big ? 31 : 16;
+        int thickness = big ? 21 : 16;
+        fill(level, top.offset(-reach, -thickness, -reach), top.offset(reach, 0, reach), Blocks.STONE_BRICKS);
         BlockPos shield = top.east(2), unbreakable = top.west(2);
-        set(level, shield, Blocks.OBSIDIAN);
+        set(level, shield, Blocks.BARRIER);
         set(level, unbreakable, Blocks.BEDROCK);
         // The chest's synchronous onRemove inventory drops share the same stack cap as block loot.
         set(level, top.north(), Blocks.CHEST);
         var chest = (ChestBlockEntity) level.getBlockEntity(top.north());
         for (int slot = 0; slot < chest.getContainerSize(); slot++) chest.setItem(slot, Items.BRICK.getDefaultInstance());
         trigger(level, top, preset);
-        test.assertTrue(level.getBlockState(shield).is(Blocks.OBSIDIAN) && level.getBlockState(unbreakable).is(Blocks.BEDROCK),
+        test.assertTrue(level.getBlockState(shield).is(Blocks.BARRIER) && level.getBlockState(unbreakable).is(Blocks.BEDROCK),
                 "both immune blocks survive");
         test.assertTrue(level.getBlockState(top.east(4).below()).is(Blocks.STONE_BRICKS), "hard cover casts a shadow");
         int depth = 0, radius = 0, excavated = 0;
-        for (BlockPos pos : BlockPos.betweenClosed(top.offset(-reach, -16, -reach), top.offset(reach, 3, reach))) {
+        for (BlockPos pos : BlockPos.betweenClosed(top.offset(-reach, -thickness, -reach), top.offset(reach, 3, reach))) {
             var state = level.getBlockState(pos);
             if (state.isAir() && pos.getY() <= top.getY()) {
                 excavated++;
@@ -84,8 +166,8 @@ public class StrikeDestructionGameTests {
             }
         }
         int drops = level.getEntitiesOfClass(ItemEntity.class, new AABB(top).inflate(reach)).size();
-        test.assertTrue(depth >= (big ? 9 : 5) && depth <= (big ? 13 : 7)
-                && radius >= (big ? 14 : 7) && radius <= (big ? 20 : 11), "instant stone crater r=" + radius + " d=" + depth);
+        test.assertTrue(depth >= (big ? 12 : 5) && depth <= (big ? 18 : 8)
+                && radius >= (big ? 20 : 8) && radius <= (big ? 29 : 13), "instant stone crater r=" + radius + " d=" + depth);
         test.assertTrue(drops > 0 && drops <= (big ? 64 : 48) && excavated > drops * 10,
                 "stack cap: " + drops + " drops for " + excavated + " blocks");
         return new int[]{radius, depth};
@@ -97,15 +179,15 @@ public class StrikeDestructionGameTests {
         for (var preset : List.of(HEAVY, SUPER)) {
             boolean big = preset == SUPER;
             BlockPos top = test.absolutePos(new BlockPos(big ? 88 : 28, 22, 36));
-            int edge = big ? 26 : 14;
-            fill(level, top.offset(-edge, -18, -edge), top.offset(edge, -1, edge), Blocks.DIRT);
+            int edge = big ? 31 : 14;
+            fill(level, top.offset(-edge, -21, -edge), top.offset(edge, -1, edge), Blocks.DIRT);
             fill(level, top.offset(-edge, 0, -edge), top.offset(edge, 0, edge), Blocks.GRASS_BLOCK);
-            double radius = triggerRadius(level, center(top), preset);
+            double radius = triggerEvent(level, center(top), preset).craterRadius();
             int depth = 0;
-            while (depth <= 18 && level.isEmptyBlock(top.below(depth))) depth++;
+            while (depth <= 21 && level.isEmptyBlock(top.below(depth))) depth++;
             int width = 0;
             while (width < edge && level.isEmptyBlock(top.east(width + 1))) width++;
-            test.assertTrue(depth >= (big ? 11 : 6) && depth <= (big ? 15 : 9)
+            test.assertTrue(depth >= (big ? 13 : 6) && depth <= (big ? 19 : 9)
                             && width >= radius * .72 && width <= radius,
                     preset + " dirt crater has surface reach " + width + " and depth " + depth + " at Rc=" + radius);
         }
@@ -128,6 +210,7 @@ public class StrikeDestructionGameTests {
             }
         }
         open.impact();
+        open.close();
         for (var p : shell) test.assertTrue(level.isEmptyBlock(p), "suspended shell cleared at " + p.subtract(burst));
 
         var origin = burst.east(61);
@@ -136,18 +219,19 @@ public class StrikeDestructionGameTests {
         fill(level, origin.offset(-1, 0, -2), origin.offset(1, height, -2), Blocks.STONE);
         for (int sign : new int[]{-1, 1}) {
             fill(level, origin.offset(sign * 3, -1, -1), origin.offset(sign * 3, 1, 1),
-                    sign < 0 ? Blocks.BEDROCK : Blocks.OBSIDIAN);
+                    sign < 0 ? Blocks.BEDROCK : Blocks.BARRIER);
             set(level, origin.offset(sign * 7, 0, 0), Blocks.STONE);
             set(level, origin.offset(sign * 7, 0, 6), Blocks.STONE);
         }
         blast.impact();
+        blast.close();
         for (int y = 0; y <= height; y++) {
             boolean cleared = false;
             for (int x = -1; x <= 1; x++) cleared |= level.isEmptyBlock(origin.offset(x, y, -2));
             test.assertTrue(cleared, "continuous wall excavation at height " + y);
         }
         for (int sign : new int[]{-1, 1}) {
-            test.assertTrue(level.getBlockState(origin.offset(sign * 3, 0, 0)).is(sign < 0 ? Blocks.BEDROCK : Blocks.OBSIDIAN)
+            test.assertTrue(level.getBlockState(origin.offset(sign * 3, 0, 0)).is(sign < 0 ? Blocks.BEDROCK : Blocks.BARRIER)
                     && level.getBlockState(origin.offset(sign * 7, 0, 0)).is(Blocks.STONE)
                     && level.isEmptyBlock(origin.offset(sign * 7, 0, 6)), "directional shadow from immune panel " + sign);
         }
@@ -158,10 +242,10 @@ public class StrikeDestructionGameTests {
     public static void buriedStoneCavityIsSphericalAndConnected(GameTestHelper test) {
         var level = test.getLevel();
         var origin = test.absolutePos(new BlockPos(57, 23, 37));
-        int edge = 16;
+        int edge = 20;
         BlockPos low = origin.offset(-edge, -edge, -edge), high = origin.offset(edge, edge, edge);
         fill(level, low, high, Blocks.STONE);
-        double radius = triggerRadius(level, Vec3.atCenterOf(origin), SUPER);
+        double radius = triggerEvent(level, Vec3.atCenterOf(origin), SUPER).craterRadius();
         int shortest = edge, longest = 0;
         for (var face : Direction.values()) {
             int reach = 0;
@@ -169,7 +253,8 @@ public class StrikeDestructionGameTests {
             shortest = Math.min(shortest, reach);
             longest = Math.max(longest, reach);
         }
-        test.assertTrue(shortest >= radius * .35 && longest <= radius * .58 && longest - shortest <= 3,
+        // Reach counts whole voxel centers. The physical edge lies up to half a block beyond the last center.
+        test.assertTrue(shortest + .5 >= radius * .43 && longest <= radius * .64 && longest - shortest <= 3,
                 "six stone radii span " + shortest + ".." + longest + " at Rc=" + radius);
         var cavity = new HashSet<BlockPos>();
         for (var p : BlockPos.betweenClosed(low, high)) {
@@ -198,32 +283,37 @@ public class StrikeDestructionGameTests {
     }
 
     @GameTest(template = ARENA, skyAccess = true, batch = "strike_wave_caps")
-    public static void outerWaveVisitsSphericalCaps(GameTestHelper test) {
+    public static void superHeavyOuterWaveVisitsSphericalCaps(GameTestHelper test) {
         var level = test.getLevel();
         var origin = test.absolutePos(new BlockPos(52, 36, 36));
-        // At default HEAVY scale, 13 blocks is outside every core and inside the guaranteed fragile band.
-        var glass = origin.above(13);
-        var leaves = glass.east();
-        var lower = origin.below(13);
-        var outside = origin.offset(20, 20, 0);
-        var buried = origin.east(13);
+        // At 31 blocks glass is outside every core and inside the guaranteed fragile band.
+        var glass = origin.above(31);
+        var leaves = origin.offset(4, 51, 4);
+        var lower = origin.below(31);
+        var outside = origin.offset(44, 44, 0);
+        var buried = origin.east(31);
+        var core = origin.north(25);
         fill(level, origin, glass.below(), Blocks.STONE_BRICKS);
         set(level, glass, Blocks.GLASS);
         level.setBlock(leaves, Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true), FLAGS);
         set(level, lower, Blocks.GLASS);
         set(level, outside, Blocks.GLASS);
         set(level, buried, Blocks.GLASS);
+        set(level, core, Blocks.GLASS);
         fill(level, buried.above(), buried.above(4), Blocks.DIRT);
-        StrikeDestructionManager.trigger(level, Vec3.atCenterOf(origin), HEAVY, null, null);
+        var event = triggerEvent(level, Vec3.atCenterOf(origin), SUPER);
+        test.assertTrue(event.craterRadius() >= 26 && event.craterRadius() < 30
+                && event.outerRadius() == 2 * event.craterRadius(), "500kg core 26–30 and wave 52–60");
+        test.assertTrue(level.isEmptyBlock(core) && StrikeDestructionManager.activeTasks(level) == 1,
+                "expanded core excavated immediately and outer wave queued");
         test.assertTrue(level.getBlockState(glass).is(Blocks.GLASS) && level.getBlockState(leaves).is(Blocks.OAK_LEAVES)
                 && level.getBlockState(lower).is(Blocks.GLASS), "outer targets survived the instant core");
-        test.runAfterDelay(12, () -> {
+        test.succeedWhen(() -> {
+            test.assertTrue(StrikeDestructionManager.activeTasks(level) == 0, "all spherical shells completed");
             test.assertTrue(level.isEmptyBlock(glass) && level.isEmptyBlock(leaves) && level.isEmptyBlock(lower),
                     "glass and foliage shattered in the upper and lower caps");
             test.assertTrue(level.getBlockState(outside).is(Blocks.GLASS) && level.getBlockState(buried).is(Blocks.GLASS),
                     "diagonal glass outside 2 Rc and glass beneath natural terrain survived");
-            test.assertTrue(StrikeDestructionManager.activeTasks(level) == 0, "all spherical shells completed");
-            test.succeed();
         });
     }
 
@@ -243,6 +333,7 @@ public class StrikeDestructionGameTests {
         test.runAfterDelay(10, () -> {
             test.assertTrue(!level.getBlockTicks().hasScheduledTick(sand, Blocks.SAND), "sand initially settled");
             blast.impact();
+            blast.close();
             test.assertTrue(level.getBlockState(sand.below()).isAir() && level.getBlockState(water.below()).isAir(), "support cleared");
             test.assertTrue(level.getBlockTicks().hasScheduledTick(sand, Blocks.SAND), "exposed sand rescheduled");
             test.assertTrue(level.getFluidTicks().hasScheduledTick(water, net.minecraft.world.level.material.Fluids.WATER), "water rescheduled");
@@ -254,7 +345,7 @@ public class StrikeDestructionGameTests {
     }
 
     @GameTest(template = ARENA, skyAccess = true, batch = "strike_cover")
-    public static void entityArrivalAndCover(GameTestHelper test) {
+    public static void heavySingleStageImpact(GameTestHelper test) {
         var level = test.getLevel();
         var top = test.absolutePos(new BlockPos(40, 14, 36));
         fill(level, top.offset(-13, -1, -4), top.offset(13, 0, 4), Blocks.STONE);
@@ -263,24 +354,41 @@ public class StrikeDestructionGameTests {
         double distance = exposed.getBoundingBox().getCenter().distanceTo(center);
         double halfHeight = exposed.getBoundingBox().getYsize() / 2;
         Cow overhead = cow(level, center.add(0, distance - halfHeight, 0));
-        Cow wave = cow(level, center.add(0, 0, 17));
-        double waveDistance = wave.getBoundingBox().getCenter().distanceTo(center);
-        Cow highWave = cow(level, center.add(0, waveDistance - halfHeight, 0));
+        Cow outer = cow(level, center(top).add(0, 0, 17));
+        double outerDistance = outer.getBoundingBox().getCenter().distanceTo(center);
+        Cow highOuter = cow(level, center.add(0, outerDistance - halfHeight, 0));
+        var glass = top.west(14).above();
+        var trunk = top.offset(3, 1, 4);
+        var crown = trunk.above(14);
+        set(level, glass, Blocks.GLASS);
+        fill(level, trunk, crown.below(), Blocks.OAK_LOG);
+        level.setBlock(crown, Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true), FLAGS);
         fill(level, top.offset(3, 1, -3), top.offset(5, 5, 3), Blocks.STONE_BRICKS);
-        double radius = triggerRadius(level, center, HEAVY);
+        double radius;
+        boolean previous = ModConfigs.ENTITY_DAMAGE_SHIELDING.get();
+        try {
+            ModConfigs.ENTITY_DAMAGE_SHIELDING.set(true);
+            var event = triggerEvent(level, center, HEAVY);
+            radius = event.craterRadius();
+            test.assertTrue(radius >= 11 && radius < 13 && event.outerRadius() == radius, "380mm terrain radius");
+        } finally {
+            ModConfigs.ENTITY_DAMAGE_SHIELDING.set(previous);
+        }
         float full = 200 - exposed.getHealth(), shielded = 200 - covered.getHealth();
         double expected = 50 * Math.pow(1 - distance / (2 * radius), 2);
         test.assertTrue(Math.abs(full - expected) < .001 && Math.abs(200 - overhead.getHealth() - expected) < .001,
                 "open horizontal and vertical damage at distance " + distance + ": " + full + ", " + (200 - overhead.getHealth()));
         test.assertTrue(Math.abs(shielded / full - .3) < .001, "cover damage " + shielded + " vs " + full);
         test.assertTrue(exposed.getDeltaMovement().x < 0 && exposed.getDeltaMovement().y > 0, "radial core impulse");
-        test.assertTrue(wave.getHealth() == 200 && highWave.getHealth() == 200, "outer target unharmed at ignition");
-        for (int tick = 1; tick <= 7; tick++) {
-            test.runAfterDelay(tick, () -> test.assertTrue((wave.getHealth() < 200) == (highWave.getHealth() < 200),
-                    "equal-distance horizontal and vertical wave targets hit on the same tick"));
-        }
-        test.runAfterDelay(7, () -> {
-            test.assertTrue(wave.getHealth() < 200 && (wave.position().z > center.z + 17 || wave.getDeltaMovement().z > 0), "wave damage and horizontal impulse on arrival");
+        double outerDamage = 50 * Math.pow(1 - outerDistance / (2 * radius), 2);
+        test.assertTrue(Math.abs(200 - outer.getHealth() - outerDamage) < .001
+                && Math.abs(200 - highOuter.getHealth() - outerDamage) < .001 && outer.getDeltaMovement().z > 0,
+                "outer entities receive distance-scaled damage and knockback at ignition");
+        test.assertTrue(level.isEmptyBlock(top) && level.isEmptyBlock(trunk)
+                && StrikeDestructionManager.activeTasks(level) == 0, "core carved and task closed on impact");
+        test.runAfterDelay(12, () -> {
+            test.assertTrue(level.getBlockState(glass).is(Blocks.GLASS) && level.getBlockState(crown).is(Blocks.OAK_LEAVES),
+                    "glass outside the core and the crown above the cut trunk survive");
             test.succeed();
         });
     }
@@ -321,7 +429,14 @@ public class StrikeDestructionGameTests {
         }
         int previous = ModConfigs.destructionMaxBlocksPerTick();
         ModConfigs.DESTRUCTION_MAX_BLOCKS_PER_TICK.set(250);
-        origins.forEach(pos -> trigger(level, pos, HEAVY));
+        // Fit two independent 500kg waves to the fixture's 13.5–24 block bands.
+        double previousScale = ModConfigs.destructionRadiusMultiplier();
+        try {
+            ModConfigs.DESTRUCTION_RADIUS_MULTIPLIER.set(.425);
+            origins.forEach(pos -> trigger(level, pos, SUPER));
+        } finally {
+            ModConfigs.DESTRUCTION_RADIUS_MULTIPLIER.set(previousScale);
+        }
         int[] last = new int[2];
         AtomicInteger maxChanges = new AtomicInteger(), progressTicks = new AtomicInteger();
         var firstProgress = new int[2];
@@ -365,13 +480,13 @@ public class StrikeDestructionGameTests {
         var level = test.getLevel();
         BlockPos ring = test.absolutePos(new BlockPos(28, 14, 35)), core = ring.east(68);
         fill(level, core.offset(-6, -6, -6), core.offset(6, 0, 6), Blocks.STONE);
-        double radius = triggerRadius(level, center(ring), HEAVY);
-        BlockPos firstShell = ring.east(1 + (int) radius);
-        set(level, firstShell, Blocks.GLASS);
+        fill(level, ring.east(26), ring.east(30), Blocks.GLASS);
+        double radius = triggerEvent(level, Vec3.atCenterOf(ring), SUPER).craterRadius();
+        BlockPos firstShell = ring.east((int) radius + 1);
         int previous = ModConfigs.destructionMaxBlocksPerTick();
         test.runAfterDelay(1, () -> {
             ModConfigs.DESTRUCTION_MAX_BLOCKS_PER_TICK.set(250);
-            trigger(level, core, SUPER);
+            trigger(level, core, HEAVY);
         });
         test.runAfterDelay(2, () -> {
             ModConfigs.DESTRUCTION_MAX_BLOCKS_PER_TICK.set(previous);
@@ -402,6 +517,8 @@ public class StrikeDestructionGameTests {
     @GameTest(template = ARENA, skyAccess = true, batch = "strike_latency", timeoutTicks = 120)
     public static void barrageLatency(GameTestHelper test) {
         var level = test.getLevel();
+        test.assertTrue(level.tickRateManager().tickrate() == 20 && ModConfigs.destructionPowerMultiplier() == 1
+                && ModConfigs.destructionRadiusMultiplier() == 1, "benchmark requires 20 TPS and default multipliers");
         var bomb = test.absolutePos(new BlockPos(30, 14, 38));
         var barrage = List.of(bomb.offset(46, 0, -17), bomb.offset(46, 0, 17), bomb.offset(77, 0, -17), bomb.offset(77, 0, 17));
         fill(level, bomb.offset(-28, -15, -28), bomb.offset(28, 0, 28), Blocks.STONE);
@@ -409,11 +526,18 @@ public class StrikeDestructionGameTests {
         var start = new AtomicLong();
         var count = new AtomicInteger();
         long[] ticks = new long[40];
+        var cadence = new BenchmarkClock();
+        int[] workDone = {-1};
         Consumer<ServerTickEvent.Pre> pre = e -> start.set(System.nanoTime());
         Consumer<ServerTickEvent.Post> post = e -> {
             if (start.get() == 0) return;
             int i = count.getAndIncrement();
-            if (i < ticks.length) ticks[i] = System.nanoTime() - start.get();
+            if (i < ticks.length) {
+                ticks[i] = System.nanoTime() - start.get();
+                cadence.afterTick(e.getServer(), start.get());
+            }
+            // Sample 2 is the bomb, sample 5 adds the barrage. Measure age from the first impact.
+            if (i >= 5 && workDone[0] < 0 && StrikeDestructionManager.activeTasks(level) == 0) workDone[0] = i - 2;
         };
         test.runAfterDelay(9, () -> {
             NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, ServerTickEvent.Pre.class, pre);
@@ -433,13 +557,17 @@ public class StrikeDestructionGameTests {
         test.runAfterDelay(51, () -> {
             NeoForge.EVENT_BUS.unregister(pre);
             NeoForge.EVENT_BUS.unregister(post);
+            double tps = cadence.measuredTps();
+            CBCStratagems.LOGGER.info("Measured cadence barrage {} TPS", tps);
+            test.assertTrue(tps >= 19 && tps <= 20.5, "wall-clock benchmark cadence " + tps);
             long bombTick = ticks[2], barrageTick = ticks[5];
             Arrays.sort(ticks);
-            CBCStratagems.LOGGER.info("Strike benchmark (ms), 500kg core {} / tick {}, four 380mm cores {} / tick {}, 40 ticks p50 {} p95 {} max {}",
-                    ms(core[0]), ms(bombTick), ms(core[1]), ms(barrageTick), ms(ticks[19]), ms(ticks[37]), ms(ticks[39]));
-            test.assertTrue(count.get() >= ticks.length && ticks[0] > 0 && ticks[39] < 50_000_000L,
-                    "40 whole server ticks under 50 ms, worst " + ms(ticks[39]));
-            test.assertTrue(core[0] > 0 && core[1] > 0 && StrikeDestructionManager.activeTasks(level) == 0, "timed all strikes through completion");
+            CBCStratagems.LOGGER.info("Strike benchmark (ms), 500kg core {} / tick {}, four 380mm cores {} / tick {}, 40 ticks p50 {} p95 {} p99.9 {} max {} workDone {}",
+                    ms(core[0]), ms(bombTick), ms(core[1]), ms(barrageTick), ms(ticks[19]), ms(ticks[37]),
+                    ms(ticks[39]), ms(ticks[39]), workDone[0]);
+            test.assertTrue(count.get() >= ticks.length && ticks[0] > 0 && ticks[39] < 35_000_000L,
+                    "40 whole server ticks under 35 ms, worst " + ms(ticks[39]));
+            test.assertTrue(core[0] > 0 && core[1] > 0 && workDone[0] >= 3 && StrikeDestructionManager.activeTasks(level) == 0, "timed all strikes through completion");
             test.succeed();
         });
     }
@@ -454,13 +582,13 @@ public class StrikeDestructionGameTests {
 
     private static Vec3 center(BlockPos top) { return Vec3.atBottomCenterOf(top.above()); }
 
-    private static double triggerRadius(ServerLevel level, Vec3 center, StrikeImpactVfxPreset preset) {
+    private static StrikeDestructionEvent triggerEvent(ServerLevel level, Vec3 center, StrikeImpactVfxPreset preset) {
         var events = new ArrayList<StrikeDestructionEvent>();
         Consumer<StrikeDestructionEvent> listener = events::add;
         NeoForge.EVENT_BUS.addListener(StrikeDestructionEvent.class, listener);
         try {
             StrikeDestructionManager.trigger(level, center, preset, null, null);
-            return events.getFirst().craterRadius();
+            return events.getFirst();
         } finally {
             NeoForge.EVENT_BUS.unregister(listener);
         }

@@ -20,11 +20,15 @@ public abstract class StratagemScreen extends Screen {
     }
 
     protected void renderChrome(GuiGraphics graphics) {
+        renderChrome(graphics, this.width, this.height);
+    }
+
+    protected void renderChrome(GuiGraphics graphics, int width, int height) {
         StratagemUiTheme.ScreenTheme theme = StratagemUiTheme.screen();
-        graphics.fill(0, 0, this.width, this.height, theme.background());
+        graphics.fill(0, 0, width, height, theme.background());
         graphics.drawString(this.font, this.title, MARGIN, 10, theme.text(), false);
         Component hint = Component.translatable("screen.cbc_stratagems.common.close_hint");
-        graphics.drawString(this.font, hint, this.width - MARGIN - this.font.width(hint), 10, theme.muted(), false);
+        graphics.drawString(this.font, hint, width - MARGIN - this.font.width(hint), 10, theme.muted(), false);
     }
 
     protected StratagemUiTheme.ScreenTheme theme() {

@@ -19,10 +19,15 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.Vec3;
+import rbasamoyai.createbigcannons.index.CBCAutocannonMaterials;
 import rbasamoyai.createbigcannons.index.CBCDataComponents;
+import rbasamoyai.createbigcannons.munitions.AbstractCannonProjectile;
+import rbasamoyai.createbigcannons.munitions.autocannon.AbstractAutocannonProjectile;
+import rbasamoyai.createbigcannons.munitions.autocannon.AutocannonAmmoItem;
+import rbasamoyai.createbigcannons.munitions.autocannon.AutocannonCartridgeItem;
+import rbasamoyai.createbigcannons.munitions.autocannon.AutocannonRoundItem;
 import rbasamoyai.createbigcannons.munitions.big_cannon.fluid_shell.EndFluidStack;
 import rbasamoyai.createbigcannons.munitions.big_cannon.FuzedProjectileBlock;
-import rbasamoyai.createbigcannons.munitions.big_cannon.AbstractBigCannonProjectile;
 import rbasamoyai.createbigcannons.munitions.big_cannon.ProjectileBlock;
 
 public final class CbcProjectileLauncher {
@@ -83,15 +88,20 @@ public final class CbcProjectileLauncher {
             Entity owner,
             StrikeImpactVfxPreset preset
     ) {
-        if (!(projectileStack.getItem() instanceof BlockItem blockItem)) {
+        AbstractCannonProjectile projectile;
+        Item item = projectileStack.getItem();
+        if (item instanceof AutocannonAmmoItem ammo) {
+            projectile = ammo.getAutocannonProjectile(projectileStack, level);
+        } else if (item instanceof AutocannonRoundItem round) {
+            projectile = round.getAutocannonProjectile(projectileStack, level);
+        } else if (item instanceof BlockItem blockItem) {
+            if (!(blockItem.getBlock() instanceof ProjectileBlock<?> block)) {
+                return CbcProjectileLaunchResult.NOT_CBC_PROJECTILE_BLOCK;
+            }
+            projectile = block.getProjectile(level, withDefaultFuzeIfNeeded(projectileStack, block));
+        } else {
             return CbcProjectileLaunchResult.NOT_BLOCK_ITEM;
         }
-        if (!(blockItem.getBlock() instanceof ProjectileBlock<?> projectileBlock)) {
-            return CbcProjectileLaunchResult.NOT_CBC_PROJECTILE_BLOCK;
-        }
-
-        projectileStack = withDefaultFuzeIfNeeded(projectileStack, projectileBlock);
-        AbstractBigCannonProjectile projectile = projectileBlock.getProjectile(level, projectileStack);
         if (projectile == null) {
             return CbcProjectileLaunchResult.CREATE_FAILED;
         }
@@ -101,7 +111,14 @@ public final class CbcProjectileLauncher {
             return CbcProjectileLaunchResult.INVALID_DIRECTION;
         }
 
-        CbcExplosionCompat.mark(projectile, preset);
+        if (projectile instanceof AbstractAutocannonProjectile autocannon) {
+            boolean tracer = item instanceof AutocannonAmmoItem ammo ? ammo.isTracer(projectileStack)
+                    : projectileStack.getOrDefault(CBCDataComponents.AUTOCANNON_TRACER, false);
+            if (tracer) autocannon.setTracer(true);
+            autocannon.setLifetime(CBCAutocannonMaterials.STEEL.properties().projectileLifetime());
+        } else {
+            CbcExplosionCompat.mark(projectile, preset);
+        }
         projectile.setOwner(owner);
         projectile.setPos(spawnPos);
         projectile.setChargePower(power);
@@ -117,16 +134,20 @@ public final class CbcProjectileLauncher {
             return ItemStack.EMPTY;
         }
 
-        ItemStack projectileStack = new ItemStack(projectileItem.get(), projectileSpec.count());
-        if (projectileSpec.fuze().isPresent() && !applyFuze(projectileStack, projectileSpec.fuze().get())) {
+        ItemStack projectileStack = projectileItem.get().getDefaultInstance().copyWithCount(projectileSpec.count());
+        ItemStack payload = projectileStack.getItem() instanceof AutocannonCartridgeItem
+                ? AutocannonCartridgeItem.getProjectileStack(projectileStack) : projectileStack;
+        if (payload.isEmpty()) return ItemStack.EMPTY;
+        if (projectileSpec.fuze().isPresent() && !applyFuze(payload, projectileSpec.fuze().get())) {
             return ItemStack.EMPTY;
         }
-        if (projectileSpec.tracer().isPresent() && !applyTracer(projectileStack, projectileSpec.tracer().get())) {
+        if (projectileSpec.tracer().isPresent() && !applyTracer(payload, projectileSpec.tracer().get())) {
             return ItemStack.EMPTY;
         }
-        if (projectileSpec.fluid().isPresent() && !applyFluid(level, projectileStack, projectileSpec.fluid().get())) {
+        if (projectileSpec.fluid().isPresent() && !applyFluid(level, payload, projectileSpec.fluid().get())) {
             return ItemStack.EMPTY;
         }
+        if (payload != projectileStack) AutocannonCartridgeItem.writeProjectile(payload, projectileStack);
         return projectileStack;
     }
 
@@ -149,7 +170,13 @@ public final class CbcProjectileLauncher {
             return false;
         }
 
-        projectileStack.set(CBCDataComponents.TRACER, ItemContainerContents.fromItems(List.of(new ItemStack(tracerItem.get()))));
+        if (projectileStack.getItem() instanceof AutocannonAmmoItem ammo) {
+            ammo.setTracer(projectileStack, true);
+        } else if (projectileStack.getItem() instanceof AutocannonRoundItem) {
+            projectileStack.set(CBCDataComponents.AUTOCANNON_TRACER, true);
+        } else {
+            projectileStack.set(CBCDataComponents.TRACER, ItemContainerContents.fromItems(List.of(new ItemStack(tracerItem.get()))));
+        }
         return true;
     }
 

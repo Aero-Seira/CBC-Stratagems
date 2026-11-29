@@ -271,7 +271,7 @@ public class StratagemMarkerEntity extends Entity {
     private void fireArtilleryShot(ServerLevel level, StratagemDefinition definition, StratagemFireSchedule.ScheduledShot shot,
             StrikeImpactVfxPreset preset) {
         StratagemFireEntry entry = shot.entry();
-        Vec3 targetPos = entry.targeting().targetPosition(level, this.position(), shot.shotIndex(), shot.shotCount(), owner(level), throwerYaw);
+        Vec3 targetPos = entry.targeting().targetPosition(level, this.position(), shot, owner(level), throwerYaw);
         StratagemEnvironment.FirePath firePath = StratagemEnvironment.resolveFirePath(level, targetPos, entry, throwerYaw);
         Vec3 spawnPos = targetPos
                 .add(firePath.horizontalOffset())

@@ -1,6 +1,7 @@
 package com.aeroseira.cbcstratagems.compat.cbc;
 
 import com.aeroseira.cbcstratagems.destruction.StrikeDestructionEvent;
+import static com.aeroseira.cbcstratagems.destruction.NuclearDestructionGameTests.succeedWhenIdle;
 import com.aeroseira.cbcstratagems.registry.ModConfigs;
 import com.aeroseira.cbcstratagems.stratagem.StrikeImpactVfxPreset;
 import java.util.ArrayList;
@@ -28,7 +29,7 @@ import rbasamoyai.createbigcannons.munitions.ShellExplosion;
 @GameTestHolder("minecraft")
 @PrefixGameTestTemplate(false)
 public class DestructionBridgeGameTests {
-    @GameTest(template = "bastion/mobs/empty", batch = "strike_bridge")
+    @GameTest(template = "bastion/mobs/empty", batch = "strike_bridge", timeoutTicks = 260)
     public static void markedShellRouting(GameTestHelper test) {
         var level = test.getLevel();
         var center = Vec3.atCenterOf(test.absolutePos(BlockPos.ZERO).above(50));
@@ -47,35 +48,37 @@ public class DestructionBridgeGameTests {
                 CbcExplosionCompat.mark(source, preset);
                 var e = event(level, center, source);
                 CbcExplosionCompat.detonate(e);
-                if (preset.nuclear()) {
-                    intact(test, e);
-                } else {
-                    test.assertTrue(e.getAffectedEntities().isEmpty() && e.getAffectedBlocks().isEmpty(), "native lists cleared");
-                    var payload = events.getLast();
-                    double min = preset == StrikeImpactVfxPreset.HEAVY ? 11 : 21;
-                    double max = preset == StrikeImpactVfxPreset.HEAVY ? 13 : 25;
-                    test.assertTrue(payload.level() == level && payload.center().equals(center) && payload.preset() == preset
-                            && payload.owner() == owner && payload.craterRadius() >= min && payload.craterRadius() <= max
-                            && payload.outerRadius() == 2 * payload.craterRadius(), "strike event payload");
-                    var duplicate = event(level, center, source);
-                    CbcExplosionCompat.detonate(duplicate);
-                    intact(test, duplicate);
-                }
+                test.assertTrue(e.getAffectedEntities().isEmpty() && e.getAffectedBlocks().isEmpty(), "native lists cleared");
+                var payload = events.getLast();
+                test.assertTrue(payload.level() == level && payload.center().equals(center) && payload.preset() == preset
+                        && payload.owner() == owner, "strike event identity and owner");
+                double min = switch (preset) { case HEAVY -> 11; case SUPER_HEAVY -> 26; case FISSION -> 56; case FUSION -> 76; };
+                double max = switch (preset) { case HEAVY -> 13; case SUPER_HEAVY -> 30; case FISSION -> 56; case FUSION -> 76; };
+                double nominal = preset == StrikeImpactVfxPreset.FUSION ? 245 : 180;
+                test.assertTrue(payload.craterRadius() >= min && payload.craterRadius() <= max, "event crater radius");
+                test.assertTrue(switch (preset) {
+                    case HEAVY -> payload.outerRadius() == payload.craterRadius();
+                    case SUPER_HEAVY -> payload.outerRadius() == 2 * payload.craterRadius();
+                    case FISSION, FUSION -> payload.outerRadius() >= nominal * .92 && payload.outerRadius() <= nominal * 1.08;
+                }, "event outer radius");
+                var duplicate = event(level, center, source);
+                CbcExplosionCompat.detonate(duplicate);
+                intact(test, duplicate);
             }
             ModConfigs.DESTRUCTION_ENABLED.set(false);
             CbcExplosionCompat.mark(source, StrikeImpactVfxPreset.HEAVY);
             var disabled = event(level, center, source);
             CbcExplosionCompat.detonate(disabled);
             intact(test, disabled);
-            test.assertTrue(events.size() == 2, "one event per supported, enabled impact");
+            test.assertTrue(events.size() == 4, "one event per supported, enabled impact");
         } finally {
             ModConfigs.DESTRUCTION_ENABLED.set(enabled);
             NeoForge.EVENT_BUS.unregister(listener);
         }
-        test.succeed();
+        succeedWhenIdle(test);
     }
 
-    @GameTest(template = "bastion/mobs/empty", batch = "strike_commands")
+    @GameTest(template = "bastion/mobs/empty", batch = "strike_commands", timeoutTicks = 260)
     public static void debugBlastAndPreview(GameTestHelper test) throws Exception {
         var level = test.getLevel();
         var p = test.absolutePos(BlockPos.ZERO).above(45);
@@ -88,7 +91,8 @@ public class DestructionBridgeGameTests {
         boolean enabled = ModConfigs.destructionEnabled();
         try {
             level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState());
-            dispatcher.execute("cbcstratagems debug impactfx 500kg ~ ~ ~", source);
+            for (String preview : List.of("500kg", "fission", "fusion"))
+                dispatcher.execute("cbcstratagems debug impactfx " + preview + " ~ ~ ~", source);
             test.assertTrue(events.isEmpty() && level.getBlockState(p).is(Blocks.STONE), "preview is VFX only");
             ModConfigs.DESTRUCTION_ENABLED.set(false);
             test.assertTrue(dispatcher.execute("cbcstratagems debug blast 380mm", source) == 0 && events.isEmpty()
@@ -98,14 +102,18 @@ public class DestructionBridgeGameTests {
             test.assertTrue(events.size() == 1 && events.getFirst().center().equals(center) && level.getBlockState(p).isAir(), "source position default");
             dispatcher.execute("cbcstratagems debug blast 500kg ~2 ~ ~", source);
             test.assertTrue(events.size() == 2 && events.getLast().center().equals(center.add(2, 0, 0)), "explicit position");
+            for (String nuclear : List.of("fission", "fusion")) {
+                dispatcher.execute("cbcstratagems debug blast " + nuclear + " ~ ~ ~", source);
+                test.assertTrue(events.getLast().preset().commandNames.contains(nuclear), "nuclear command routed");
+            }
         } finally {
             ModConfigs.DESTRUCTION_ENABLED.set(enabled);
             NeoForge.EVENT_BUS.unregister(listener);
         }
-        test.succeed();
+        succeedWhenIdle(test);
     }
 
-    @GameTest(template = "bastion/mobs/empty", batch = "strike_raycast")
+    @GameTest(template = "bastion/mobs/empty", batch = "strike_raycast", timeoutTicks = 260)
     public static void nativeRaycastCannotTransformCraterWalls(GameTestHelper test) {
         var level = test.getLevel();
         var source = EntityType.SNOWBALL.create(level);
@@ -122,11 +130,13 @@ public class DestructionBridgeGameTests {
         var nativeBlast = new Probe(level, source, pos);
         CreateBigCannons.handleCustomExplosion(level, nativeBlast);
         test.assertTrue(nativeBlast.edits > 0, "CBC visited the pre-Detonate transformation hook");
-        CbcExplosionCompat.mark(source, StrikeImpactVfxPreset.HEAVY);
-        var claimed = new Probe(level, source, pos);
-        CreateBigCannons.handleCustomExplosion(level, claimed);
-        test.assertTrue(claimed.edits == 0 && claimed.getToBlow().isEmpty(), "claimed blast skips early transformations and late terrain edits");
-        test.succeed();
+        for (var preset : StrikeImpactVfxPreset.values()) {
+            CbcExplosionCompat.mark(source, preset);
+            var claimed = new Probe(level, source, pos);
+            CreateBigCannons.handleCustomExplosion(level, claimed);
+            test.assertTrue(claimed.edits == 0 && claimed.getToBlow().isEmpty(), "claimed blast skips early transformations and late terrain edits");
+        }
+        succeedWhenIdle(test);
     }
 
     private static ExplosionEvent.Detonate event(ServerLevel level, Vec3 center, Entity source) {

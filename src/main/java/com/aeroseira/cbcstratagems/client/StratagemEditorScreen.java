@@ -32,9 +32,12 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
+import org.lwjgl.glfw.GLFW;
 
 /**
  * 战备编辑器：左列基础信息，中央时间轴 + 落点坐标系 + 炮弹组件，
@@ -43,12 +46,12 @@ import net.neoforged.neoforge.network.PacketDistributor;
  */
 public final class StratagemEditorScreen extends StratagemScreen {
     private static final int LEFT_WIDTH = 176;
-    private static final int RIGHT_WIDTH = 156;
+    private static final int RIGHT_WIDTH = 176;
     private static final int ROW_HEIGHT = 16;
     private static final int TIMELINE_HEIGHT = 64;
     private static final int COMPONENT_STRIP_HEIGHT = 68;
     private static final int BOTTOM_BAR = 26;
-    private static final double PLANE_RANGE = 64.0D;
+    private static final double MIN_PLANE_RANGE = 64.0D;
     private static final int MAX_COMMAND_LENGTH = 16;
     private static final int MAX_START_TICKS = 6000;
     private static final ResourceLocation FALLBACK_ICON = CBCStratagems.id("textures/item/stratagem_device.png");
@@ -69,7 +72,18 @@ public final class StratagemEditorScreen extends StratagemScreen {
     private boolean dirty;
     private boolean confirmingExit;
     private List<Component> saveErrors = List.of();
+    private float layoutScale;
     private int rightScroll;
+    private int maxRightScroll;
+    private EditBox inlineBox;
+    private EditorNumericField inlineField;
+    private final EditorNumericField pathSpeedField = EditorNumericField.pathSpeed(
+            () -> selectedVolley().targeting().pathSpeed(), speed -> updateTargeting(spec -> spec.withPathSpeed(speed)));
+    private StratagemFireEntry previewVolley;
+    private List<Vec3> pathPreview = List.of();
+    private boolean editingRight;
+    private double dragPlaneRange;
+    private boolean draggingStartPoint;
     private boolean suppressBoxEvents;
     private boolean draggingTimeline;
     private boolean draggingPlane;
@@ -134,7 +148,13 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
     @Override
     protected void init() {
+        finishInlineEdit(true);
+        flushSelectedBoxes();
+        if (dropdownOpen) closeDropdown();
+        layoutScale = Math.min(1.0F, Math.min(width / 640.0F, height / 328.0F));
         clearWidgets();
+        leftRows.clear();
+        rightRows.clear();
         stripBoxes.clear();
         padButtons.clear();
         Layout layout = layout();
@@ -197,28 +217,21 @@ public final class StratagemEditorScreen extends StratagemScreen {
         fluidAmountBox = addStripBox(stripX + stripWidth * 2, stripBoxY + 24, stripWidth - 4);
         fluidAmountBox.setFilter(StratagemEditorScreen::isDigitsOnly);
 
-        dropdownFilterBox = addBox(0, 0, 224, 14, 48);
+        dropdownFilterBox = addWidget(new EditBox(font, 0, 0, 224, 14, Component.translatable("screen.cbc_stratagems.editor.dropdown_filter")));
+        dropdownFilterBox.setMaxLength(48);
         dropdownFilterBox.setHint(Component.translatable("screen.cbc_stratagems.editor.dropdown_filter"));
         dropdownFilterBox.setResponder(value -> refilterDropdown());
         dropdownFilterBox.visible = false;
 
         int barY = layout.bottom() + 8;
-        saveButton = addRenderableWidget(Button.builder(Component.translatable("screen.cbc_stratagems.editor.save"), pressed -> save())
-                .bounds(layout.leftX(), barY, 68, 18)
-                .build());
-        addVolleyButton = addRenderableWidget(Button.builder(Component.translatable("screen.cbc_stratagems.editor.add_volley"), pressed -> addVolley())
-                .bounds(layout.leftX() + 74, barY, 68, 18)
-                .build());
-        removeVolleyButton = addRenderableWidget(Button.builder(Component.translatable("screen.cbc_stratagems.editor.remove_volley"), pressed -> removeVolley())
-                .bounds(layout.leftX() + 148, barY, 68, 18)
-                .build());
-        backButton = addRenderableWidget(Button.builder(Component.translatable("screen.cbc_stratagems.editor.back"), pressed -> requestExit())
-                .bounds(layout.leftX() + 222, barY, 68, 18)
-                .build());
+        saveButton = addBarButton(layout.leftX(), barY, "save", this::save);
+        addVolleyButton = addBarButton(saveButton.getRight() + 6, barY, "add_volley", this::addVolley);
+        removeVolleyButton = addBarButton(addVolleyButton.getRight() + 6, barY, "remove_volley", this::removeVolley);
+        backButton = addBarButton(removeVolleyButton.getRight() + 6, barY, "back", this::requestExit);
 
         int confirmWidth = 220;
-        int confirmX = (this.width - confirmWidth) / 2;
-        int confirmY = this.height / 2 - 8;
+        int confirmX = (contentWidth() - confirmWidth) / 2;
+        int confirmY = contentHeight() / 2 - 8;
         discardButton = addRenderableWidget(Button.builder(Component.translatable("screen.cbc_stratagems.editor.discard"), pressed -> {
             dirty = false;
             confirmingExit = false;
@@ -249,6 +262,12 @@ public final class StratagemEditorScreen extends StratagemScreen {
         return box;
     }
 
+    private Button addBarButton(int x, int y, String key, Runnable action) {
+        Component label = Component.translatable("screen.cbc_stratagems.editor." + key);
+        return addRenderableWidget(Button.builder(label, button -> action.run())
+                .bounds(x, y, Math.max(68, font.width(label) + 10), 18).build());
+    }
+
     private void addPadButton(int x, int y, String label, Runnable action) {
         padButtons.add(addRenderableWidget(Button.builder(Component.literal(label), pressed -> action.run())
                 .bounds(x, y, 20, 16)
@@ -259,6 +278,15 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        mouseX /= layoutScale;
+        mouseY /= layoutScale;
+        if (inlineBox != null) {
+            if (inlineBox.isMouseOver(mouseX, mouseY) && (!editingRight || inRightViewport(mouseX, mouseY))) {
+                inlineBox.mouseClicked(mouseX, mouseY, button);
+                return true;
+            }
+            finishInlineEdit(true);
+        }
         if (dropdownOpen) {
             if (button == 0) {
                 dropdownFilterBox.mouseClicked(mouseX, mouseY, button);
@@ -291,12 +319,12 @@ public final class StratagemEditorScreen extends StratagemScreen {
         }
 
         for (Row row : leftRows) {
-            if (row.click(mouseX, mouseY, this.font)) {
+            if (row.click(mouseX, mouseY, this, false)) {
                 return true;
             }
         }
         for (Row row : rightRows) {
-            if (row.click(mouseX, mouseY, this.font)) {
+            if (inRightViewport(mouseX, mouseY) && row.click(mouseX, mouseY + rightScroll, this, true)) {
                 return true;
             }
         }
@@ -312,8 +340,13 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
         Rect plane = planeBounds(layout);
         if (plane.contains(mouseX, mouseY)) {
-            updatePlaneDrag(mouseX, mouseY, plane);
+            dragPlaneRange = planeRange();
+            var target = selectedVolley().targeting();
+            double startDistance = Math.hypot(mouseX - planeX(plane, target.startOffsetX()), mouseY - planeY(plane, target.startOffsetZ()));
+            double endDistance = Math.hypot(mouseX - planeX(plane, target.endOffsetX()), mouseY - planeY(plane, target.endOffsetZ()));
+            draggingStartPoint = startDistance <= endDistance;
             draggingPlane = true;
+            updatePlaneDrag(mouseX, mouseY, plane);
             return true;
         }
         return false;
@@ -321,6 +354,8 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        mouseX /= layoutScale;
+        mouseY /= layoutScale;
         if (!confirmingExit && button == 0 && draggingTimeline) {
             updateTimelineDrag(mouseX, timelineBounds(layout()));
             return true;
@@ -329,11 +364,13 @@ public final class StratagemEditorScreen extends StratagemScreen {
             updatePlaneDrag(mouseX, mouseY, planeBounds(layout()));
             return true;
         }
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return super.mouseDragged(mouseX, mouseY, button, dragX / layoutScale, dragY / layoutScale);
     }
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        mouseX /= layoutScale;
+        mouseY /= layoutScale;
         if (button == 0) {
             draggingTimeline = false;
             draggingPlane = false;
@@ -343,6 +380,8 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        mouseX /= layoutScale;
+        mouseY /= layoutScale;
         if (dropdownOpen) {
             Rect bounds = dropdownBounds();
             int rowHeight = 18;
@@ -350,9 +389,9 @@ public final class StratagemEditorScreen extends StratagemScreen {
             dropdownScroll = Mth.clamp(dropdownScroll - (int)(scrollY * rowHeight), 0, Math.max(0, dropdownEntries.size() * rowHeight - listHeight));
             return true;
         }
-        Layout layout = layout();
-        if (mouseX >= layout.rightX() && mouseX < layout.rightX() + RIGHT_WIDTH && mouseY >= layout.top() && mouseY < layout.bottom()) {
-            rightScroll = Math.max(0, rightScroll - (int)(scrollY * ROW_HEIGHT * 2));
+        if (!confirmingExit && inRightViewport(mouseX, mouseY)) {
+            finishInlineEdit(true);
+            rightScroll = Mth.clamp(rightScroll - (int)(scrollY * ROW_HEIGHT * 2), 0, maxRightScroll);
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
@@ -360,12 +399,21 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (inlineBox != null) {
+            switch (keyCode) {
+                case GLFW.GLFW_KEY_ESCAPE -> finishInlineEdit(false);
+                case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER, GLFW.GLFW_KEY_TAB -> finishInlineEdit(true);
+                default -> inlineBox.keyPressed(keyCode, scanCode, modifiers);
+            }
+            return true;
+        }
         if (dropdownOpen) {
             if (keyCode == 256) {
                 closeDropdown();
                 return true;
             }
-            return super.keyPressed(keyCode, scanCode, modifiers) || true;
+            dropdownFilterBox.keyPressed(keyCode, scanCode, modifiers);
+            return true;
         }
         if (confirmingExit && keyCode == 256) {
             confirmingExit = false;
@@ -374,8 +422,46 @@ public final class StratagemEditorScreen extends StratagemScreen {
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
+    private boolean inRightViewport(double x, double y) {
+        Layout layout = layout();
+        return x >= layout.rightX() && x < layout.rightX() + RIGHT_WIDTH
+                && y >= layout.top() + 4 && y < layout.bottom() - 4;
+    }
+
+    private void beginInlineEdit(Row row, boolean right) {
+        Rect bounds = row.valueBounds(font);
+        inlineField = row.number();
+        editingRight = right;
+        inlineBox = addWidget(new EditBox(font, bounds.x(), bounds.y() - (right ? rightScroll : 0), bounds.width(), bounds.height(), row.label()));
+        inlineBox.setMaxLength(400);
+        inlineBox.setFilter(inlineField::accepts);
+        inlineBox.setValue(inlineField.raw());
+        if (inlineField == pathSpeedField) {
+            StratagemFireEntry volley = selectedVolley();
+            var previewField = EditorNumericField.pathSpeed(() -> volley.targeting().pathSpeed(),
+                    speed -> updatePathPreview(volley, volley.targeting().withPathSpeed(speed)));
+            inlineBox.setResponder(draft -> {
+                previewVolley = null;
+                previewField.commit(draft);
+            });
+        }
+        setFocused(inlineBox);
+        inlineBox.setHighlightPos(0);
+    }
+
+    private void finishInlineEdit(boolean commit) {
+        if (inlineBox == null) return;
+        if (inlineField == pathSpeedField) previewVolley = null;
+        if (commit) inlineField.commit(inlineBox.getValue());
+        setFocused(null);
+        removeWidget(inlineBox);
+        inlineBox = null;
+        inlineField = null;
+    }
+
     @Override
     public void onClose() {
+        finishInlineEdit(true);
         if (dirty && !confirmingExit) {
             confirmingExit = true;
             updateWidgetVisibility();
@@ -400,8 +486,12 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        mouseX = Mth.floor(mouseX / layoutScale);
+        mouseY = Mth.floor(mouseY / layoutScale);
+        graphics.pose().pushPose();
+        graphics.pose().scale(layoutScale, layoutScale, 1.0F);
         updateWidgetVisibility();
-        renderChrome(graphics);
+        renderChrome(graphics, contentWidth(), contentHeight());
 
         ScreenTheme theme = theme();
         Layout layout = layout();
@@ -415,6 +505,12 @@ public final class StratagemEditorScreen extends StratagemScreen {
         renderBottomBar(graphics, layout, theme);
 
         super.render(graphics, mouseX, mouseY, partialTick);
+        graphics.pose().translate(0, 0, 250);
+        if (inlineBox != null && !dropdownOpen && !confirmingExit) {
+            if (editingRight) scissor(graphics, layout.rightX(), layout.top() + 4, layout.rightX() + RIGHT_WIDTH, layout.bottom() - 4);
+            inlineBox.render(graphics, mouseX, mouseY, partialTick);
+            if (editingRight) graphics.disableScissor();
+        }
 
         if (dropdownOpen) {
             renderDropdown(graphics, theme, mouseX, mouseY, partialTick);
@@ -425,6 +521,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
             discardButton.render(graphics, mouseX, mouseY, partialTick);
             continueButton.render(graphics, mouseX, mouseY, partialTick);
         }
+        graphics.pose().popPose();
     }
 
     @Override
@@ -439,7 +536,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
         graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.name"), x, layout.top() + 8, theme.accent(), false);
         graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.icon"), x, layout.top() + 44, theme.accent(), false);
         ResourceLocation icon = ResourceLocation.tryParse(iconText);
-        graphics.blit(icon != null ? icon : FALLBACK_ICON, x + width - 26, layout.top() + 56, 16, 16, 0.0F, 0.0F, 32, 32, 32, 32);
+        graphics.blit(icon != null ? icon : FALLBACK_ICON, x + width - 16, layout.top() + 56, 16, 16, 0.0F, 0.0F, 32, 32, 32, 32);
 
         graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.id"), x, layout.top() + 80, theme.accent(), false);
         graphics.drawString(this.font, Component.literal("cbc_stratagems:custom/"), x, layout.top() + 110, theme.disabled(), false);
@@ -452,11 +549,11 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
         leftRows.clear();
         int rowY = layout.top() + 188;
-        leftRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.cooldown"), formatTicks(cooldownTicks),
-                () -> stepCooldown(-20), () -> stepCooldown(20)));
+        leftRows.add(Row.numeric(x, rowY, width, "cooldown", formatTicks(cooldownTicks),
+                EditorNumericField.integer(0, 72000, 20, () -> cooldownTicks, this::setCooldown)));
         rowY += ROW_HEIGHT;
-        leftRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.countdown"), formatTicks(countdownTicks),
-                () -> stepCountdown(-20), () -> stepCountdown(20)));
+        leftRows.add(Row.numeric(x, rowY, width, "countdown", formatTicks(countdownTicks),
+                EditorNumericField.integer(0, 72000, 20, () -> countdownTicks, this::setCountdown)));
         rowY += ROW_HEIGHT;
         leftRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.enabled"), enabledText(!disabled),
                 () -> {
@@ -521,8 +618,11 @@ public final class StratagemEditorScreen extends StratagemScreen {
                 graphics.fill(markerX - half, timeline.y() + 8, markerX + half + 1, timeline.y() + timeline.height() - 16, markerColor);
             }
         }
-        graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.duration", formatTicks(timelineDuration())), timeline.x() + 6, timeline.y() + timeline.height() - 12, theme.muted(), false);
-        graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.timeline_hint"), timeline.x() + Math.max(96, timeline.width() / 2), timeline.y() + timeline.height() - 12, theme.muted(), false);
+        Component durationText = Component.translatable("screen.cbc_stratagems.editor.duration", formatTicks(duration));
+        graphics.drawString(this.font, durationText, timeline.x() + 6, timeline.y() + timeline.height() - 12, theme.muted(), false);
+        int hintOffset = Math.max(14 + font.width(durationText), timeline.width() / 2);
+        drawClipped(graphics, Component.translatable("screen.cbc_stratagems.editor.timeline_hint"), timeline.x() + hintOffset,
+                timeline.y() + timeline.height() - 12, timeline.width() - hintOffset - 4, theme.muted());
     }
 
     private void renderPlane(GuiGraphics graphics, Rect plane, ScreenTheme theme) {
@@ -535,15 +635,15 @@ public final class StratagemEditorScreen extends StratagemScreen {
         switch (targeting.type()) {
             case PRECISE -> {
                 graphics.fill(centerX - 2, centerY - 2, centerX + 3, centerY + 3, theme.accent());
-                graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.plane_none"), plane.x() + 6, plane.y() + plane.height() - 12, theme.muted(), false);
+                drawClipped(graphics, Component.translatable("screen.cbc_stratagems.editor.plane_none"), plane.x() + 6, plane.y() + plane.height() - 12, plane.width() - 12, theme.muted());
             }
             case RANDOM_AREA -> {
                 drawCircle(graphics, centerX, centerY, plane, targeting.radius(), theme.accent());
-                graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.plane_hint"), plane.x() + 6, plane.y() + plane.height() - 12, theme.muted(), false);
+                drawClipped(graphics, Component.translatable("screen.cbc_stratagems.editor.plane_hint"), plane.x() + 6, plane.y() + plane.height() - 12, plane.width() - 12, theme.muted());
             }
             case AUTO_LOCK -> {
                 drawCircle(graphics, centerX, centerY, plane, targeting.lockRadius(), theme.accent());
-                graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.plane_hint"), plane.x() + 6, plane.y() + plane.height() - 12, theme.muted(), false);
+                drawClipped(graphics, Component.translatable("screen.cbc_stratagems.editor.plane_hint"), plane.x() + 6, plane.y() + plane.height() - 12, plane.width() - 12, theme.muted());
             }
             case VECTOR_PATH -> {
                 int startX = planeX(plane, targeting.startOffsetX());
@@ -553,7 +653,13 @@ public final class StratagemEditorScreen extends StratagemScreen {
                 drawLine(graphics, startX, startY, endX, endY, theme.muted());
                 graphics.fill(startX - 2, startY - 2, startX + 3, startY + 3, theme.accent());
                 graphics.fill(endX - 2, endY - 2, endX + 3, endY + 3, theme.text());
-                graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.plane_hint"), plane.x() + 6, plane.y() + plane.height() - 12, theme.muted(), false);
+                if (previewVolley != selectedVolley()) updatePathPreview(selectedVolley(), targeting);
+                for (Vec3 offset : pathPreview) {
+                    int x = planeX(plane, offset.x);
+                    int y = planeY(plane, offset.z);
+                    graphics.fill(x - 1, y - 1, x + 2, y + 2, theme.accent());
+                }
+                drawClipped(graphics, Component.translatable("screen.cbc_stratagems.editor.plane_hint"), plane.x() + 6, plane.y() + plane.height() - 12, plane.width() - 12, theme.muted());
             }
         }
         if (targeting.relativeToThrower()) {
@@ -562,8 +668,16 @@ public final class StratagemEditorScreen extends StratagemScreen {
         }
     }
 
+    private void updatePathPreview(StratagemFireEntry volley, StratagemTargetingSpec targeting) {
+        previewVolley = volley;
+        pathPreview = StratagemFireSchedule.schedule(new StratagemFirePlan(List.of(volley))).stream()
+                .map(shot -> targeting.vectorPathOffset(shot.shotIndex(), shot.shotCount(), shot.elapsedVolleyTicks()))
+                .distinct()
+                .toList();
+    }
+
     private void drawCircle(GuiGraphics graphics, int centerX, int centerY, Rect plane, double radius, int color) {
-        double pixelRadius = radius / PLANE_RANGE * (plane.width() / 2.0D - 8.0D);
+        double pixelRadius = radius / planeRange() * (plane.width() / 2.0D - 8.0D);
         for (int i = 0; i < 48; i++) {
             double angle = Math.PI * 2.0D * i / 48;
             int dotX = centerX + (int)Math.round(Math.cos(angle) * pixelRadius);
@@ -588,33 +702,33 @@ public final class StratagemEditorScreen extends StratagemScreen {
         StratagemFireEntry volley = selectedVolley();
         int x = layout.rightX() + 8;
         int width = RIGHT_WIDTH - 16;
-        int rowY = layout.top() + 8 - rightScroll;
+        int rowY = layout.top() + 8;
 
         rightRows.add(Row.header(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.section.projectile")));
         rowY += ROW_HEIGHT;
         rightRows.add(Row.select(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.id"), shortId(volley.projectileStack().id()),
                 () -> openDropdown(DropdownTarget.PROJECTILE)));
         rowY += ROW_HEIGHT;
-        rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.count"), Integer.toString(volley.projectileStack().count()),
-                () -> stepProjectileCount(-1), () -> stepProjectileCount(1)));
+        rightRows.add(Row.numeric(x, rowY, width, "field.count",
+                EditorNumericField.integer(1, maxCount(volley.projectileStack().id()), 1, () -> selectedVolley().projectileStack().count(), this::setProjectileCount)));
         rowY += ROW_HEIGHT;
 
         rightRows.add(Row.header(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.section.timing")));
         rowY += ROW_HEIGHT;
-        rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.start"), volley.startTicks() + "t",
-                () -> stepStart(-10), () -> stepStart(10)));
+        rightRows.add(Row.numeric(x, rowY, width, "field.start", volley.startTicks() + "t",
+                EditorNumericField.integer(0, MAX_START_TICKS, 10, () -> selectedVolley().startTicks(), this::setStart)));
         rowY += ROW_HEIGHT;
-        rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.shots"), Integer.toString(volley.shots()),
-                () -> stepShots(-1), () -> stepShots(1)));
+        rightRows.add(Row.numeric(x, rowY, width, "field.shots",
+                EditorNumericField.integer(1, 256, 1, () -> selectedVolley().shots(), this::setShots)));
         rowY += ROW_HEIGHT;
-        rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.interval"), volley.shotIntervalTicks() + "t",
-                () -> stepInterval(-5), () -> stepInterval(5)));
+        rightRows.add(Row.numeric(x, rowY, width, "field.interval", volley.shotIntervalTicks() + "t",
+                EditorNumericField.integer(0, 6000, 5, () -> selectedVolley().shotIntervalTicks(), this::setInterval)));
         rowY += ROW_HEIGHT;
-        rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.repeat"), Integer.toString(volley.repeat()),
-                () -> stepRepeat(-1), () -> stepRepeat(1)));
+        rightRows.add(Row.numeric(x, rowY, width, "field.repeat",
+                EditorNumericField.integer(1, 64, 1, () -> selectedVolley().repeat(), this::setRepeat)));
         rowY += ROW_HEIGHT;
-        rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.repeat_interval"), volley.repeatIntervalTicks() + "t",
-                () -> stepRepeatInterval(-20), () -> stepRepeatInterval(20)));
+        rightRows.add(Row.numeric(x, rowY, width, "field.repeat_interval", volley.repeatIntervalTicks() + "t",
+                EditorNumericField.integer(0, 6000, 20, () -> selectedVolley().repeatIntervalTicks(), this::setRepeatInterval)));
         rowY += ROW_HEIGHT;
 
         rightRows.add(Row.header(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.section.targeting")));
@@ -628,20 +742,33 @@ public final class StratagemEditorScreen extends StratagemScreen {
         rowY += ROW_HEIGHT;
         switch (targeting.type()) {
             case RANDOM_AREA -> {
-                rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.radius"), formatDecimal(targeting.radius()),
-                        () -> stepRadius(-2.0D), () -> stepRadius(2.0D)));
+                rightRows.add(Row.numeric(x, rowY, width, "field.radius",
+                        EditorNumericField.decimal(0, 512, 2, () -> selectedVolley().targeting().radius(), this::setRadius)));
                 rowY += ROW_HEIGHT;
             }
             case AUTO_LOCK -> {
-                rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.lock_radius"), formatDecimal(targeting.lockRadius()),
-                        () -> stepLockRadius(-2.0D), () -> stepLockRadius(2.0D)));
+                rightRows.add(Row.numeric(x, rowY, width, "field.lock_radius",
+                        EditorNumericField.decimal(1, 512, 2, () -> selectedVolley().targeting().lockRadius(), this::setLockRadius)));
                 rowY += ROW_HEIGHT;
                 rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.hostile_only"), enabledText(targeting.hostileOnly()),
                         this::toggleHostile, this::toggleHostile));
                 rowY += ROW_HEIGHT;
             }
             case VECTOR_PATH -> {
-                rightRows.add(Row.hint(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.vector_hint")));
+                rightRows.add(Row.numeric(x, rowY, width, "field.start_x",
+                        EditorNumericField.decimal(-512, 512, 1, () -> selectedVolley().targeting().startOffsetX(), this::setStartOffsetX)));
+                rowY += ROW_HEIGHT;
+                rightRows.add(Row.numeric(x, rowY, width, "field.start_z",
+                        EditorNumericField.decimal(-512, 512, 1, () -> selectedVolley().targeting().startOffsetZ(), this::setStartOffsetZ)));
+                rowY += ROW_HEIGHT;
+                rightRows.add(Row.numeric(x, rowY, width, "field.end_x",
+                        EditorNumericField.decimal(-512, 512, 1, () -> selectedVolley().targeting().endOffsetX(), this::setEndOffsetX)));
+                rowY += ROW_HEIGHT;
+                rightRows.add(Row.numeric(x, rowY, width, "field.end_z",
+                        EditorNumericField.decimal(-512, 512, 1, () -> selectedVolley().targeting().endOffsetZ(), this::setEndOffsetZ)));
+                rowY += ROW_HEIGHT;
+                rightRows.add(Row.numeric(x, rowY, width, "field.path_speed",
+                        EditorNumericField.formatPathSpeed(targeting.pathSpeed()).getString(), pathSpeedField));
                 rowY += ROW_HEIGHT;
             }
             case PRECISE -> {
@@ -660,67 +787,76 @@ public final class StratagemEditorScreen extends StratagemScreen {
             rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.relative_to_thrower"),
                     enabledText(trajectory.relativeToThrower()), this::toggleRelativeTrajectory, this::toggleRelativeTrajectory));
             rowY += ROW_HEIGHT;
-            rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.bearing"), formatDecimal(trajectory.spawnBearingDegrees()),
-                    () -> stepBearing(-5.0D), () -> stepBearing(5.0D)));
+            rightRows.add(Row.numeric(x, rowY, width, "field.bearing",
+                    EditorNumericField.bearing(() -> selectedVolley().trajectory().spawnBearingDegrees(), this::setBearing)));
             rowY += ROW_HEIGHT;
-            rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.distance"), formatDecimal(trajectory.spawnDistance()),
-                    () -> stepDistance(-4.0D), () -> stepDistance(4.0D)));
+            rightRows.add(Row.numeric(x, rowY, width, "field.distance",
+                    EditorNumericField.decimal(0, 512, 4, () -> selectedVolley().trajectory().spawnDistance(), this::setDistance)));
             rowY += ROW_HEIGHT;
         } else {
-            rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.search_radius"), formatDecimal(trajectory.searchRadius()),
-                    () -> stepSearchRadius(-4.0D), () -> stepSearchRadius(4.0D)));
+            rightRows.add(Row.numeric(x, rowY, width, "field.search_radius",
+                    EditorNumericField.decimal(0, 512, 4, () -> selectedVolley().trajectory().searchRadius(), this::setSearchRadius)));
             rowY += ROW_HEIGHT;
-            rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.min_elevation"), formatDecimal(trajectory.minElevationDegrees()),
-                    () -> stepMinElevation(-5.0D), () -> stepMinElevation(5.0D)));
+            rightRows.add(Row.numeric(x, rowY, width, "field.min_elevation",
+                    EditorNumericField.decimal(1, 89, 5, () -> selectedVolley().trajectory().minElevationDegrees(), this::setMinElevation)));
+            rowY += ROW_HEIGHT;
+            rightRows.add(Row.numeric(x, rowY, width, "field.bearing_steps",
+                    EditorNumericField.integer(1, 64, 1, () -> selectedVolley().trajectory().bearingSteps(), this::setBearingSteps)));
+            rowY += ROW_HEIGHT;
+            rightRows.add(Row.numeric(x, rowY, width, "field.radius_steps",
+                    EditorNumericField.integer(1, 16, 1, () -> selectedVolley().trajectory().radiusSteps(), this::setRadiusSteps)));
             rowY += ROW_HEIGHT;
         }
-        rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.max_obstruction"), Integer.toString(trajectory.maxObstructionBlocks()),
-                () -> stepObstruction(-1), () -> stepObstruction(1)));
+        rightRows.add(Row.numeric(x, rowY, width, "field.max_obstruction",
+                EditorNumericField.integer(0, 512, 1, () -> selectedVolley().trajectory().maxObstructionBlocks(), this::setObstruction)));
         rowY += ROW_HEIGHT;
 
         rightRows.add(Row.header(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.section.launch")));
         rowY += ROW_HEIGHT;
         StratagemLaunchSpec launch = volley.launch();
-        rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.spawn_height"), Integer.toString(launch.spawnHeight()),
-                () -> stepSpawnHeight(-8), () -> stepSpawnHeight(8)));
+        rightRows.add(Row.numeric(x, rowY, width, "field.spawn_height",
+                EditorNumericField.integer(1, 512, 8, () -> selectedVolley().launch().spawnHeight(), this::setSpawnHeight)));
         rowY += ROW_HEIGHT;
-        rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.power"), formatDecimal(launch.power()),
-                () -> stepPower(-0.5F), () -> stepPower(0.5F)));
+        rightRows.add(Row.numeric(x, rowY, width, "field.power",
+                EditorNumericField.decimal(0.5, 128, 0.5, () -> selectedVolley().launch().power(), this::setPower)));
         rowY += ROW_HEIGHT;
-        rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.spread"), formatDecimal(launch.spread()),
-                () -> stepSpread(-0.05F), () -> stepSpread(0.05F)));
+        rightRows.add(Row.numeric(x, rowY, width, "field.spread",
+                EditorNumericField.decimal(0, 32, 0.05, () -> selectedVolley().launch().spread(), this::setSpread)));
         rowY += ROW_HEIGHT;
-        rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.spawn_scatter"), formatDecimal(launch.spawnScatter()),
-                () -> stepSpawnScatter(-1.0D), () -> stepSpawnScatter(1.0D)));
+        rightRows.add(Row.numeric(x, rowY, width, "field.spawn_scatter",
+                EditorNumericField.decimal(0, 512, 1, () -> selectedVolley().launch().spawnScatter(), this::setSpawnScatter)));
         rowY += ROW_HEIGHT;
 
         int contentTop = layout.top() + 4;
         int contentBottom = layout.bottom() - 4;
-        int contentHeight = rowY - (layout.top() + 8 - rightScroll);
-        rightScroll = Mth.clamp(rightScroll, 0, Math.max(0, contentHeight - (contentBottom - contentTop)));
-        graphics.enableScissor(layout.rightX(), contentTop, layout.rightX() + RIGHT_WIDTH, contentBottom);
+        maxRightScroll = Math.max(0, rowY - contentBottom);
+        rightScroll = Math.min(rightScroll, maxRightScroll);
+        scissor(graphics, layout.rightX(), contentTop, layout.rightX() + RIGHT_WIDTH, contentBottom);
+        graphics.pose().pushPose();
+        graphics.pose().translate(0, -rightScroll, 0);
         for (Row row : rightRows) {
-            row.render(graphics, this.font, theme, mouseX, mouseY);
+            row.render(graphics, this.font, theme, mouseX, mouseY + rightScroll);
         }
+        graphics.pose().popPose();
         graphics.disableScissor();
     }
 
     private void renderBottomBar(GuiGraphics graphics, Layout layout, ScreenTheme theme) {
-        int errorX = layout.leftX() + 300;
+        int errorX = backButton.getRight() + 8;
         int y = layout.bottom() + 8;
-        int maxWidth = this.width - MARGIN - errorX;
+        int maxWidth = contentWidth() - MARGIN - errorX;
         for (int i = 0; i < Math.min(2, saveErrors.size()); i++) {
             drawClipped(graphics, saveErrors.get(i), errorX, y + 2 + i * 10, maxWidth, theme.danger());
         }
     }
 
     private void renderConfirmOverlay(GuiGraphics graphics, ScreenTheme theme) {
-        graphics.fill(0, 0, this.width, this.height, 0xC0000000);
+        graphics.fill(0, 0, contentWidth(), contentHeight(), 0xC0000000);
         int panelWidth = 220;
-        int panelX = (this.width - panelWidth) / 2;
-        int panelY = this.height / 2 - 24;
+        int panelX = (contentWidth() - panelWidth) / 2;
+        int panelY = contentHeight() / 2 - 24;
         graphics.fill(panelX, panelY, panelX + panelWidth, panelY + 56, theme.panel());
-        graphics.drawCenteredString(this.font, Component.translatable("screen.cbc_stratagems.editor.confirm_exit"), this.width / 2, panelY + 8, theme.text());
+        graphics.drawCenteredString(this.font, Component.translatable("screen.cbc_stratagems.editor.confirm_exit"), contentWidth() / 2, panelY + 8, theme.text());
     }
 
     // ---------------------------------------------------------------- 交互行为
@@ -732,6 +868,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
         boolean mainVisible = !confirmingExit;
         nameBox.visible = mainVisible;
         iconBox.visible = mainVisible;
+        idBox.visible = mainVisible;
         for (EditBox box : stripBoxes) {
             box.visible = mainVisible;
         }
@@ -757,7 +894,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
     private void addVolley() {
         flushSelectedBoxes();
         StratagemFireEntry selected = selectedVolley();
-        volleys.add(selected.withTiming(selected.startTicks() + 20, selected.shots(), selected.shotIntervalTicks(), selected.repeat(), selected.repeatIntervalTicks()));
+        volleys.add(selected.withTiming(Math.min(MAX_START_TICKS, selected.startTicks() + 20), selected.shots(), selected.shotIntervalTicks(), selected.repeat(), selected.repeatIntervalTicks()));
         selectedVolley = volleys.size() - 1;
         loadBoxesFromVolley(selectedVolley());
         dirty = true;
@@ -796,20 +933,15 @@ public final class StratagemEditorScreen extends StratagemScreen {
     }
 
     private void updatePlaneDrag(double mouseX, double mouseY, Rect plane) {
-        double offsetX = Mth.clamp((mouseX - (plane.x() + plane.width() / 2.0D)) / (plane.width() / 2.0D - 8.0D) * PLANE_RANGE, -PLANE_RANGE, PLANE_RANGE);
-        double offsetZ = Mth.clamp((mouseY - (plane.y() + plane.height() / 2.0D)) / (plane.height() / 2.0D - 8.0D) * PLANE_RANGE, -PLANE_RANGE, PLANE_RANGE);
+        double offsetX = Mth.clamp((mouseX - (plane.x() + plane.width() / 2.0D)) / (plane.width() / 2.0D - 8.0D) * dragPlaneRange, -dragPlaneRange, dragPlaneRange);
+        double offsetZ = Mth.clamp((mouseY - (plane.y() + plane.height() / 2.0D)) / (plane.height() / 2.0D - 8.0D) * dragPlaneRange, -dragPlaneRange, dragPlaneRange);
         StratagemTargetingSpec targeting = selectedVolley().targeting();
         switch (targeting.type()) {
             case RANDOM_AREA -> updateTargeting(spec -> withRadius(spec, Math.hypot(offsetX, offsetZ)));
             case AUTO_LOCK -> updateTargeting(spec -> withLockRadius(spec, Math.hypot(offsetX, offsetZ)));
-            case VECTOR_PATH -> updateTargeting(spec -> {
-                double startDistance = Math.hypot(offsetX - spec.startOffsetX(), offsetZ - spec.startOffsetZ());
-                double endDistance = Math.hypot(offsetX - spec.endOffsetX(), offsetZ - spec.endOffsetZ());
-                if (startDistance <= endDistance) {
-                    return new StratagemTargetingSpec(spec.type(), spec.mode(), spec.distribution(), spec.radius(), offsetX, offsetZ, spec.endOffsetX(), spec.endOffsetZ(), spec.lockRadius(), spec.hostileOnly(), spec.relativeToThrower());
-                }
-                return new StratagemTargetingSpec(spec.type(), spec.mode(), spec.distribution(), spec.radius(), spec.startOffsetX(), spec.startOffsetZ(), offsetX, offsetZ, spec.lockRadius(), spec.hostileOnly(), spec.relativeToThrower());
-            });
+            case VECTOR_PATH -> updateTargeting(spec -> draggingStartPoint
+                    ? withOffsets(spec, offsetX, offsetZ, spec.endOffsetX(), spec.endOffsetZ())
+                    : withOffsets(spec, spec.startOffsetX(), spec.startOffsetZ(), offsetX, offsetZ));
             case PRECISE -> {
             }
         }
@@ -981,13 +1113,13 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
     // ---------------------------------------------------------------- 字段步进
 
-    private void stepCooldown(int delta) {
-        cooldownTicks = Mth.clamp(cooldownTicks + delta, 0L, 72000L);
+    private void setCooldown(int value) {
+        cooldownTicks = value;
         dirty = true;
     }
 
-    private void stepCountdown(int delta) {
-        countdownTicks = Mth.clamp(countdownTicks + delta, 0, 72000);
+    private void setCountdown(int value) {
+        countdownTicks = value;
         dirty = true;
     }
 
@@ -1027,14 +1159,14 @@ public final class StratagemEditorScreen extends StratagemScreen {
         dropdownFilterBox.setY(bounds.y() + 8);
         dropdownFilterBox.visible = true;
         dropdownFilterBox.setValue("");
-        dropdownFilterBox.setFocused(true);
+        setFocused(dropdownFilterBox);
         refilterDropdown();
     }
 
     private void closeDropdown() {
         dropdownOpen = false;
         dropdownFilterBox.visible = false;
-        dropdownFilterBox.setFocused(false);
+        setFocused(null);
     }
 
     private void refilterDropdown() {
@@ -1050,8 +1182,8 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
     private Rect dropdownBounds() {
         int width = 240;
-        int height = Math.min(200, this.height - 50);
-        return new Rect((this.width - width) / 2, (this.height - height) / 2, width, height);
+        int height = Math.min(200, contentHeight() - 50);
+        return new Rect((contentWidth() - width) / 2, (contentHeight() - height) / 2, width, height);
     }
 
     private void handleDropdownClick(double mouseX, double mouseY) {
@@ -1073,7 +1205,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
     private void selectDropdownEntry(DropdownEntry entry) {
         switch (dropdownTarget) {
-            case PROJECTILE -> updateProjectile(spec -> new StratagemProjectileStackSpec(entry.value(), spec.count(), spec.fuze(), spec.tracer(), spec.fluid()));
+            case PROJECTILE -> updateProjectile(spec -> new StratagemProjectileStackSpec(entry.value(), Mth.clamp(spec.count(), 1, maxCount(entry.value())), spec.fuze(), spec.tracer(), spec.fluid()));
             case FUZE -> {
                 fuzeId = entry.value();
                 flushSelectedBoxes();
@@ -1095,7 +1227,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
     private void renderDropdown(GuiGraphics graphics, ScreenTheme theme, int mouseX, int mouseY, float partialTick) {
         Rect bounds = dropdownBounds();
-        graphics.fill(0, 0, this.width, this.height, 0xC0000000);
+        graphics.fill(0, 0, contentWidth(), contentHeight(), 0xC0000000);
         graphics.fill(bounds.x(), bounds.y(), bounds.x() + bounds.width(), bounds.y() + bounds.height(), theme.panel());
 
         int rowHeight = 18;
@@ -1103,7 +1235,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
         int listBottom = bounds.y() + bounds.height() - 8;
         dropdownScroll = Mth.clamp(dropdownScroll, 0, Math.max(0, dropdownEntries.size() * rowHeight - (listBottom - listTop)));
 
-        graphics.enableScissor(bounds.x(), listTop, bounds.x() + bounds.width(), listBottom);
+        scissor(graphics, bounds.x(), listTop, bounds.x() + bounds.width(), listBottom);
         int rowY = listTop - dropdownScroll;
         for (DropdownEntry entry : dropdownEntries) {
             if (rowY + rowHeight >= listTop && rowY <= listBottom) {
@@ -1134,28 +1266,32 @@ public final class StratagemEditorScreen extends StratagemScreen {
                 .map(ItemStack::new);
     }
 
-    private void stepProjectileCount(int delta) {
-        updateProjectile(spec -> new StratagemProjectileStackSpec(spec.id(), Mth.clamp(spec.count() + delta, 1, 64), spec.fuze(), spec.tracer(), spec.fluid()));
+    private static int maxCount(ResourceLocation itemId) {
+        return BuiltInRegistries.ITEM.getOptional(itemId).map(Item::getDefaultMaxStackSize).orElse(64);
     }
 
-    private void stepStart(int delta) {
-        updateSelected(entry -> entry.withTiming(Mth.clamp(entry.startTicks() + delta, 0, MAX_START_TICKS), entry.shots(), entry.shotIntervalTicks(), entry.repeat(), entry.repeatIntervalTicks()));
+    private void setProjectileCount(int value) {
+        updateProjectile(spec -> new StratagemProjectileStackSpec(spec.id(), value, spec.fuze(), spec.tracer(), spec.fluid()));
     }
 
-    private void stepShots(int delta) {
-        updateSelected(entry -> entry.withTiming(entry.startTicks(), Mth.clamp(entry.shots() + delta, 1, 256), entry.shotIntervalTicks(), entry.repeat(), entry.repeatIntervalTicks()));
+    private void setStart(int value) {
+        updateSelected(entry -> entry.withTiming(value, entry.shots(), entry.shotIntervalTicks(), entry.repeat(), entry.repeatIntervalTicks()));
     }
 
-    private void stepInterval(int delta) {
-        updateSelected(entry -> entry.withTiming(entry.startTicks(), entry.shots(), Mth.clamp(entry.shotIntervalTicks() + delta, 0, 6000), entry.repeat(), entry.repeatIntervalTicks()));
+    private void setShots(int value) {
+        updateSelected(entry -> entry.withTiming(entry.startTicks(), value, entry.shotIntervalTicks(), entry.repeat(), entry.repeatIntervalTicks()));
     }
 
-    private void stepRepeat(int delta) {
-        updateSelected(entry -> entry.withTiming(entry.startTicks(), entry.shots(), entry.shotIntervalTicks(), Mth.clamp(entry.repeat() + delta, 1, 64), entry.repeatIntervalTicks()));
+    private void setInterval(int value) {
+        updateSelected(entry -> entry.withTiming(entry.startTicks(), entry.shots(), value, entry.repeat(), entry.repeatIntervalTicks()));
     }
 
-    private void stepRepeatInterval(int delta) {
-        updateSelected(entry -> entry.withTiming(entry.startTicks(), entry.shots(), entry.shotIntervalTicks(), entry.repeat(), Mth.clamp(entry.repeatIntervalTicks() + delta, 0, 6000)));
+    private void setRepeat(int value) {
+        updateSelected(entry -> entry.withTiming(entry.startTicks(), entry.shots(), entry.shotIntervalTicks(), value, entry.repeatIntervalTicks()));
+    }
+
+    private void setRepeatInterval(int value) {
+        updateSelected(entry -> entry.withTiming(entry.startTicks(), entry.shots(), entry.shotIntervalTicks(), entry.repeat(), value));
     }
 
     private void cycleTargeting(int direction) {
@@ -1172,36 +1308,57 @@ public final class StratagemEditorScreen extends StratagemScreen {
                 spec.endOffsetX(),
                 spec.endOffsetZ(),
                 spec.lockRadius(),
-                spec.hostileOnly(), spec.relativeToThrower()
+                spec.hostileOnly(), spec.relativeToThrower(), spec.pathSpeed()
         ));
     }
 
-    private void stepRadius(double delta) {
-        updateTargeting(spec -> withRadius(spec, spec.radius() + delta));
+    private void setRadius(double value) {
+        updateTargeting(spec -> withRadius(spec, value));
     }
 
     private static StratagemTargetingSpec withRadius(StratagemTargetingSpec spec, double radius) {
         return new StratagemTargetingSpec(spec.type(), spec.mode(), spec.distribution(), Mth.clamp(radius, 0.0D, 512.0D),
-                spec.startOffsetX(), spec.startOffsetZ(), spec.endOffsetX(), spec.endOffsetZ(), spec.lockRadius(), spec.hostileOnly(), spec.relativeToThrower());
+                spec.startOffsetX(), spec.startOffsetZ(), spec.endOffsetX(), spec.endOffsetZ(), spec.lockRadius(), spec.hostileOnly(), spec.relativeToThrower(), spec.pathSpeed());
     }
 
-    private void stepLockRadius(double delta) {
-        updateTargeting(spec -> withLockRadius(spec, spec.lockRadius() + delta));
+    private void setLockRadius(double value) {
+        updateTargeting(spec -> withLockRadius(spec, value));
     }
 
     private static StratagemTargetingSpec withLockRadius(StratagemTargetingSpec spec, double lockRadius) {
         return new StratagemTargetingSpec(spec.type(), spec.mode(), spec.distribution(), spec.radius(),
-                spec.startOffsetX(), spec.startOffsetZ(), spec.endOffsetX(), spec.endOffsetZ(), Mth.clamp(lockRadius, 1.0D, 512.0D), spec.hostileOnly(), spec.relativeToThrower());
+                spec.startOffsetX(), spec.startOffsetZ(), spec.endOffsetX(), spec.endOffsetZ(), Mth.clamp(lockRadius, 1.0D, 512.0D), spec.hostileOnly(), spec.relativeToThrower(), spec.pathSpeed());
+    }
+
+    private void setStartOffsetX(double value) {
+        updateTargeting(spec -> withOffsets(spec, value, spec.startOffsetZ(), spec.endOffsetX(), spec.endOffsetZ()));
+    }
+
+    private void setStartOffsetZ(double value) {
+        updateTargeting(spec -> withOffsets(spec, spec.startOffsetX(), value, spec.endOffsetX(), spec.endOffsetZ()));
+    }
+
+    private void setEndOffsetX(double value) {
+        updateTargeting(spec -> withOffsets(spec, spec.startOffsetX(), spec.startOffsetZ(), value, spec.endOffsetZ()));
+    }
+
+    private void setEndOffsetZ(double value) {
+        updateTargeting(spec -> withOffsets(spec, spec.startOffsetX(), spec.startOffsetZ(), spec.endOffsetX(), value));
+    }
+
+    private static StratagemTargetingSpec withOffsets(StratagemTargetingSpec spec, double startX, double startZ, double endX, double endZ) {
+        return new StratagemTargetingSpec(spec.type(), spec.mode(), spec.distribution(), spec.radius(),
+                startX, startZ, endX, endZ, spec.lockRadius(), spec.hostileOnly(), spec.relativeToThrower(), spec.pathSpeed());
     }
 
     private void toggleHostile() {
         updateTargeting(spec -> new StratagemTargetingSpec(spec.type(), spec.mode(), spec.distribution(), spec.radius(),
-                spec.startOffsetX(), spec.startOffsetZ(), spec.endOffsetX(), spec.endOffsetZ(), spec.lockRadius(), !spec.hostileOnly(), spec.relativeToThrower()));
+                spec.startOffsetX(), spec.startOffsetZ(), spec.endOffsetX(), spec.endOffsetZ(), spec.lockRadius(), !spec.hostileOnly(), spec.relativeToThrower(), spec.pathSpeed()));
     }
 
     private void toggleRelativeTargeting() {
         updateTargeting(spec -> new StratagemTargetingSpec(spec.type(), spec.mode(), spec.distribution(), spec.radius(),
-                spec.startOffsetX(), spec.startOffsetZ(), spec.endOffsetX(), spec.endOffsetZ(), spec.lockRadius(), spec.hostileOnly(), !spec.relativeToThrower()));
+                spec.startOffsetX(), spec.startOffsetZ(), spec.endOffsetX(), spec.endOffsetZ(), spec.lockRadius(), spec.hostileOnly(), !spec.relativeToThrower(), spec.pathSpeed()));
     }
 
     private void toggleRelativeTrajectory() {
@@ -1217,54 +1374,78 @@ public final class StratagemEditorScreen extends StratagemScreen {
                 spec.searchRadius(), spec.minElevationDegrees(), spec.bearingSteps(), spec.radiusSteps(), spec.relativeToThrower()));
     }
 
-    private void stepBearing(double delta) {
-        updateTrajectory(spec -> new StratagemTrajectorySpec(spec.mode(), spec.maxObstructionBlocks(), (spec.spawnBearingDegrees() + delta + 360.0D) % 360.0D, spec.spawnDistance(),
+    private void setBearing(double value) {
+        updateTrajectory(spec -> new StratagemTrajectorySpec(spec.mode(), spec.maxObstructionBlocks(), value, spec.spawnDistance(),
                 spec.searchRadius(), spec.minElevationDegrees(), spec.bearingSteps(), spec.radiusSteps(), spec.relativeToThrower()));
     }
 
-    private void stepDistance(double delta) {
-        updateTrajectory(spec -> new StratagemTrajectorySpec(spec.mode(), spec.maxObstructionBlocks(), spec.spawnBearingDegrees(), Mth.clamp(spec.spawnDistance() + delta, 0.0D, 512.0D),
+    private void setDistance(double value) {
+        updateTrajectory(spec -> new StratagemTrajectorySpec(spec.mode(), spec.maxObstructionBlocks(), spec.spawnBearingDegrees(), value,
                 spec.searchRadius(), spec.minElevationDegrees(), spec.bearingSteps(), spec.radiusSteps(), spec.relativeToThrower()));
     }
 
-    private void stepSearchRadius(double delta) {
+    private void setSearchRadius(double value) {
         updateTrajectory(spec -> new StratagemTrajectorySpec(spec.mode(), spec.maxObstructionBlocks(), spec.spawnBearingDegrees(), spec.spawnDistance(),
-                Mth.clamp(spec.searchRadius() + delta, 0.0D, 512.0D), spec.minElevationDegrees(), spec.bearingSteps(), spec.radiusSteps(), spec.relativeToThrower()));
+                value, spec.minElevationDegrees(), spec.bearingSteps(), spec.radiusSteps(), spec.relativeToThrower()));
     }
 
-    private void stepMinElevation(double delta) {
+    private void setMinElevation(double value) {
         updateTrajectory(spec -> new StratagemTrajectorySpec(spec.mode(), spec.maxObstructionBlocks(), spec.spawnBearingDegrees(), spec.spawnDistance(),
-                spec.searchRadius(), Mth.clamp(spec.minElevationDegrees() + delta, 1.0D, 89.0D), spec.bearingSteps(), spec.radiusSteps(), spec.relativeToThrower()));
+                spec.searchRadius(), value, spec.bearingSteps(), spec.radiusSteps(), spec.relativeToThrower()));
     }
 
-    private void stepObstruction(int delta) {
-        updateTrajectory(spec -> new StratagemTrajectorySpec(spec.mode(), Mth.clamp(spec.maxObstructionBlocks() + delta, 0, 512), spec.spawnBearingDegrees(), spec.spawnDistance(),
+    private void setBearingSteps(int value) {
+        updateTrajectory(spec -> new StratagemTrajectorySpec(spec.mode(), spec.maxObstructionBlocks(), spec.spawnBearingDegrees(), spec.spawnDistance(),
+                spec.searchRadius(), spec.minElevationDegrees(), value, spec.radiusSteps(), spec.relativeToThrower()));
+    }
+
+    private void setRadiusSteps(int value) {
+        updateTrajectory(spec -> new StratagemTrajectorySpec(spec.mode(), spec.maxObstructionBlocks(), spec.spawnBearingDegrees(), spec.spawnDistance(),
+                spec.searchRadius(), spec.minElevationDegrees(), spec.bearingSteps(), value, spec.relativeToThrower()));
+    }
+
+    private void setObstruction(int value) {
+        updateTrajectory(spec -> new StratagemTrajectorySpec(spec.mode(), value, spec.spawnBearingDegrees(), spec.spawnDistance(),
                 spec.searchRadius(), spec.minElevationDegrees(), spec.bearingSteps(), spec.radiusSteps(), spec.relativeToThrower()));
     }
 
-    private void stepSpawnHeight(int delta) {
-        updateLaunch(spec -> new StratagemLaunchSpec(Mth.clamp(spec.spawnHeight() + delta, 1, 512), spec.spawnScatter(), spec.power(), spec.spread()));
+    private void setSpawnHeight(int value) {
+        updateLaunch(spec -> new StratagemLaunchSpec(value, spec.spawnScatter(), spec.power(), spec.spread()));
     }
 
-    private void stepPower(float delta) {
-        updateLaunch(spec -> new StratagemLaunchSpec(spec.spawnHeight(), spec.spawnScatter(), Mth.clamp(spec.power() + delta, 0.5F, 128.0F), spec.spread()));
+    private void setPower(double value) {
+        updateLaunch(spec -> new StratagemLaunchSpec(spec.spawnHeight(), spec.spawnScatter(), (float) value, spec.spread()));
     }
 
-    private void stepSpread(float delta) {
-        updateLaunch(spec -> new StratagemLaunchSpec(spec.spawnHeight(), spec.spawnScatter(), spec.power(), Mth.clamp(spec.spread() + delta, 0.0F, 32.0F)));
+    private void setSpread(double value) {
+        updateLaunch(spec -> new StratagemLaunchSpec(spec.spawnHeight(), spec.spawnScatter(), spec.power(), (float) value));
     }
 
-    private void stepSpawnScatter(double delta) {
-        updateLaunch(spec -> new StratagemLaunchSpec(spec.spawnHeight(), Mth.clamp(spec.spawnScatter() + delta, 0.0D, 512.0D), spec.power(), spec.spread()));
+    private void setSpawnScatter(double value) {
+        updateLaunch(spec -> new StratagemLaunchSpec(spec.spawnHeight(), value, spec.power(), spec.spread()));
     }
 
     // ---------------------------------------------------------------- 工具
 
+    private int contentWidth() {
+        return Math.round(width / layoutScale);
+    }
+
+    private int contentHeight() {
+        return Math.round(height / layoutScale);
+    }
+
+    // In 1.21.1 GuiGraphics scissor coordinates are independent of its pose stack.
+    private void scissor(GuiGraphics graphics, int x, int y, int right, int bottom) {
+        graphics.enableScissor(Math.round(x * layoutScale), Math.round(y * layoutScale),
+                Math.round(right * layoutScale), Math.round(bottom * layoutScale));
+    }
+
     private Layout layout() {
         int top = 30;
-        int bottom = this.height - MARGIN - BOTTOM_BAR;
+        int bottom = contentHeight() - MARGIN - BOTTOM_BAR;
         int leftX = MARGIN;
-        int rightX = this.width - MARGIN - RIGHT_WIDTH;
+        int rightX = contentWidth() - MARGIN - RIGHT_WIDTH;
         int centerX = leftX + LEFT_WIDTH + 8;
         int centerWidth = Math.max(160, rightX - centerX - 8);
         return new Layout(top, bottom, leftX, LEFT_WIDTH, centerX, centerWidth, rightX);
@@ -1286,12 +1467,25 @@ public final class StratagemEditorScreen extends StratagemScreen {
         return Math.max(20, StratagemFireSchedule.totalDurationTicks(new StratagemFirePlan(volleys)) + 20);
     }
 
+    private double planeRange() {
+        if (draggingPlane) return dragPlaneRange;
+        var target = selectedVolley().targeting();
+        double extent = switch (target.type()) {
+            case VECTOR_PATH -> Math.max(Math.max(Math.abs(target.startOffsetX()), Math.abs(target.startOffsetZ())),
+                    Math.max(Math.abs(target.endOffsetX()), Math.abs(target.endOffsetZ())));
+            case RANDOM_AREA -> target.radius();
+            case AUTO_LOCK -> target.lockRadius();
+            case PRECISE -> 0;
+        };
+        return Math.max(MIN_PLANE_RANGE, extent);
+    }
+
     private int planeX(Rect plane, double offsetX) {
-        return plane.x() + plane.width() / 2 + (int)Math.round(offsetX / PLANE_RANGE * (plane.width() / 2.0D - 8.0D));
+        return plane.x() + plane.width() / 2 + (int)Math.round(offsetX / planeRange() * (plane.width() / 2.0D - 8.0D));
     }
 
     private int planeY(Rect plane, double offsetZ) {
-        return plane.y() + plane.height() / 2 + (int)Math.round(offsetZ / PLANE_RANGE * (plane.height() / 2.0D - 8.0D));
+        return plane.y() + plane.height() / 2 + (int)Math.round(offsetZ / planeRange() * (plane.height() / 2.0D - 8.0D));
     }
 
     private boolean commandConflicts() {
@@ -1344,14 +1538,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
     }
 
     private String formatTicks(long ticks) {
-        return ticks + "t / " + formatDecimal(ticks / 20.0D) + "s";
-    }
-
-    private String formatDecimal(double value) {
-        if (Math.abs(value - Math.rint(value)) < 0.01D) {
-            return Integer.toString((int)Math.rint(value));
-        }
-        return String.format(Locale.ROOT, "%.1f", value);
+        return ticks + "t / " + EditorNumericField.formatDecimal(ticks / 20.0D) + "s";
     }
 
     private static Optional<Integer> parseOptionalInt(String text) {
@@ -1441,7 +1628,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
     /**
      * 数据驱动的参数行：几何只依赖构造时的 x/y/width 与当前字体，渲染与命中测试共用同一套计算。
      */
-    private record Row(int x, int y, int width, Component label, String value, Runnable minus, Runnable plus, int kind) {
+    private record Row(int x, int y, int width, Component label, String value, Runnable minus, Runnable plus, int kind, EditorNumericField number) {
         private static final int STEPPER = 0;
         private static final int HEADER = 1;
         private static final int HINT = 2;
@@ -1449,20 +1636,29 @@ public final class StratagemEditorScreen extends StratagemScreen {
         private static final int BUTTON_WIDTH = 12;
         private static final int SELECT_WIDTH = 88;
 
+        private static Row numeric(int x, int y, int width, String key, EditorNumericField number) {
+            return numeric(x, y, width, key, EditorNumericField.formatDecimal(number.read().get().doubleValue()), number);
+        }
+
+        private static Row numeric(int x, int y, int width, String key, String value, EditorNumericField number) {
+            return new Row(x, y, width, Component.translatable("screen.cbc_stratagems.editor." + key), value,
+                    () -> number.step(-1), () -> number.step(1), STEPPER, number);
+        }
+
         private static Row header(int x, int y, int width, Component title) {
-            return new Row(x, y, width, title, null, null, null, HEADER);
+            return new Row(x, y, width, title, null, null, null, HEADER, null);
         }
 
         private static Row stepper(int x, int y, int width, Component label, String value, Runnable minus, Runnable plus) {
-            return new Row(x, y, width, label, value, minus, plus, STEPPER);
+            return new Row(x, y, width, label, value, minus, plus, STEPPER, null);
         }
 
         private static Row hint(int x, int y, int width, Component text) {
-            return new Row(x, y, width, text, null, null, null, HINT);
+            return new Row(x, y, width, text, null, null, null, HINT, null);
         }
 
         private static Row select(int x, int y, int width, Component label, String value, Runnable onClick) {
-            return new Row(x, y, width, label, value, onClick, null, SELECT);
+            return new Row(x, y, width, label, value, onClick, null, SELECT, null);
         }
 
         private void render(GuiGraphics graphics, Font font, ScreenTheme theme, int mouseX, int mouseY) {
@@ -1474,7 +1670,8 @@ public final class StratagemEditorScreen extends StratagemScreen {
                 graphics.drawString(font, label, x, y + 4, theme.muted(), false);
                 return;
             }
-            graphics.drawString(font, label, x, y + 4, theme.muted(), false);
+            int labelWidth = (kind == SELECT ? x + width - SELECT_WIDTH : minusX(font)) - x - 2;
+            graphics.drawString(font, font.plainSubstrByWidth(label.getString(), Math.max(0, labelWidth)), x, y + 4, theme.muted(), false);
             if (kind == SELECT) {
                 int selectX = x + width - SELECT_WIDTH;
                 boolean hovered = mouseX >= selectX && mouseX < x + width && mouseY >= y + 2 && mouseY < y + 14;
@@ -1483,7 +1680,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
                 graphics.drawCenteredString(font, clipped, selectX + SELECT_WIDTH / 2, y + 4, theme.text());
                 return;
             }
-            int plusX = plusX(font);
+            int plusX = plusX();
             int minusX = minusX(font);
             boolean minusHovered = inRegion(mouseX, mouseY, minusX);
             boolean plusHovered = inRegion(mouseX, mouseY, plusX);
@@ -1491,10 +1688,21 @@ public final class StratagemEditorScreen extends StratagemScreen {
             graphics.fill(plusX, y + 2, plusX + BUTTON_WIDTH, y + 14, plusHovered ? theme.selected() : theme.panelLight());
             graphics.drawCenteredString(font, "-", minusX + BUTTON_WIDTH / 2, y + 4, theme.text());
             graphics.drawCenteredString(font, "+", plusX + BUTTON_WIDTH / 2, y + 4, theme.text());
-            graphics.drawCenteredString(font, value, minusX + BUTTON_WIDTH + (plusX - minusX - BUTTON_WIDTH) / 2, y + 4, theme.text());
+            Rect bounds = valueBounds(font);
+            if (number != null) {
+                graphics.fill(bounds.x(), bounds.y(), bounds.x() + bounds.width(), bounds.y() + bounds.height(),
+                        bounds.contains(mouseX, mouseY) ? theme.hovered() : theme.panelLight());
+            }
+            graphics.drawCenteredString(font, font.plainSubstrByWidth(value, bounds.width() - 2), bounds.x() + bounds.width() / 2, y + 4, theme.text());
         }
 
-        private boolean click(double mouseX, double mouseY, Font font) {
+        private Rect valueBounds(Font font) {
+            int left = minusX(font) + BUTTON_WIDTH + 1;
+            return new Rect(left, y + 2, plusX() - left - 1, 12);
+        }
+
+        private boolean click(double mouseX, double mouseY, StratagemEditorScreen screen, boolean right) {
+            Font font = screen.font;
             if (kind == SELECT) {
                 if (mouseX >= x + width - SELECT_WIDTH && mouseX < x + width && mouseY >= y + 2 && mouseY < y + 14) {
                     minus.run();
@@ -1505,23 +1713,29 @@ public final class StratagemEditorScreen extends StratagemScreen {
             if (kind != STEPPER || mouseY < y + 2 || mouseY >= y + 14) {
                 return false;
             }
+            if (number != null && valueBounds(font).contains(mouseX, mouseY)) {
+                screen.beginInlineEdit(this, right);
+                return true;
+            }
             if (inRegion(mouseX, mouseY, minusX(font))) {
                 minus.run();
                 return true;
             }
-            if (inRegion(mouseX, mouseY, plusX(font))) {
+            if (inRegion(mouseX, mouseY, plusX())) {
                 plus.run();
                 return true;
             }
             return false;
         }
 
-        private int plusX(Font font) {
+        private int plusX() {
             return x + width - BUTTON_WIDTH;
         }
 
         private int minusX(Font font) {
-            return plusX(font) - 2 - font.width(value) - 6 - BUTTON_WIDTH;
+            int valueWidth = number == null ? Math.min(width - 2 * BUTTON_WIDTH - 18, font.width(value) + 6)
+                    : Math.clamp(font.width(value) + 6, 40, 94);
+            return plusX() - 2 - valueWidth - BUTTON_WIDTH;
         }
 
         private boolean inRegion(double mouseX, double mouseY, int regionX) {

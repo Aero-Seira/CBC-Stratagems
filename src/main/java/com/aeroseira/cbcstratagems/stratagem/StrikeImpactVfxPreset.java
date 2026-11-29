@@ -4,7 +4,7 @@ import java.util.List;
 
 public enum StrikeImpactVfxPreset {
     HEAVY(2, .84f, 11, 34, 32, 0, 176, 96, 35, 6, "heavy", "380mm"),
-    SUPER_HEAVY(1, .96f, 16, 56, 48, 15, 200, 96, 72, 10, "super_heavy", "500kg"),
+    SUPER_HEAVY(1, .96f, 20, 68, 58, 18, 200, 96, 72, 10, "super_heavy", "500kg"),
     FISSION(4, 1f, 34, 120, 94, 68, 420, 220, 156, 360, "fission"),
     FUSION(3, 1f, 46, 150, 116, 88, 540, 280, 208, 450, "fusion", "nuke");
 

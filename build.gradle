@@ -36,6 +36,7 @@ java {
 
 repositories {
     mavenLocal()
+    mavenCentral()
     maven {
         name = 'NeoForge'
         url = 'https://maven.neoforged.net/releases'
@@ -85,8 +86,14 @@ neoForge {
 
         gameTestServer {
             type = 'gameTestServer'
+            // Reproducible heap and worker count for the whole-tick latency fixtures.
+            jvmArguments.addAll '-Xms2g', '-Xmx4g', '-XX:ActiveProcessorCount=8'
+            // Correlate the slowest full tick with JVM pauses in the test server's working directory.
+            jvmArguments.add '-Xlog:gc,safepoint:file=gc.log:time,uptime:filecount=2,filesize=4m'
             gameDirectory = layout.buildDirectory.dir('gameTestServer')
-            systemProperty 'neoforge.enabledGameTestNamespaces', 'minecraft'
+            def filter = providers.gradleProperty('cbcGameTestFilter')
+            systemProperty 'neoforge.enabledGameTestNamespaces', filter.present ? 'cbc_selected' : 'minecraft'
+            if (filter.present) systemProperty 'cbcGameTestFilter', filter.get()
         }
 
         data {
@@ -120,6 +127,10 @@ configurations {
 }
 
 dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testImplementation 'org.mockito:mockito-core:5.15.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+
     implementation("com.rbasamoyai:createbigcannons:${createbigcannons_version}") {
         transitive = false
     }
@@ -166,6 +177,11 @@ neoForge.ideSyncTask generateModMetadata
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    workingDir = layout.buildDirectory.dir('tmp/test').get().asFile
 }
 
 tasks.named('check') {

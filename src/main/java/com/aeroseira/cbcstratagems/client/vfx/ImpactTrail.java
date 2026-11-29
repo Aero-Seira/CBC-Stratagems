@@ -4,7 +4,7 @@ package com.aeroseira.cbcstratagems.client.vfx;
 import com.aeroseira.cbcstratagems.registry.ModParticleTypes;
 import com.aeroseira.cbcstratagems.stratagem.StrikeImpactVfxPreset;
 import java.util.SplittableRandom;
-import net.minecraft.client.Minecraft;
+import net.minecraft.util.Mth;
 
 /**
  * One ejected debris streak and its smoke wake.
@@ -13,36 +13,34 @@ import net.minecraft.client.Minecraft;
 final class ImpactTrail {
     private final int launch, flightTicks, sparkPeriod, sparkPhase, sparkBurst;
     private final double angle, startRadius, startY, speed, lift, drag, bend, widthScale;
-    private final boolean heavy, stone, lands, lofted, initialNuclear;
+    private final boolean conventional, stone, lands, lofted, initialNuclear;
 
     private final double launchLeanHeight;
     private final double wakeWidthScale, wakeLifeScale, heat, burnDuration;
     private final float wakeShade, warmth;
 
-    ImpactTrail(int index, int count, ImpactPlume plume, SplittableRandom random) {
-        heavy = plume.preset == StrikeImpactVfxPreset.HEAVY;
-        boolean grounded = plume.ground.connected;
+    ImpactTrail(int index, ImpactVariation.TrailSlot slot, ImpactPlume plume, SplittableRandom random) {
+        conventional = !plume.preset.nuclear();
+        double coupling = plume.fireballCoupling;
         var variation = plume.variation;
-        var slot = variation.trailSlot(index, plume.preset, grounded, random);
         lands = slot.role() == ImpactVariation.Role.LANDING;
         lofted = slot.role() == ImpactVariation.Role.LOFTED;
         boolean nuclear = plume.preset.nuclear();
         if (lofted) launch = slot.loftedLaunch();
-        else if (lands) launch = 1 + random.nextInt(heavy ? 3 : 9);
-        else launch = heavy && index >= (count * 3) / 4 ? 1 + random.nextInt(2) : 0;
-        launchLeanHeight = nuclear && lofted ? plume.nuclearCoreHeight(launch) : 0;
+        else if (lands) launch = 1 + random.nextInt(conventional ? 3 : 9);
+        else launch = conventional && index >= (variation.trailCount * 3) / 4 ? 1 + random.nextInt(2) : 0;
+        launchLeanHeight = lofted ? plume.nuclearCoreHeight(launch) : 0;
         initialNuclear = nuclear && launch == 0;
         // The golden angle separates the leading rays as well as the full fan.
         angle = plume.bearing + index * ImpactVariation.GOLDEN_ANGLE + (random.nextDouble() - .5) * .22;
         double tierScale = switch (plume.preset) {
-            case HEAVY -> 1.00;
-            case SUPER_HEAVY -> 1.68;
+            case HEAVY, SUPER_HEAVY -> 1.0;
             case FISSION -> 2.35;
             case FUSION -> 3.00;
         };
-        widthScale = heavy ? 1 : .32 + .72 * tierScale;
+        widthScale = conventional ? 1 : .32 + .72 * tierScale;
         stone = random.nextBoolean();
-        boolean ember = lofted || random.nextDouble() < (heavy ? .55 : .58 + .14 * tierScale);
+        boolean ember = lofted || random.nextDouble() < (conventional ? .55 : .58 + .14 * tierScale);
         // Derive appearance from the sampled bearing without advancing the shared trajectory RNG.
         var profile = new SplittableRandom(Double.doubleToLongBits(angle));
         wakeWidthScale = profile.nextDouble(.72, 1.32);
@@ -56,12 +54,14 @@ final class ImpactTrail {
         sparkBurst = heat > .72 ? 2 : 1;
 
         if (lands) {
-            double elevation = (heavy ? .65 : .97) + variation.fanElevation
+            double elevation = Mth.lerp(coupling, .26, conventional ? .65 : .97) + variation.fanElevation
                     + (random.nextDouble() - .5) * .42 * variation.fanSpread;
             double launchRoll = random.nextDouble();
             startRadius = .6 + random.nextDouble() * .9;
-            startY = .85;
-            if (heavy) {
+            // Returning clods lift from the ground beneath the lower fireball.
+            double floor = plume.ground.offset(angle, startRadius);
+            startY = .85 + (Double.isFinite(floor) ? (1 - coupling) * Math.min(0, floor) : 0);
+            if (conventional) {
                 bend = .135 + random.nextDouble() * .04;
                 double velocity = 1.75 + 1.20 * launchRoll;
                 speed = velocity * Math.cos(elevation);
@@ -69,8 +69,7 @@ final class ImpactTrail {
             } else {
                 // Stretch time along the same arc. At hangTime the clod returns to launch height.
                 double range = plume.preset.ring * (1.35 + .78 * launchRoll);
-                double hangTime = nuclear ? slot.nuclearHangTime(plume.preset, random.nextDouble()) * variation.durationScale
-                        : random.nextDouble(65, 96);
+                double hangTime = slot.nuclearHangTime(plume.preset, random.nextDouble()) * variation.durationScale;
                 speed = range / hangTime;
                 lift = speed * Math.tan(elevation);
                 bend = 2 * lift / hangTime;
@@ -86,17 +85,13 @@ final class ImpactTrail {
 
         if (lofted) {
             // Emerge from the rising fireball and burn out while still climbing above its crown.
-            if (nuclear) {
-                boolean fusion = plume.preset == StrikeImpactVfxPreset.FUSION;
-                int flight = random.nextInt(fusion ? 234 : 186, fusion ? 295 : 235);
-                flightTicks = Math.max((int) Math.round(flight * variation.durationScale),
-                        (int) Math.ceil(plume.peakTick()) + 2 - launch);
-            } else {
-                flightTicks = random.nextInt(85, 98);
-            }
+            boolean fusion = plume.preset == StrikeImpactVfxPreset.FUSION;
+            int flight = random.nextInt(fusion ? 234 : 186, fusion ? 295 : 235);
+            flightTicks = Math.max((int) Math.round(flight * variation.durationScale),
+                    (int) Math.ceil(plume.peakTick()) + 2 - launch);
             startRadius = plume.radius * random.nextDouble(.18, .35);
-            startY = nuclear ? launchLeanHeight : plume.fireballHeight(launch) * .65;
-            double climb = plume.height * random.nextDouble(1.05, 1.35);
+            startY = launchLeanHeight;
+            double climb = plume.height() * random.nextDouble(1.05, 1.35);
             speed = plume.preset.ring * random.nextDouble(.85, 1.15) / flightTicks;
             drag = 1;
             bend = 1.7 * climb / (flightTicks * flightTicks);
@@ -105,35 +100,34 @@ final class ImpactTrail {
         }
 
         boolean outward = slot.role() == ImpactVariation.Role.OUTWARD;
-        double center = grounded ? (heavy ? 1.03 : .90) : (heavy ? .475 : .72);
-        double spread = grounded ? (heavy ? .74 : .82) : (heavy ? 1.45 : 1.02);
-        double elevation = outward ? random.nextDouble(.42, .76)
+        double center = Mth.lerp(coupling, conventional ? .475 : .72, conventional ? 1.03 : .90);
+        double spread = Mth.lerp(coupling, conventional ? 1.45 : 1.02, conventional ? .74 : .82);
+        double elevation = outward ? random.nextDouble(Mth.lerp(coupling, -.18, .42), Mth.lerp(coupling, .55, .76))
                 : center + variation.fanElevation + (random.nextDouble() - .5) * spread * variation.fanSpread;
         double velocity = (2.55 + random.nextDouble() * 1.75) * tierScale;
-        startRadius = (.45 + random.nextDouble() * 1.15) * (heavy ? 1.0 : 1.15);
-        startY = grounded ? .65 + random.nextDouble() * .85 : (random.nextDouble() - .5) * 1.6;
+        startRadius = (.45 + random.nextDouble() * 1.15) * (conventional ? 1.0 : 1.15);
+        startY = Mth.lerp(coupling, -.8, .65) + random.nextDouble() * Mth.lerp(coupling, 1.6, .85);
         if (outward) {
             velocity *= 1.24;
             speed = velocity * Math.cos(elevation);
             lift = velocity * Math.sin(elevation);
         } else {
-            speed = velocity * Math.cos(elevation) * (heavy ? .84 : .94);
+            speed = velocity * Math.cos(elevation) * (conventional ? .84 : .94);
             lift = velocity * Math.sin(elevation) * (initialNuclear ? 1.07 : 1);
         }
-        drag = (heavy ? .84 + random.nextDouble() * .05 : .912 + random.nextDouble() * .031)
+        drag = (conventional ? .84 + random.nextDouble() * .05 : .912 + random.nextDouble() * .031)
                 + (initialNuclear ? .004 : 0) + (outward ? .022 : 0);
         bend = .042 + random.nextDouble() * .026;
 
         int maxTicks = switch (plume.preset) {
-            case HEAVY -> 6 + random.nextInt(4);
-            case SUPER_HEAVY -> 14 + random.nextInt(4);
+            case HEAVY, SUPER_HEAVY -> 6 + random.nextInt(4);
             case FISSION -> 22 + random.nextInt(4);
             case FUSION -> 27 + random.nextInt(4);
         };
         if (outward) maxTicks += 3;
         int t = 1;
         // Stop emitting before the trajectory ever turns downward toward the ground.
-        while (t < maxTicks && ((!grounded && lift <= 0) || height(t + 1) > height(t) + .12)) {
+        while (t < maxTicks && (lift <= 0 || height(t + 1) > height(t) + .12)) {
             t++;
         }
         flightTicks = t;
@@ -146,12 +140,6 @@ final class ImpactTrail {
     }
 
     private double landingFloor(ImpactPlume plume, double distance) {
-        // The 380 mm polar height field stops at the dust ring. Its longest clods now clear that ring.
-        if (heavy && distance > plume.preset.ring * plume.variation.ringScale) {
-            double surface = plume.ground.surfaceHeight(Minecraft.getInstance().level, plume.pos,
-                    distance * Math.cos(angle), distance * Math.sin(angle));
-            if (Double.isFinite(surface)) return surface;
-        }
         return plume.debrisFloor(angle, distance);
     }
 
@@ -188,11 +176,10 @@ final class ImpactTrail {
 
     void shed(ImpactPlume plume, SplittableRandom random, int pass) {
         int t = plume.age - launch;
-        boolean superHeavy = plume.preset == StrikeImpactVfxPreset.SUPER_HEAVY;
 
         if (lands) {
             // Reserve the first slot for the clod at launch and its intermittent sparks in flight.
-            if (!heavy && (t == 0 || brightTip(t))) pass = 1 - pass;
+            if (!conventional && (t == 0 || brightTip(t))) pass = 1 - pass;
             double r = radius(t);
             double y = height(t);
             if (pass == 1 && t == 0) {
@@ -200,7 +187,7 @@ final class ImpactTrail {
                 var clod = plume.particle(type.get(), angle, startRadius, startY, speed, lift + bend * .5, 0,
                         1.05 * widthScale, flightTicks);
                 clod.ballistic(bend, plume.pos.y + landingFloor(plume, radius(flightTicks)));
-                if (heavy || superHeavy) plume.variation.tint(clod, .46f, .43f, .41f);
+                if (conventional) plume.variation.tint(clod, .46f, .43f, .41f);
                 return;
             }
             if (pass == 1) {
@@ -209,17 +196,17 @@ final class ImpactTrail {
                 spark.ballistic(.12, plume.pos.y + landingFloor(plume, r));
                 return;
             }
-            double width = (1.55 + .45 * random.nextDouble()) * (heavy ? .82 : widthScale);
-            int life = heavy ? random.nextInt(44, 64) : random.nextInt(56, 80);
+            double width = (1.55 + .45 * random.nextDouble()) * (conventional ? .82 : widthScale);
+            int life = conventional ? random.nextInt(44, 64) : random.nextInt(56, 80);
             if (plume.preset.nuclear()) life += 6;
             var puff = wake(plume, random, (double) t / flightTicks, r, y, speed * .06, .035, 1.0,
-                    width, life, .25, heavy ? .42f : superHeavy ? .48f : .78f);
+                    width, life, .25, conventional ? .42f : .78f);
             puff.expandFrom(.36f, .86f);
             return;
         }
 
         // Stagger bright tips across the fan; even a single allocated pass can show them.
-        if (!heavy && brightTip(t)) pass = (pass + 2) % 3;
+        if (!conventional && brightTip(t)) pass = (pass + 2) % 3;
         double frac = switch (pass) {
             case 0 -> .35;
             case 1 -> .85;
@@ -243,14 +230,13 @@ final class ImpactTrail {
 
         double progress = sample / Math.max(1.0, flightTicks);
         // Conventional rounds skew heavily toward dark black soot; nukes carry paler dust/condensation.
-        double width = (2.15 - .60 * progress + .45 * random.nextDouble()) * (heavy ? .84 : widthScale);
+        double width = (2.15 - .60 * progress + .45 * random.nextDouble()) * (conventional ? .84 : widthScale);
         int life = switch (plume.preset) {
-            case HEAVY -> random.nextInt(56, 82);
-            case SUPER_HEAVY -> (int) Math.round(random.nextInt(60, 94) * (lofted ? 1.35 : 1));
+            case HEAVY, SUPER_HEAVY -> random.nextInt(56, 82);
             case FISSION, FUSION -> lofted ? random.nextInt(86, 138) : random.nextInt(64, 108);
         };
-        float shade = heavy ? .37f + random.nextFloat() * .13f
-                : superHeavy ? .44f + random.nextFloat() * .15f : 1f;
+        float shade = conventional ? .37f + random.nextFloat() * .13f
+                : 1f;
         var puff = wake(plume, random, progress, r, y, speed * decay * .13, Math.max(.03, tipLift * .10), .92,
                 width, life, plume.preset.nuclear() ? .42 : .16, shade);
         if (launchLeanHeight > 0) puff.tilt(plume.variation, launchLeanHeight);

@@ -1,5 +1,7 @@
 package com.aeroseira.cbcstratagems.client.vfx;
 
+import com.aeroseira.cbcstratagems.network.BlastArrivalPacket;
+import com.aeroseira.cbcstratagems.network.BlastSurfacePacket;
 import com.aeroseira.cbcstratagems.network.ClientboundStratagemImpactFxPacket;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.ArrayList;
@@ -15,6 +17,7 @@ import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.ChunkEvent;
 
 public final class StrikeImpactVfx {
     private static final int MAX_INSTANCES = 12;
@@ -39,6 +42,10 @@ public final class StrikeImpactVfx {
         bus.addListener((RegisterClientReloadListenersEvent event) ->
                 event.registerReloadListener((ResourceManagerReloadListener) resources -> bind(null)));
         NeoForge.EVENT_BUS.addListener(StrikeImpactVfx::tick);
+        NeoForge.EVENT_BUS.addListener((ChunkEvent.Unload event) -> {
+            if (event.getLevel() == world)
+                for (var plume : active) plume.ground.forget(event.getChunk().getPos());
+        });
         NeoForge.EVENT_BUS.addListener(ImpactFeedback::shake);
         NeoForge.EVENT_BUS.addListener(ImpactFeedback::fov);
         NeoForge.EVENT_BUS.addListener(ImpactFeedback::flash);
@@ -70,10 +77,25 @@ public final class StrikeImpactVfx {
         var mc = Minecraft.getInstance();
         bind(mc.level);
         if (world == null || mc.player == null || packet.intensity() <= 0) return;
-        if (active.size() == MAX_INSTANCES) active.removeFirst();
+        if (packet.blastId() != 0 && active.stream().anyMatch(p -> p.blastId == packet.blastId())) return;
         var plume = new ImpactPlume(packet, mc);
+        if (plume.age >= plume.duration) return;
+        if (active.size() == MAX_INSTANCES) active.removeFirst();
         active.add(plume);
         ImpactFeedback.sound(plume);
+    }
+
+    public static void arrival(BlastArrivalPacket packet) {
+        for (var plume : active) {
+            if (plume.blastId != packet.blastId()) continue;
+            plume.arrivalTick = packet.age();
+            ImpactFeedback.arrivalSound(plume);
+            return;
+        }
+    }
+
+    public static void surface(BlastSurfacePacket packet) {
+        for (var plume : active) if (plume.blastId == packet.blastId()) plume.ground.accept(packet);
     }
 
     static void enqueue(ImpactParticle particle, Camera camera, float partial) {
@@ -129,24 +151,48 @@ public final class StrikeImpactVfx {
         };
         int limit = MAX_PARTICLES / divisor;
 
-        int total = 0;
+        int total = 0, groundTotal = 0;
         var eye = mc.gameRenderer.getMainCamera().getPosition();
         for (int i = 0; i < active.size(); i++) {
-            requests[i] = active.get(i).demand(divisor, eye);
+            var plume = active.get(i);
+            requests[i] = plume.demand(divisor, eye) - plume.groundRequests;
+            groundTotal += plume.groundRequests;
             total += requests[i];
         }
-        int available = Math.min(total, Math.min(MAX_BIRTHS / divisor, Math.max(0, limit - particles.size())));
+        // Long-lived wakes can fill every live slot before the floor opens. Renew a bounded share
+        // of the oldest sprites and rotate grants across plumes before apportioning diffuse births.
+        int reserved = Math.min(groundTotal, limit / 200);
+        int replace = Math.min(reserved, Math.max(0, particles.size() + reserved - limit));
+        if (replace > 0) {
+            var oldest = particles.subList(0, replace);
+            oldest.forEach(ImpactParticle::remove);
+            oldest.clear();
+        }
+        int granted = 0;
+        while (granted < reserved) {
+            for (int i = 0; i < active.size() && granted < reserved; i++) {
+                var plume = active.get((int) ((clock + i) % active.size()));
+                if (plume.groundRequests == 0) continue;
+                plume.emitGround();
+                plume.groundRequests--;
+                granted++;
+            }
+        }
+        int available = Math.min(total, Math.min(MAX_BIRTHS / divisor - granted, Math.max(0, limit - particles.size())));
         // Proportional apportionment; rotating the first slot shares rounding across a barrage.
         for (int i = 0; i < active.size() && available > 0; i++) {
-            int slot = (int) ((clock+i) % active.size());
+            int slot = (int) ((clock + i) % active.size());
             int share = (available * requests[slot] + total/2) / total;
             active.get(slot).emit(share);
             total -= requests[slot];
             available -= share;
         }
         active.removeIf(fx -> {
-            fx.age++;
-            fx.checkArrival(eye);
+            int nextAge = fx.emissionTick < 0 ? fx.age + 1 : fx.syncedAge();
+            if (nextAge <= fx.age) return false;
+            int firstTick = fx.age + 1;
+            fx.age = nextAge;
+            fx.checkArrival(fx.emissionTick < 0 ? eye : mc.player.getEyePosition(), firstTick);
             ImpactFeedback.sound(fx);
             return fx.age >= fx.duration;
         });

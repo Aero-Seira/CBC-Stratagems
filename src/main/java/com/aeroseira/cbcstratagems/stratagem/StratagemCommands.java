@@ -51,10 +51,15 @@ public final class StratagemCommands {
             }
         }
         var blast = Commands.literal("blast");
-        for (var preset : List.of(StrikeImpactVfxPreset.HEAVY, StrikeImpactVfxPreset.SUPER_HEAVY)) {
-            String name = preset == StrikeImpactVfxPreset.HEAVY ? "380mm" : "500kg";
+        for (var preset : StrikeImpactVfxPreset.values()) {
+            String name = switch (preset) {
+                case HEAVY -> "380mm";
+                case SUPER_HEAVY -> "500kg";
+                case FISSION -> "fission";
+                case FUSION -> "fusion";
+            };
             blast.then(Commands.literal(name)
-                    .executes(ctx -> blast(ctx.getSource(), preset, name, ctx.getSource().getPosition()))
+                    .executes(ctx -> blast(ctx.getSource(), preset, name, debugTarget(ctx.getSource(), preset)))
                     .then(Commands.argument("pos", Vec3Argument.vec3()).executes(ctx ->
                             blast(ctx.getSource(), preset, name, Vec3Argument.getVec3(ctx, "pos")))));
         }
@@ -133,7 +138,6 @@ public final class StratagemCommands {
             source.sendFailure(Component.translatable("message.cbc_stratagems.command.blast_disabled"));
             return 0;
         }
-        ClientboundStratagemImpactFxPacket.broadcast(source.getLevel(), pos, preset);
         source.sendSuccess(() -> Component.translatable("message.cbc_stratagems.command.blast", name,
                 block.toShortString()), true);
         return 1;
@@ -141,18 +145,23 @@ public final class StratagemCommands {
 
     private static int preview(CommandSourceStack source, StrikeImpactVfxPreset preset, Vec3 pos)
             throws com.mojang.brigadier.exceptions.CommandSyntaxException {
-        if (pos == null) {
-            var player = source.getPlayerOrException();
-            var hit = player.pick(preset.ring * 1.8, 1, false);
-            pos = hit.getLocation();
-            if (hit.getType() == HitResult.Type.MISS) {
-                var ground = source.getLevel().clip(new ClipContext(pos, pos.add(0, -32, 0),
-                        ClipContext.Block.COLLIDER, ClipContext.Fluid.ANY, player));
-                if (ground.getType() != HitResult.Type.MISS) pos = ground.getLocation();
-            }
-        }
+        if (pos == null) pos = lookTarget(source, source.getPlayerOrException(), preset);
         ClientboundStratagemImpactFxPacket.broadcast(source.getLevel(), pos, preset);
         return 1;
+    }
+
+    private static Vec3 debugTarget(CommandSourceStack source, StrikeImpactVfxPreset preset) {
+        if (!(source.getEntity() instanceof ServerPlayer player)) return source.getPosition();
+        return lookTarget(source, player, preset);
+    }
+
+    private static Vec3 lookTarget(CommandSourceStack source, ServerPlayer player, StrikeImpactVfxPreset preset) {
+        var hit = player.pick(preset.ring * 1.8, 1, false);
+        if (hit.getType() != HitResult.Type.MISS) return hit.getLocation();
+        Vec3 end = hit.getLocation();
+        var ground = source.getLevel().clip(new ClipContext(end, end.add(0, -32, 0),
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.ANY, player));
+        return ground.getType() == HitResult.Type.MISS ? end : ground.getLocation();
     }
 
     private static int giveLicense(ServerPlayer player, ResourceLocation stratagemId, int count) {

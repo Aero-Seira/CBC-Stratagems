@@ -15,9 +15,9 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.SimpleParticleType;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.util.Mth;
 import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -36,6 +36,10 @@ final class ImpactParticle extends TextureSheetParticle {
     private double directionX, directionZ, tubeRadius, phase, angularSpeed;
     private ImpactPlume plume;
     private float skirtWidth;
+    private ImpactGround.SkirtRoll skirtRoll;
+    private ImpactGround rootGround;
+    private ImpactGround.Support support;
+    private int fadeOut;
     private float opacity = 1;
     private float fadeInTicks;
     private double windX, windZ;
@@ -49,6 +53,7 @@ final class ImpactParticle extends TextureSheetParticle {
     private double viewDepth;
     private float previousDensity, density;
     private float initialScale = .78f;
+    private ImpactGround falloutGround;
     private double floor = Double.NEGATIVE_INFINITY;
 
     private ImpactParticle(ClientLevel level, SimpleParticleType type, SpriteSet sprites,
@@ -122,6 +127,12 @@ final class ImpactParticle extends TextureSheetParticle {
         this.opacity = opacity;
     }
 
+    void fromSurface(ImpactGround ground, double height, double weight) {
+        rootGround = ground;
+        support = new ImpactGround.Support(height, weight);
+        fadeInTicks = 4;
+    }
+
     void quickMist() {
         fadeInTicks = .65f;
     }
@@ -182,11 +193,14 @@ final class ImpactParticle extends TextureSheetParticle {
         opacity = .86f;
     }
 
-    void followFront(ImpactPlume plume, double fraction, float width) {
+    void followFront(ImpactPlume plume, double fraction, float width, ImpactGround.DustContact contact) {
         this.plume = plume;
-        emissionTick = plume.age;
+        emissionTick = contact.tick();
         spreadRadius = fraction;
         skirtWidth = width;
+        skirtRoll = new ImpactGround.SkirtRoll(plume.ground.tangent(x, z), -contact.fallSpeed());
+        move(0, plume.pos.y + contact.y() + .62 * getQuadSize(0) - y, 0);
+        yo = y;
         opacity = .83f;
         roll *= .36f;
         oRoll = roll;
@@ -196,16 +210,23 @@ final class ImpactParticle extends TextureSheetParticle {
         return new Vec3(x - xo, y - yo, z - zo);
     }
 
-    void falling(double acceleration, float drag, double floor) {
+    void falling(double acceleration, float drag, ImpactGround ground) {
         gravity = (float) (acceleration / .04);
         friction = drag;
-        this.floor = floor;
+        falloutGround = ground;
     }
 
     @Override
     public void tick() {
         super.tick();
         if (!isAlive()) return;
+        if (fadeOut > 0) {
+            opacity *= (fadeOut - 1) / (float) fadeOut;
+            if (--fadeOut == 0) {
+                remove();
+                return;
+            }
+        }
         if (yd < 0 && y < floor) {
             remove();
             return;
@@ -224,9 +245,7 @@ final class ImpactParticle extends TextureSheetParticle {
                 int tick = emissionTick + age;
                 if (skirtWidth > 0) {
                     spread = spreadRadius * (plume.front(tick) - plume.front(tick-1));
-                    double distance = Math.hypot(x-plume.pos.x, z-plume.pos.z);
-                    double angle = Math.atan2(directionZ, directionX);
-                    lift = plume.ground.offset(angle, distance+spread) - plume.ground.offset(angle, distance);
+                    if (skirtRoll.falling()) spread *= ImpactGround.AIRBORNE_ADVANCE;
                 } else {
                     double delta = plume.rise(tick) - plume.rise(tick-1);
                     lift = riseHeight * delta;
@@ -235,7 +254,8 @@ final class ImpactParticle extends TextureSheetParticle {
                 }
             }
             double dr = spread + tubeRadius * (Math.cos(next) - Math.cos(phase));
-            move(directionX * dr, lift + .72 * tubeRadius * (Math.sin(next) - Math.sin(phase)), directionZ * dr);
+            if (skirtRoll != null && skirtRoll.falling()) move(directionX * spread, 0, directionZ * spread);
+            else move(directionX * dr, lift + .72 * tubeRadius * (Math.sin(next) - Math.sin(phase)), directionZ * dr);
             phase = next;
         }
         oRoll = roll;
@@ -244,6 +264,32 @@ final class ImpactParticle extends TextureSheetParticle {
         if (!spark) {
             double drift = mist + weathering*.65;
             move(windX*drift, .034*drift, windZ*drift);
+        }
+        if (falloutGround != null && y <= yo) {
+            // Drift, curl and excavation can all change the surface under a falling ember.
+            double surface = falloutGround.surface(x, z, Mth.floor(yo));
+            if (Double.isFinite(surface) && y <= surface) {
+                remove();
+                return;
+            }
+        }
+        if (rootGround != null) {
+            double surface = rootGround.tangent(x, z);
+            if (Double.isFinite(surface)) {
+                move(0, support.follow(surface), 0);
+            } else {
+                fadeOut = 3;
+                rootGround = null;
+            }
+        }
+        if (skirtWidth > 0) {
+            double surface = plume.ground.tangent(x, z);
+            if (!Double.isFinite(surface)) {
+                remove();
+                return;
+            }
+            double foot = y - getQuadSize(0) * .62;
+            move(0, skirtRoll.follow(foot, surface, Math.hypot(x - xo, z - zo)), 0);
         }
     }
 

@@ -13,6 +13,9 @@ description = '''${mod_description}'''
 [[mixins]]
 config = "cbc_stratagems.mixins.json"
 
+[[mixins]]
+config = "cbc_stratagems.terrain.mixins.json"
+
 [[dependencies.${mod_id}]]
 modId = "neoforge"
 type = "required"

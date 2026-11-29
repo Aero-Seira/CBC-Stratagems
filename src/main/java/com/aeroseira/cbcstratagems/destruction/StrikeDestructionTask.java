@@ -5,5 +5,7 @@ interface StrikeDestructionTask {
     boolean ready(int serverTick);
     record Work(int edits, int probes) {}
     Work advance(int editLimit, int probeLimit);
+    void terrainBudget(long deadline, int waterBudget);
+    void close();
     boolean finished();
 }

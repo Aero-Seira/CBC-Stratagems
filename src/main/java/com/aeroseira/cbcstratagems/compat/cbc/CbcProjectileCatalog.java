@@ -6,12 +6,13 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
+import rbasamoyai.createbigcannons.munitions.autocannon.AutocannonAmmoItem;
+import rbasamoyai.createbigcannons.munitions.autocannon.AutocannonRoundItem;
 import rbasamoyai.createbigcannons.munitions.big_cannon.ProjectileBlock;
 import rbasamoyai.createbigcannons.munitions.fuzes.FuzeItem;
 
 /**
- * CBC 炮弹物品目录：注册表中所有 BlockItem 且其 Block 为 CBC ProjectileBlock 的物品，
- * 以及 CBC FuzeItem 引信物品。编辑器用它们提供可选列表；CBC 内部类引用集中在 compat/cbc。
+ * Registry-backed choices for projectile IDs (including loose rounds) and fuzes.
  */
 public final class CbcProjectileCatalog {
     private static volatile List<ResourceLocation> cached;
@@ -53,6 +54,9 @@ public final class CbcProjectileCatalog {
     }
 
     public static boolean isProjectileItem(Item item) {
+        // An ID-only spec starts with the item's default stack. A bare cartridge has no entity type.
+        if (item instanceof AutocannonAmmoItem ammo) return ammo.getEntityType(item.getDefaultInstance()) != null;
+        if (item instanceof AutocannonRoundItem round) return round.getEntityType(item.getDefaultInstance()) != null;
         return item instanceof BlockItem blockItem && blockItem.getBlock() instanceof ProjectileBlock<?>;
     }
 

@@ -72,7 +72,7 @@ public class SprintOneGameTests {
     }
 
     @GameTest(template = EMPTY)
-    public static void oldJsonAndProtocol10(GameTestHelper test) {
+    public static void oldJsonAndPacketRoundTrips(GameTestHelper test) {
         var old = definition(false, false);
         var entry = old.firePlan().volleys().getFirst();
         test.assertTrue(!entry.targeting().relativeToThrower() && !entry.trajectory().relativeToThrower(), "omitted flags default to false");

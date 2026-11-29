@@ -42,7 +42,7 @@ public class BeaconDeviceGameTests {
 
     @GameTest(template = EMPTY)
     public static void chargeControlsReleaseSpeed(GameTestHelper test) {
-        var player = player(test.getLevel(), test.absolutePos(BlockPos.ZERO).above(3));
+        var player = player(test.getLevel(), openPosition(test));
         player.getData(ModAttachments.PLAYER_STRATAGEM_DATA).unlock(ID);
         player.setItemInHand(InteractionHand.OFF_HAND, ModItems.STRATAGEM_LICENSE.toStack());
         int[] ticks = {0, 10, 20, 40};
@@ -73,7 +73,7 @@ public class BeaconDeviceGameTests {
 
     @GameTest(template = EMPTY)
     public static void rejectedReleaseDisarms(GameTestHelper test) {
-        BlockPos pos = test.absolutePos(BlockPos.ZERO).above(3);
+        BlockPos pos = openPosition(test);
         var player = player(test.getLevel(), pos);
         reject(test, player, null);
         reject(test, player, CBCStratagems.id("unknown"));
@@ -105,7 +105,7 @@ public class BeaconDeviceGameTests {
 
     @GameTest(template = EMPTY)
     public static void canceledSpawnDisarms(GameTestHelper test) {
-        var player = player(test.getLevel(), test.absolutePos(BlockPos.ZERO).above(3));
+        var player = player(test.getLevel(), openPosition(test));
         player.getData(ModAttachments.PLAYER_STRATAGEM_DATA).unlock(ID);
         var attempted = new AtomicBoolean();
         Consumer<EntityJoinLevelEvent> veto = event -> {
@@ -126,7 +126,7 @@ public class BeaconDeviceGameTests {
 
     @GameTest(template = EMPTY)
     public static void callerReleaseAndCompletion(GameTestHelper test) {
-        var player = player(test.getLevel(), test.absolutePos(BlockPos.ZERO).above(3));
+        var player = player(test.getLevel(), openPosition(test));
         player.getData(ModAttachments.PLAYER_STRATAGEM_DATA).unlock(ID);
         ItemStack device = ModItems.STRATAGEM_DEVICE.toStack();
         player.setItemInHand(HAND, device);
@@ -151,7 +151,7 @@ public class BeaconDeviceGameTests {
 
     @GameTest(template = EMPTY)
     public static void switchingSlotsCancelsCharge(GameTestHelper test) {
-        var player = player(test.getLevel(), test.absolutePos(BlockPos.ZERO).above(3));
+        var player = player(test.getLevel(), openPosition(test));
         player.getData(ModAttachments.PLAYER_STRATAGEM_DATA).unlock(ID);
         ItemStack device = arm(player, ID);
         player.getInventory().setItem(1, ModItems.STRATAGEM_DEVICE.toStack());
@@ -171,6 +171,13 @@ public class BeaconDeviceGameTests {
         test.assertTrue(thrown.size() == 1, "stowed orb can be drawn again");
         thrown.getFirst().discard();
         test.succeed();
+    }
+
+    private static BlockPos openPosition(GameTestHelper test) {
+        var origin = test.absolutePos(BlockPos.ZERO);
+        // Other GameTest structures can extend above a nominally empty fixture.
+        return test.getLevel().getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, origin)
+                .above(3);
     }
 
     private static FakePlayer player(ServerLevel level, BlockPos pos) {

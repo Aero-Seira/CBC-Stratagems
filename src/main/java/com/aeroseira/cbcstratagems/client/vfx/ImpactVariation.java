@@ -1,6 +1,7 @@
 package com.aeroseira.cbcstratagems.client.vfx;
 
 import com.aeroseira.cbcstratagems.stratagem.StrikeImpactVfxPreset;
+import com.aeroseira.cbcstratagems.stratagem.StrikeWaveMath;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.SplittableRandom;
@@ -8,6 +9,7 @@ import java.util.SplittableRandom;
 /** Sampled once at impact so every layer of a strike shares a silhouette and palette. */
 final class ImpactVariation {
     private static final double TAU = 2 * Math.PI;
+    final StrikeWaveMath.Variation dimensions;
     final int duration;
     final double widthScale, heightScale, durationScale, ringScale, burnScale;
     final double leanX, leanZ, lobePhase, scallopPhase;
@@ -22,7 +24,6 @@ final class ImpactVariation {
         }
     }
     final int trailCount;
-    private TrailSlot[] trailSlots;
     final double fanElevation, fanSpread;
     record Ray(double angle, double length, double width, double alpha, double drift) {}
     final Ray[] rays;
@@ -33,13 +34,12 @@ final class ImpactVariation {
     private final float red, green, blue;
 
     ImpactVariation(StrikeImpactVfxPreset preset, SplittableRandom random) {
-        double low = preset.nuclear() ? .91 : .86;
-        double high = preset.nuclear() ? 1.11 : 1.15;
-        widthScale = random.nextDouble(low, high);
-        heightScale = random.nextDouble(low, high);
-        duration = random.nextInt((int) Math.ceil(.90 * preset.duration), (int) Math.floor(1.12 * preset.duration) + 1);
+        dimensions = StrikeWaveMath.Variation.sample(preset, random);
+        widthScale = dimensions.width();
+        heightScale = dimensions.height();
+        duration = dimensions.duration();
         durationScale = (double) duration / preset.duration;
-        ringScale = random.nextDouble(.92, 1.08);
+        ringScale = dimensions.ringScale();
         burnScale = random.nextDouble(.92, 1.08);
 
         double direction = random.nextDouble(TAU);
@@ -52,8 +52,7 @@ final class ImpactVariation {
         scallopPhase = random.nextDouble(TAU);
 
         trailCount = switch (preset) {
-            case HEAVY -> random.nextInt(6, 9);
-            case SUPER_HEAVY -> random.nextInt(7, 10);
+            case HEAVY, SUPER_HEAVY -> random.nextInt(4);
             case FISSION -> random.nextInt(20, 27);
             case FUSION -> random.nextInt(25, 33);
         };
@@ -100,62 +99,48 @@ final class ImpactVariation {
     }
 
     // Ground contact becomes available after variation sampling, when the plume constructs its trails.
-    TrailSlot trailSlot(int index, StrikeImpactVfxPreset preset, boolean grounded, SplittableRandom random) {
-        if (trailSlots == null) trailSlots = allocateTrails(preset, grounded, random);
-        return trailSlots[index];
-    }
+    TrailSlot[] allocateTrails(StrikeImpactVfxPreset preset, double fireballCoupling, SplittableRandom random) {
+        int count = (int) Math.round(trailCount * Math.max(0, (fireballCoupling - .05) / .95));
+        TrailSlot[] slots = new TrailSlot[count];
+        if (count == 0) return slots;
 
-    private TrailSlot[] allocateTrails(StrikeImpactVfxPreset preset, boolean grounded, SplittableRandom random) {
         Role[] roles = Role.values();
         int[] counts = new int[roles.length];
-        if (preset == StrikeImpactVfxPreset.HEAVY) {
-            if (grounded) splitEvenly(counts, trailCount, random, Role.LANDING, Role.OUTWARD, Role.STEEP);
-            else splitEvenly(counts, trailCount, random, Role.OUTWARD, Role.STEEP);
-        } else if (grounded) {
-            int steep = (int) Math.round(trailCount * random.nextDouble(.18, .26));
-            counts[Role.STEEP.ordinal()] = steep;
-            splitEvenly(counts, trailCount - steep, random, Role.LANDING, Role.OUTWARD, Role.LOFTED);
+        if (!preset.nuclear()) {
+            splitEvenly(counts, count, random, Role.LANDING, Role.OUTWARD, Role.STEEP);
         } else {
-            int steep = (int) (trailCount * .30 + random.nextDouble());
+            int steep = (int) Math.round(count * random.nextDouble(.18, .26));
             counts[Role.STEEP.ordinal()] = steep;
-            splitEvenly(counts, trailCount - steep, random, Role.OUTWARD, Role.LOFTED);
+            splitEvenly(counts, count - steep, random, Role.LANDING, Role.OUTWARD, Role.LOFTED);
         }
 
         // Interleave in bearing order. Golden-angle construction indices are not angular neighbors.
-        Integer[] bearings = new Integer[trailCount];
+        Integer[] bearings = new Integer[count];
         Arrays.setAll(bearings, i -> i);
         Arrays.sort(bearings, Comparator.comparingDouble(i -> (i * GOLDEN_ANGLE) % TAU));
-        int rotation = random.nextInt(trailCount);
-        TrailSlot[] slots = new TrailSlot[trailCount];
+        int rotation = random.nextInt(count);
         int[] credit = new int[roles.length];
         int loftedRank = 0;
         int landingRank = 0;
-        for (int i = 0; i < trailCount; i++) {
+        for (int i = 0; i < count; i++) {
             int next = 0;
             for (int j = 0; j < roles.length; j++) {
                 credit[j] += counts[j];
                 if (credit[j] > credit[next]) next = j;
             }
-            credit[next] -= trailCount;
+            credit[next] -= count;
             int launch = 0;
             if (roles[next] == Role.LOFTED) {
                 // One launch per time band, with a tick between adjacent bands.
-                int start = switch (preset) {
-                    case FISSION -> 16;
-                    case FUSION -> 18;
-                    default -> 10;
-                };
-                int window = switch (preset) {
-                    case FISSION -> 41;
-                    case FUSION -> 53;
-                    default -> 15;
-                };
+                boolean fusion = preset == StrikeImpactVfxPreset.FUSION;
+                int start = fusion ? 18 : 16;
+                int window = fusion ? 53 : 41;
                 int low = start + loftedRank * window / counts[next];
                 int end = start + (++loftedRank) * window / counts[next];
                 launch = random.nextInt(low, loftedRank == counts[next] ? end : end - 1);
             }
             int rank = roles[next] == Role.LANDING ? landingRank++ : -1;
-            slots[bearings[(i + rotation) % trailCount]] =
+            slots[bearings[(i + rotation) % count]] =
                     new TrailSlot(roles[next], launch, rank, counts[Role.LANDING.ordinal()]);
         }
         return slots;

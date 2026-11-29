@@ -26,7 +26,7 @@
 ### 2. CBC 兼容性红线
 - **禁止修改或复制 CBC 源码**，禁止直接调用 `MountedBigCannonContraption#fireShot` 或复制炮管装填/后坐/故障逻辑。
 - **禁止假设未验证的 CBC 内部 API**：若需新增 CBC 交互，必须先查证源码并在 `research/cbc-source-map.md` 留痕；找不到直接能力时先明确说明，再设计适配方案。
-- **附属模组兼容优先**：炮弹一律通过注册表 `ItemStack`（`BlockItem` + `ProjectileBlock<?>`）接入，不硬编码炮弹实体白名单，不在本模组复制炮弹伤害/穿深/爆炸数值。
+- **附属模组兼容优先**：炮弹一律通过注册表 `ItemStack`（大炮弹用 `ProjectileBlock<?>` 方块物品，机炮弹用 CBC 弹头或弹药物品工厂）接入，不硬编码炮弹实体白名单，不在本模组复制炮弹伤害/穿深/爆炸数值。
 - **CBC 内部类严格隔离在 `compat/cbc/`**：所有对 `rbasamoyai.createbigcannons.*` 的直接引用都必须放在 `com.aeroseira.cbcstratagems.compat.cbc` 包内，严禁在其他包新增越界导入（当前已实现全仓严格隔离）。
 
 ### 3. 核心架构不变式

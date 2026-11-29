@@ -16,7 +16,7 @@ PALETTES = {
     'bright_cloud': ('929da9 c0c9cd e4e4d7 fffbed', 'adb7c1 cdd4d5 eceee6 fffff4'),
     'fire': ('ad4327 f48028 ffc45b fff1b3', '5a3837 8b4b3a cb693a f5a653'),
     'ember_smoke': ('483f4b 805044 b96d48 f0aa66', '535461 78717a 9d8c87 c3a99b'),
-    'fusion_fire': ('ba2028 ff5016 ffab46 fffbed', '660e23 b71d24 f04818 ff8b31'),
+    'fusion_fire': ('ecc7ae ffdccb fff0d9 fffff7', 'c9bdb8 e3d4ca f4e3d9 fff5e8'),
 }
 
 
@@ -80,8 +80,8 @@ def optics(name, size):
     # Preserve the optical texture IDs used by existing resource packs.
     edge, heart = {
         'glare_warm': ((255,163,63), (255,251,244)),
-        'glare_fusion_blue': ((255,63,9), (255,253,241)),
-        'glare_fusion_violet': ((236,12,26), (255,95,27)),
+        'glare_fusion_blue': ((255,226,205), (255,253,241)),
+        'glare_fusion_violet': ((246,218,211), (255,244,227)),
     }[name]
     for y in range(size):
         for x in range(size):

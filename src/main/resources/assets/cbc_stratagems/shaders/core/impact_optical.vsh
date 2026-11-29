@@ -7,9 +7,11 @@ uniform mat4 ProjMat;
 uniform mat4 ModelViewMat;
 out vec2 lensUV;
 out vec4 energy;
+out vec3 viewPosition;
 
 void main() {
     lensUV = UV0;
     energy = Color;
-    gl_Position = ProjMat * (ModelViewMat * vec4(Position, 1.0));
+    viewPosition = (ModelViewMat * vec4(Position, 1.0)).xyz;
+    gl_Position = ProjMat * vec4(viewPosition, 1.0);
 }

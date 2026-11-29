@@ -1,6 +1,7 @@
 package com.aeroseira.cbcstratagems.destruction;
 
 import com.aeroseira.cbcstratagems.CBCStratagems;
+import com.aeroseira.cbcstratagems.registry.ModConfigs;
 import java.util.List;
 import java.util.SplittableRandom;
 import javax.annotation.Nullable;
@@ -28,6 +29,13 @@ public final class BlastBlocks {
     // Scope this limit to the synchronous edit, including nested strikes and integrated servers.
     private static final ThreadLocal<BlastBlocks> EDITING = new ThreadLocal<>();
     final ServerLevel level;
+    long terrainDeadline = Long.MAX_VALUE;
+    int waterBudgetRemaining = Integer.MAX_VALUE;
+    private final it.unimi.dsi.fastutil.objects.Reference2ByteOpenHashMap<BlockState> coreShields =
+            new it.unimi.dsi.fastutil.objects.Reference2ByteOpenHashMap<>();
+    final double powerMultiplier = ModConfigs.destructionPowerMultiplier();
+    final double shieldThreshold = ModConfigs.SHIELD_RESISTANCE_THRESHOLD.get();
+    final boolean entityShielding = ModConfigs.ENTITY_DAMAGE_SHIELDING.get();
     final Explosion context;
     final SplittableRandom random;
     private final double dropChance;
@@ -55,7 +63,20 @@ public final class BlastBlocks {
     }
 
     boolean immune(BlockState state, BlockPos pos, float resistance) {
-        return resistance >= 1200 || state.getDestroySpeed(level, pos) < 0;
+        return resistance >= shieldThreshold || state.getDestroySpeed(level, pos) < 0;
+    }
+
+    boolean coreImmune(BlockState state, BlockPos pos) {
+        if (state.getDestroySpeed(level, pos) < 0) return true;
+        if (TerrainTransmission.fluidOnly(state)) return false;
+        byte shield = coreShields.getByte(state);
+        if (shield == 0) {
+            // Static resistance is a block property. Only a contextual override needs the live position.
+            shield = TerrainTransmission.fixedResistance(state)
+                    ? (byte) (state.getBlock().getExplosionResistance() >= shieldThreshold ? 2 : 1) : 3;
+            coreShields.put(state, shield);
+        }
+        return shield == 2 || shield == 3 && state.getExplosionResistance(level, pos, context) >= shieldThreshold;
     }
 
     boolean clear(BlockPos pos, BlockState state) {
@@ -74,21 +95,35 @@ public final class BlastBlocks {
         }
     }
 
+    boolean replace(BlockPos pos, BlockState replacement) {
+        return level.setBlock(pos, replacement, FLAGS);
+    }
+
     void notifyFace(BlockPos cleared, Direction direction) {
+        notifyFace(cleared, direction, true);
+    }
+
+    void notifyFace(BlockPos cleared, Direction direction, boolean wakeFluid) {
+        notifyFace(cleared, direction, wakeFluid, AIR);
+    }
+
+    void notifyFace(BlockPos cleared, Direction direction, boolean wakeFluid, BlockState replacement) {
         BlockPos pos = cleared.relative(direction);
         if (level.isOutsideBuildHeight(pos)) return;
         var chunk = chunk(pos.getX(), pos.getZ());
         if (chunk == null || !hasLoadedNeighbors(pos.getX(), pos.getZ())) return;
         BlockState state = chunk.getBlockState(pos);
         if (state.isAir()) return;
-        level.neighborShapeChanged(direction.getOpposite(), AIR, pos, cleared, FLAGS | Block.UPDATE_SUPPRESS_DROPS, 0);
-        level.neighborChanged(pos, Blocks.AIR, cleared);
+        level.neighborShapeChanged(direction.getOpposite(), replacement, pos, cleared, FLAGS | Block.UPDATE_SUPPRESS_DROPS, 0);
+        level.neighborChanged(pos, replacement.getBlock(), cleared);
         var fluid = state.getFluidState();
-        if (!fluid.isEmpty()) level.scheduleTick(pos, fluid.getType(), fluid.getType().getTickDelay(level));
+        if (wakeFluid && !fluid.isEmpty())
+            level.scheduleTick(pos, fluid.getType(), fluid.getType().getTickDelay(level));
     }
 
     interface DropScope extends AutoCloseable {
-        @Override void close();
+        @Override
+        void close();
     }
 
     DropScope limitDrops() {

@@ -30,6 +30,7 @@ public final class StratagemValidator {
     private static final float MAX_POWER = 128.0F;
     private static final float MAX_SPREAD = 32.0F;
     private static final int MAX_OBSTRUCTION_BLOCKS = 512;
+    public static final double MAX_TARGETING_SPEED = 512.0D;
     private static final double MAX_TARGETING_RADIUS = 512.0D;
 
     private StratagemValidator() {
@@ -195,11 +196,14 @@ public final class StratagemValidator {
             return;
         }
         if (!CbcProjectileCatalog.isProjectileItem(item)) {
-            errors.add(path + " is not a CBC big cannon projectile item: " + encodedId);
+            errors.add(path + " is not a supported CBC projectile item: " + encodedId);
         }
     }
 
     private static void validateTargeting(String path, StratagemTargetingSpec targeting, List<String> errors) {
+        if (!Double.isFinite(targeting.pathSpeed()) || targeting.pathSpeed() < 0.0D || targeting.pathSpeed() > MAX_TARGETING_SPEED) {
+            errors.add(path + ".path_speed must be finite and between 0 and " + MAX_TARGETING_SPEED);
+        }
         if (targeting.radius() < 0.0D) {
             errors.add(path + ".radius must be >= 0");
         } else if (targeting.radius() > MAX_TARGETING_RADIUS) {

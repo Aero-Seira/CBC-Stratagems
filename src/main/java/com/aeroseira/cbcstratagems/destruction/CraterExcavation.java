@@ -1,9 +1,11 @@
 package com.aeroseira.cbcstratagems.destruction;
 
 import java.util.BitSet;
+import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -54,7 +56,7 @@ final class CraterExcavation {
         decay = new float[states.length];
     }
 
-    int carve() {
+    int carve(@Nullable CanopySweep canopy) {
         int count = Mth.ceil(4 * Math.PI * radius * radius / (RAY_SPACING * RAY_SPACING));
         double rotation = blocks.random.nextDouble(2 * Math.PI);
         double strongest = 0;
@@ -70,11 +72,15 @@ final class CraterExcavation {
         for (int i = carved.nextSetBit(0); i >= 0; i = carved.nextSetBit(i + 1)) {
             unpack(i);
             // onRemove callbacks can replace a later planned block. Only clear the original state.
-            if (pos.distToCenterSqr(center) > radius * radius || columns[i / width].getBlockState(pos) != states[i]
-                    || !blocks.clear(pos, states[i])) carved.clear(i);
+            var live = columns[i / width].getBlockState(pos);
+            if (pos.distToCenterSqr(center) > radius * radius || !IgnitionTerrain.sameState(live, states[i])
+                    || !blocks.clear(pos, live)) carved.clear(i);
         }
         for (int i = carved.nextSetBit(0); i >= 0; i = carved.nextSetBit(i + 1)) {
             unpack(i);
+            if (canopy != null && !carved.get(i + 1) && (states[i].is(BlockTags.LOGS) || CanopySweep.foliage(states[i]))) {
+                canopy.queueCoreContact(pos, radius * blocks.powerMultiplier);
+            }
             for (Direction face : BlastBlocks.FACES) {
                 if (!carved.get(i + offsets[face.ordinal()])) blocks.notifyFace(pos, face);
             }
@@ -83,7 +89,7 @@ final class CraterExcavation {
     }
 
     private double samplePower() {
-        return radius * (.82 + .32 * blocks.random.nextDouble());
+        return radius * (.82 + .32 * blocks.random.nextDouble()) * blocks.powerMultiplier;
     }
 
     // At the rim, even a dense angular lattice can straddle a single exposed voxel.
@@ -119,21 +125,26 @@ final class CraterExcavation {
         double nextX = firstFace(center.x, dx), nextY = firstFace(center.y, dy), nextZ = firstFace(center.z, dz);
         int strideX = dx < 0 ? -width : width, strideY = dy < 0 ? -1 : 1, strideZ = dz < 0 ? -plane : plane;
         int i = origin;
-        double nextStep = STEP;
         for (double t = 0; t < limit;) {
-            double end = Math.min(limit, Math.min(nextStep, Math.min(nextX, Math.min(nextY, nextZ))));
+            double end = Math.min(limit, Math.min(nextX, Math.min(nextY, nextZ)));
             if (end > t) {
                 float cost = decay[i];
                 if (cost == 0) cost = sampleDecay(i);
-                power -= cost * (end - t);
-                if (power <= 0) break;
+                double spent = cost * (end - t);
+                if (power <= spent) {
+                    // Attenuation is constant within a voxel. At exhaustion, preserve the
+                    // historical first half-block sample that decides whether this voxel breaks.
+                    double first = Math.min(end, (Math.floor(t / STEP) + 1) * STEP);
+                    if (cost != AIR_DECAY && power > cost * (first - t)) carved.set(i);
+                    break;
+                }
+                power -= spent;
                 if (cost != AIR_DECAY) carved.set(i);
             }
-            // Split the fixed step at every crossed face, including simultaneous edge/corner crossings.
+            // Simultaneous crossings advance every affected axis.
             if (end == nextX) { i += strideX; nextX += deltaX; }
             if (end == nextY) { i += strideY; nextY += deltaY; }
             if (end == nextZ) { i += strideZ; nextZ += deltaZ; }
-            if (end == nextStep) nextStep += STEP;
             t = end;
         }
     }
@@ -156,10 +167,10 @@ final class CraterExcavation {
 
         // A grazing ray spends less energy breaking an exposed face than tunnelling through bulk material.
         float material = Math.max(0, resistance) + .3f;
-        float solidCost = 1.10f + .088f * material;
+        float solidCost = 1.10f + .043f * material;
         for (int offset : offsets) {
             if (state(i + offset).isAir()) {
-                solidCost = .21f + .075f * material;
+                solidCost = .21f + .043f * material;
                 break;
             }
         }

@@ -44,7 +44,9 @@ void main() {
     if (disc < 0.0 || travel <= 0.0 || (c < 0.0 && travel > 8.0)) discard;
     vec4 clip = ViewProjection * vec4(eye+travel*dir, 1);
     float depth = windowDepth(clip);
-    if (depth < 0.0 || depth > 1.0 || transmissionAt(ivec2(gl_FragCoord.xy), depth) < 1.0) discard;
+    if (depth < 0.0 || depth > 1.0) discard;
+    float transmission = 1.0 - foregroundAt(ivec2(gl_FragCoord.xy), depth, 1.0).a;
+    if (transmission <= 0.0) discard;
     gl_FragDepth = depth;
 
     vec3 tileDir = normalize(tileRay);
@@ -64,8 +66,8 @@ void main() {
     float level = floor(clamp(max(grazing,echo)*(1.65+1.95*moisture)+noise,0.0,3.0));
     float vapor = level*.24;
     // The shaded fringe gives bright sky an edge too. Keep the two fusion crests distinct.
-    vec3 crest = mix(vec3(1,.94,.76), echo > grazing ? vec3(1,.64,.49) : vec3(1,.97,.89), Fusion);
-    vec3 fringe = mix(vec3(.61,.52,.40), vec3(.66,.25,.19), Fusion);
+    vec3 crest = mix(vec3(1,.94,.76), echo > grazing ? vec3(1,.91,.85) : vec3(1,.97,.89), Fusion);
+    vec3 fringe = mix(vec3(.61,.52,.40), vec3(.77,.70,.67), Fusion);
     vec3 rim = level == 1.0 ? fringe : crest;
 
     // Bend whole pixel cells along the projected surface normal. Keep clear air between wisps.
@@ -86,12 +88,12 @@ void main() {
         float tapDepth = windowDepth(ViewProjection*vec4(eye+tapTravel*tapDir,1));
         // A displaced tap must not pull a foreground silhouette into adjacent clear air.
         if (tapTravel > 0.0 && texelFetch(SceneDepth,tap,0).r >= tapDepth
-                && transmissionAt(tap,tapDepth) >= 1.0) {
+                && foregroundAt(tap,tapDepth,1.0).a == 0.0) {
             air = texelFetch(SceneColor,tap,0).rgb;
             bend = .16 + .66*(1.0-cosine);
         }
     }
     float alpha = vapor + bend*(1.0-vapor);
     if (alpha <= 0.0) discard;
-    pixel = vec4((rim*vapor + air*bend*(1.0-vapor))/alpha, alpha*Strength);
+    pixel = vec4((rim*vapor + air*bend*(1.0-vapor))/alpha, alpha*Strength*transmission);
 }

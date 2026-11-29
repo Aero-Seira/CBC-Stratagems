@@ -34,6 +34,15 @@
 - 带引信炮弹 `FuzedProjectileBlock` 在 `getProjectile` 中设置 tracer 和 fuze：`.external/CreateBigCannons/src/main/java/rbasamoyai/createbigcannons/munitions/big_cannon/FuzedProjectileBlock.java:49-75`。
 - 流体炮弹 `FluidShellBlock#getProjectile(Level, ItemStack)` 还从 `CBCDataComponents.FLUID_CONTENT` 读取流体内容：`.external/CreateBigCannons/src/main/java/rbasamoyai/createbigcannons/munitions/big_cannon/fluid_shell/FluidShellBlock.java:81-88`。
 
+### 机炮弹的物品入口与引信
+
+对 Gradle 编译依赖 `com.rbasamoyai:createbigcannons:5.11.6+mc.1.21.1`（JAR SHA-1 `b209fe9879b27e74b742db9127a1b88d49323abe`）使用 `javap -c -l -p` 检查工厂、调用栈和行号。以下相对路径均位于 CBC 的 `src/main/java/rbasamoyai/createbigcannons/`。
+
+- `munitions/autocannon/ap_round/APAutocannonRoundItem.java:22` 与 `munitions/autocannon/flak/FlakAutocannonRoundItem.java:35-41` 的散装弹头继承 `AutocannonRoundItem`。后者从弹头的 `FUZE` 取出引信栈并写入实体。`munitions/autocannon/bullet/MachineGunRoundItem.java:35-52` 实现独立接口 `AutocannonAmmoItem`，曳光状态来自布尔组件 `AUTOCANNON_TRACER`。
+- `munitions/autocannon/AutocannonCartridgeItem.java:58-89` 从弹药筒的 `PROJECTILE` 组件取出弹头，将实体查询与构造委托给弹头。空筒查询返回空值。`writeProjectile(round, cartridge)` 的第一个参数是弹头。
+- `cannon_control/contraption/MountedAutocannonContraption.java:358-373` 在工厂返回实体后设置曳光和材质决定的寿命，再调用 `shoot` 与 `addFreshEntity`。`index/CBCAutocannonMaterials.java:44-59` 声明钢制机炮的默认寿命为 60 tick。战备发射读取生效中的材质属性。
+- `munitions/autocannon/flak/FlakAutocannonProjectile.java:35-46,71-79` 由引信触发原生 `FlakExplosion` 和 `FLAK_BURST`。`munitions/autocannon/flak/FlakExplosion.java` 直接继承 `CustomExplosion.Impl`。大炮弹主爆桥接的事件类型为 `ShellExplosion`。
+
 ### CBC 炮管发射路径
 
 - Mounted big cannon 的开火入口是 `MountedBigCannonContraption#fireShot(ServerLevel, PitchOrientedContraptionEntity)`：`.external/CreateBigCannons/src/main/java/rbasamoyai/createbigcannons/cannon_control/contraption/MountedBigCannonContraption.java:266-270`。

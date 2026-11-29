@@ -13,6 +13,9 @@ public final class StratagemFireSchedule {
     }
 
     public record ScheduledShot(StratagemFireEntry entry, int fireTick, int order, int shotIndex, int shotCount) {
+        public int elapsedVolleyTicks() {
+            return Math.max(0, fireTick - entry.startTicks());
+        }
     }
 
     public static int roundStartTick(StratagemFireEntry entry, int round) {

@@ -49,11 +49,12 @@ public final class CbcExplosionCompat {
         var preset = pendingPreset(source);
         if (preset == null) return;
         source.getPersistentData().getCompound(KEY).putBoolean("pending", false);
-        ClientboundStratagemImpactFxPacket.broadcast(level, blast.center(), preset);
         if (ModConfigs.destructionEnabled() && StrikeDestructionManager.supports(preset)) {
             event.getAffectedBlocks().clear();
             event.getAffectedEntities().clear();
             StrikeDestructionManager.trigger(level, blast.center(), preset, source, blast.getIndirectSourceEntity());
+        } else {
+            ClientboundStratagemImpactFxPacket.broadcast(level, blast.center(), preset);
         }
     }
 }

@@ -4,6 +4,7 @@ package com.aeroseira.cbcstratagems.client.vfx;
 import com.aeroseira.cbcstratagems.CBCStratagems;
 import com.aeroseira.cbcstratagems.stratagem.StrikeImpactVfxPreset;
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
@@ -30,10 +31,13 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL30;
 
-final class ImpactGeometry extends RenderType {
+public final class ImpactGeometry extends RenderType {
     private static final double TAU = Math.PI * 2;
     private static final Matrix4f VIEW_PROJECTION = new Matrix4f();
     private static final ImpactSceneCopy SCENE_COPY = new ImpactSceneCopy();
+    private static TextureTarget fancyClouds;
+    private static RenderLevelStageEvent beforeClouds;
+    private static boolean drawnWithClouds;
     private static VertexBuffer screenTriangle;
     private static final MultiBufferSource.BufferSource BUFFER =
             MultiBufferSource.immediate(new ByteBufferBuilder(262144));
@@ -84,14 +88,26 @@ final class ImpactGeometry extends RenderType {
     }
 
     static void render(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_WEATHER
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES
+                && event.getStage() != RenderLevelStageEvent.Stage.AFTER_WEATHER
                 && event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) return;
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
+            beforeClouds = null;
+            drawnWithClouds = false;
+        }
         if (SCENE_COPY.resized(Minecraft.getInstance().getMainRenderTarget())) releaseSceneCopy();
         if (StrikeImpactVfx.active.isEmpty() && !StrikeImpactVfx.hasParticles()) return;
         var renderer = event.getLevelRenderer();
         var scene = renderer.getParticlesTarget();
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
+            if (scene == null && Minecraft.getInstance().options.getCloudsType() != CloudStatus.OFF)
+                beforeClouds = event;
+            return;
+        }
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_WEATHER) {
+            beforeClouds = null;
             if (scene == null) {
+                if (drawnWithClouds) return;
                 setForegroundLayers(null, null);
                 draw(event);
                 RenderSystem.depthMask(false);
@@ -128,6 +144,45 @@ final class ImpactGeometry extends RenderType {
 
     private static float fogStart, fogEnd;
 
+    /** Run Fancy's normal cloud draw once, retaining its coverage separately from solid-world depth. */
+    public static void renderCloudLayer(Runnable vanillaClouds) {
+        var event = beforeClouds;
+        if (event == null) {
+            vanillaClouds.run();
+            return;
+        }
+        beforeClouds = null;
+        var main = Minecraft.getInstance().getMainRenderTarget();
+        if (fancyClouds == null) {
+            fancyClouds = new TextureTarget(main.width, main.height, true, Minecraft.ON_OSX);
+            if (main.isStencilEnabled()) fancyClouds.enableStencil();
+            fancyClouds.setClearColor(0, 0, 0, 0);
+        } else if (fancyClouds.width != main.width || fancyClouds.height != main.height) {
+            fancyClouds.resize(main.width, main.height, Minecraft.ON_OSX);
+        }
+        try {
+            fancyClouds.clear(Minecraft.ON_OSX);
+            fancyClouds.copyDepthFrom(main);
+            fancyClouds.bindWrite(false);
+            vanillaClouds.run();
+            main.bindWrite(false);
+            // The cloud target contains premultiplied color, including vanilla texture and fog alpha.
+            RenderSystem.enableBlend();
+            RenderSystem.blendFunc(GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
+            fancyClouds.blitToScreen(main.viewWidth, main.viewHeight, false);
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.disableBlend();
+            RenderSystem.enableDepthTest();
+            setForegroundLayers(fancyClouds, null);
+            draw(event);
+            drawnWithClouds = true;
+            // Weather and the remaining vanilla passes see the original cloud depth as usual.
+            main.copyDepthFrom(fancyClouds);
+        } finally {
+            main.bindWrite(false);
+        }
+    }
+
     private static void attachColor(int texture) {
         GlStateManager._glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0,
                 GL30.GL_TEXTURE_2D, texture, 0);
@@ -142,7 +197,7 @@ final class ImpactGeometry extends RenderType {
     }
 
     private static void setForegroundLayers(ShaderInstance shader, RenderTarget clouds, RenderTarget translucent) {
-        shader.safeGetUniform("ResolvedScene").set(clouds != null ? 1 : translucent != null ? 2 : 0);
+        shader.safeGetUniform("ResolvedScene").set((clouds != null ? 1 : 0) | (translucent != null ? 2 : 0));
         shader.setSampler("CloudDepth", clouds == null ? null : clouds.getDepthTextureId());
         shader.setSampler("CloudColor", clouds == null ? null : clouds.getColorTextureId());
         shader.setSampler("TranslucentDepth", translucent == null ? null : translucent.getDepthTextureId());
@@ -175,13 +230,13 @@ final class ImpactGeometry extends RenderType {
                 double energy = gain * fx.nuclearGlareGain(age);
                 if (energy > 0) {
                     double rise = fx.rise(age);
-                    double y = fx.nuclearCoreHeight(age) + .12 * fx.height * rise;
+                    double y = fx.nuclearCoreHeight(age) + .12 * fx.height() * rise;
                     Vec3 head = new Vec3(fx.variation.leanX * y, y, fx.variation.leanZ * y);
-                    double distance = offset.add(head).length();
+                    Vec3 eyeToHead = offset.add(head);
+                    double distance = eyeToHead.length();
                     double pull = Math.min(MAX_GLARE_PULL, .22 * fx.crownRadius(rise) / Math.max(.001, distance));
-                    // Project the camera-facing surface back onto the head's depth plane.
-                    // It covers the same pixels while foreground sky clouds keep their true depth ordering.
-                    float magnification = (float) (1 / (1 - pull));
+                    // The emitting face follows the near side of the crown as the viewer moves around it.
+                    head = head.subtract(eyeToHead.scale(pull));
                     poses.pushPose();
                     poses.translate(head.x, head.y, head.z);
                     poses.mulPose(event.getCamera().rotation());
@@ -189,7 +244,7 @@ final class ImpactGeometry extends RenderType {
                     double vertical = event.getCamera().getLookVector().y();
                     double thickness = 1 - .35 * rise;
                     double aspect = Math.sqrt(vertical * vertical + (1 - vertical * vertical) * thickness * thickness);
-                    poses.scale(magnification, (float)(magnification * aspect), 1);
+                    poses.scale(1, (float) aspect, 1);
                     nuclearGlare(poses.last().pose(), fx, age, energy, fusion, haloSurge);
                     poses.popPose();
                 }
@@ -214,7 +269,7 @@ final class ImpactGeometry extends RenderType {
                     poses.mulPose(event.getCamera().rotation());
                     var m = poses.last().pose();
                     boolean superHeavy = fx.preset == StrikeImpactVfxPreset.SUPER_HEAVY;
-                    if (superHeavy) scale *= 1.5;
+                    if (superHeavy) scale *= 1.85;
                     double spread = Mth.lerp(haloSurge, scale, fx.initialGlareRadius());
                     float white = (float) haloSurge;
                     float red = Mth.lerp(white, fx.variation.glintRed, 1f);
@@ -224,7 +279,7 @@ final class ImpactGeometry extends RenderType {
                     flare(m, WARM, spread * .35, energy * (superHeavy ? 1 : .48), red, green, blue);
                     // Brief, low-contrast glints within the conventional flash.
                     rays(m, fx.variation, age, scale * .32, energy * .27, false, .55f);
-                    if (burstSurge > 0) ignitionBurst(m, fx.variation, scale * .44, gain * burstSurge, false);
+                    if (burstSurge > 0) ignitionBurst(m, fx.variation, scale * (superHeavy ? .68 : .44), gain * burstSurge, false);
                 }
             }
             poses.popPose();
@@ -247,8 +302,8 @@ final class ImpactGeometry extends RenderType {
         float hot = (float)(1 - ImpactPlume.smooth((age - 10) / (.55 * fx.peakTick() - 10)));
         var primary = fusion ? SOLAR : WARM;
         var secondary = fusion ? CRIMSON : WARM;
-        float green = fusion ? .44f : .77f;
-        float blue = fusion ? .20f : .38f;
+        float green = fusion ? .94f : .77f;
+        float blue = fusion ? .84f : .38f;
         green += (1 - green) * hot;
         blue += (1 - blue) * hot;
         float white = (float) surge;
@@ -271,7 +326,7 @@ final class ImpactGeometry extends RenderType {
         for (var ray : variation.burstRays) {
             double length = scale * ray.length(), width = scale * ray.width();
             float light = (float) (.84 * energy * ray.alpha());
-            burstStreak(out, m, ray, length, width, fusion ? .25f : .78f, fusion ? .12f : .47f, .76f * light);
+            burstStreak(out, m, ray, length, width, fusion ? .95f : .78f, fusion ? .88f : .47f, .76f * light);
             burstStreak(out, m, ray, length * .96, width * .27, 1f, .97f, light);
         }
     }
@@ -295,8 +350,8 @@ final class ImpactGeometry extends RenderType {
     private static void rays(Matrix4f m, ImpactVariation variation, double age, double r,
             double energy, boolean fusion, float whiteMix) {
         var out = BUFFER.getBuffer(fusion ? SOLAR : WARM);
-        float green = fusion ? .41f + .24f * whiteMix : .85f + .15f * whiteMix;
-        float blue = fusion ? .13f + .18f * whiteMix : .56f + .44f * whiteMix;
+        float green = fusion ? .92f + .08f * whiteMix : .85f + .15f * whiteMix;
+        float blue = fusion ? .84f + .16f * whiteMix : .56f + .44f * whiteMix;
         for (var ray : variation.rays) {
             double angle = ray.angle() + ray.drift() * age;
             double dx = Math.cos(angle), dy = Math.sin(angle);
@@ -418,6 +473,11 @@ final class ImpactGeometry extends RenderType {
     }
 
     static void releaseShockwave() {
+        beforeClouds = null;
+        if (fancyClouds != null) {
+            fancyClouds.destroyBuffers();
+            fancyClouds = null;
+        }
         releaseSceneCopy();
         if (screenTriangle != null) screenTriangle.close();
         screenTriangle = null;
@@ -446,6 +506,7 @@ final class ImpactGeometry extends RenderType {
         }
         SHOCK.setupRenderState();
         try {
+            shockShader.safeGetUniform("ProjMat").set(event.getProjectionMatrix());
             shockShader.safeGetUniform("ViewProjection").set(event.getProjectionMatrix()
                     .mul(event.getModelViewMatrix(), VIEW_PROJECTION));
             shockShader.safeGetUniform("Shell").set((float)(fx.pos.x-eye.x), (float)(fx.pos.y-eye.y),

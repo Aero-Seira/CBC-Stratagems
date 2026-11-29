@@ -1,14 +1,16 @@
 package com.aeroseira.cbcstratagems.registry;
-import com.aeroseira.cbcstratagems.network.ClientboundStratagemImpactFxPacket;
-import com.aeroseira.cbcstratagems.client.vfx.StrikeImpactVfx;
 
 import com.aeroseira.cbcstratagems.CBCStratagems;
 import com.aeroseira.cbcstratagems.client.StratagemClientState;
 import com.aeroseira.cbcstratagems.client.StratagemInputClient;
+import com.aeroseira.cbcstratagems.client.vfx.StrikeImpactVfx;
+import com.aeroseira.cbcstratagems.network.BlastArrivalPacket;
+import com.aeroseira.cbcstratagems.network.BlastSurfacePacket;
 import com.aeroseira.cbcstratagems.network.ClientboundOpenStratagemTerminalPacket;
 import com.aeroseira.cbcstratagems.network.ClientboundPlayerStratagemDataPacket;
-import com.aeroseira.cbcstratagems.network.ClientboundStratagemInputStatePacket;
 import com.aeroseira.cbcstratagems.network.ClientboundStratagemDefinitionsPacket;
+import com.aeroseira.cbcstratagems.network.ClientboundStratagemImpactFxPacket;
+import com.aeroseira.cbcstratagems.network.ClientboundStratagemInputStatePacket;
 import com.aeroseira.cbcstratagems.network.ClientboundStratagemSaveResultPacket;
 import com.aeroseira.cbcstratagems.network.ServerboundSaveCustomStratagemPacket;
 import com.aeroseira.cbcstratagems.network.ServerboundStratagemInputControlPacket;
@@ -21,10 +23,9 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
 public final class ModPackets {
-    public static final String PROTOCOL_VERSION = "10";
+    public static final String PROTOCOL_VERSION = "16";
 
-    private ModPackets() {
-    }
+    private ModPackets() {}
 
     public static void register(IEventBus modEventBus) {
         modEventBus.addListener(ModPackets::registerPayloadHandlers);
@@ -32,13 +33,21 @@ public final class ModPackets {
 
     private static void registerPayloadHandlers(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar(CBCStratagems.MOD_ID).versioned(PROTOCOL_VERSION);
-        registrar.playToClient(ClientboundStratagemImpactFxPacket.TYPE, ClientboundStratagemImpactFxPacket.STREAM_CODEC,
+        registrar.playToClient(BlastArrivalPacket.TYPE, BlastArrivalPacket.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> StrikeImpactVfx.arrival(payload)));
+        registrar.playToClient(
+                BlastSurfacePacket.TYPE,
+                BlastSurfacePacket.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> StrikeImpactVfx.surface(payload)));
+        registrar.playToClient(
+                ClientboundStratagemImpactFxPacket.TYPE,
+                ClientboundStratagemImpactFxPacket.STREAM_CODEC,
                 (payload, context) -> context.enqueueWork(() -> StrikeImpactVfx.start(payload)));
         registrar.playToClient(
                 ClientboundStratagemDefinitionsPacket.TYPE,
                 ClientboundStratagemDefinitionsPacket.STREAM_CODEC,
-                (payload, context) -> context.enqueueWork(() -> StratagemClientState.replaceDefinitions(payload.definitions()))
-        );
+                (payload, context) ->
+                        context.enqueueWork(() -> StratagemClientState.replaceDefinitions(payload.definitions())));
         registrar.playToClient(
                 ClientboundPlayerStratagemDataPacket.TYPE,
                 ClientboundPlayerStratagemDataPacket.STREAM_CODEC,

@@ -5,7 +5,6 @@
 
 uniform sampler2D Sampler0;
 uniform sampler2D WorldDepth;
-uniform mat4 ProjMat;
 uniform int HasWorldDepth;
 uniform float FogStart;
 uniform float FogEnd;
@@ -23,12 +22,12 @@ void main() {
     vec2 weights = vec2(older.a * (1.0-phase.x), newer.a * phase.x);
     float area = weights.x + weights.y;
     if (area <= 0.0) discard;
-    float alpha = area * lighting.a * transmission();
+    float alpha = area * lighting.a;
     if (HasWorldDepth != 0) {
         // Compare in view-space blocks. The copied depth is independent of these color-only quads.
         float worldZ = texelFetch(WorldDepth, ivec2(gl_FragCoord.xy), 0).r;
         if (worldZ < 1.0) {
-            float surface = ProjMat[3][2] / (2.0 * worldZ - 1.0 + ProjMat[2][2]);
+            float surface = viewDistance(worldZ);
             float gap = surface - 1.0 / gl_FragCoord.w;
             alpha *= smoothstep(0.0, max(0.12, 3.0 * phase.z), gap);
         }
@@ -37,4 +36,7 @@ void main() {
     vec3 pigment = (older.rgb*weights.x + newer.rgb*weights.y) / area;
     vec3 skyFill = mix(pigment, vec3(.81, .83, .86), .30 * phase.y);
     pixel = linear_fog(vec4(skyFill * lighting.rgb, alpha), distanceToEye, FogStart, FogEnd, FogColor);
+    // Keep the foreground cloud's color even when many smoke sprites overlap behind it.
+    vec4 front = foregroundAt(ivec2(gl_FragCoord.xy), gl_FragCoord.z, max(.4, 6.0 * phase.z));
+    pixel.rgb = front.rgb + (1.0 - front.a) * pixel.rgb;
 }

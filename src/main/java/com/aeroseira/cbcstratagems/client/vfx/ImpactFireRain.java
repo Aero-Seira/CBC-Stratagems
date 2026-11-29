@@ -18,7 +18,7 @@ final class ImpactFireRain {
     private final ArrayDeque<Chunk> chunks = new ArrayDeque<>(MAX_CHUNKS);
     private int pulseStart, pulseEnd, canopySamples, nextLaunch, nextWakeSpark;
 
-    private record Chunk(ImpactParticle head, int birth, double size, double heat, int burnTicks, double floor,
+    private record Chunk(ImpactParticle head, int birth, double size, double heat, int burnTicks,
                          boolean darkDebris) {}
 
     ImpactFireRain(SplittableRandom random) {
@@ -58,25 +58,21 @@ final class ImpactFireRain {
         double rise = plume.rise(plume.age);
         double r = plume.crownRadius(rise) * band;
         // Follow the vaulted lower crown, with births at different depths inside its smoke.
-        double y = plume.height * rise * (.90 - .18 * band * band + .026 * v.scallop(angle, plume.age)
+        double y = plume.height() * rise * (.90 - .18 * band * band + .026 * v.scallop(angle, plume.age)
                 + random.nextDouble(-.025, .045));
-        double x = Math.cos(angle) * r + v.leanX * y;
-        double z = Math.sin(angle) * r + v.leanZ * y;
-        double floor = plume.ground.connected
-                ? plume.pos.y + plume.ground.offset(Math.atan2(z, x), Math.hypot(x, z)) : Double.NEGATIVE_INFINITY;
         if (launch) {
             if (random.nextDouble() < .27 && chunks.stream().filter(Chunk::darkDebris).count() < 2) {
-                launchDebris(plume, angle, r, y, floor);
+                launchDebris(plume, angle, r, y);
             } else {
-                launchChunk(plume, angle, r, y, floor);
+                launchChunk(plume, angle, r, y);
             }
             nextLaunch = plume.age + random.nextInt(7, 19);
         } else {
-            looseEmber(plume, angle, r, y, floor);
+            looseEmber(plume, angle, r, y);
         }
     }
 
-    private void launchChunk(ImpactPlume plume, double angle, double r, double y, double floor) {
+    private void launchChunk(ImpactPlume plume, double angle, double r, double y) {
         boolean heavy = random.nextBoolean();
         double heat = random.nextDouble(.25, 1);
         double size = random.nextDouble(.88, 1.65);
@@ -86,12 +82,12 @@ final class ImpactFireRain {
         head.tilt(plume.variation, y);
         // Gravity acts before movement and drag after it, so terminal travel is acceleration / (1 - drag).
         head.falling(heavy ? random.nextDouble(.038, .054) : random.nextDouble(.027, .042),
-                (float) (heavy ? random.nextDouble(.938, .950) : random.nextDouble(.920, .948)), floor);
+                (float) (heavy ? random.nextDouble(.938, .950) : random.nextDouble(.920, .948)), plume.ground);
         tint(plume, head);
-        chunks.addLast(new Chunk(head, plume.age, size, heat, random.nextInt(14, 32), floor, false));
+        chunks.addLast(new Chunk(head, plume.age, size, heat, random.nextInt(14, 32), false));
     }
 
-    private void launchDebris(ImpactPlume plume, double angle, double r, double y, double floor) {
+    private void launchDebris(ImpactPlume plume, double angle, double r, double y) {
         double size = random.nextDouble(1.10, 1.80);
         var head = plume.particle(ModParticleTypes.SMOKE.get(), angle, r, y, random.nextDouble(.28, .85),
                 -random.nextDouble(.52, .92), 0, size, random.nextInt(62, 97));
@@ -99,12 +95,12 @@ final class ImpactFireRain {
         float drag = (float) random.nextDouble(.945, .956);
         // Couple gravity to drag to keep terminal travel within the heavier clod's fall-speed band.
         double gravity = random.nextDouble(Math.max(.048, 1.10 * (1 - drag)), Math.min(.064, 1.45 * (1 - drag)));
-        head.falling(gravity, drag, floor);
+        head.falling(gravity, drag, plume.ground);
         soot(plume, head, random.nextDouble(.22, .34));
-        chunks.addLast(new Chunk(head, plume.age, size, 0, 1, floor, true));
+        chunks.addLast(new Chunk(head, plume.age, size, 0, 1, true));
     }
 
-    private void looseEmber(ImpactPlume plume, double angle, double r, double y, double floor) {
+    private void looseEmber(ImpactPlume plume, double angle, double r, double y) {
         boolean drifting = random.nextDouble() < .55;
         boolean ash = drifting && random.nextDouble() < .35;
         var type = ModParticleTypes.SPARK.get();
@@ -116,7 +112,7 @@ final class ImpactFireRain {
                 random.nextDouble(.55, 3.6), size, drifting ? random.nextInt(78, 146) : random.nextInt(35, 88));
         p.tilt(plume.variation, y);
         p.falling(drifting ? random.nextDouble(.005, .023) : random.nextDouble(.028, .045),
-                (float) (drifting ? random.nextDouble(.915, .963) : random.nextDouble(.935, .950)), floor);
+                (float) (drifting ? random.nextDouble(.915, .963) : random.nextDouble(.935, .950)), plume.ground);
         if (drifting) {
             double crosswind = plume.bearing + Math.PI / 2;
             p.curl(Math.cos(crosswind), Math.sin(crosswind), random.nextDouble(.35, 1.2),
@@ -147,8 +143,8 @@ final class ImpactFireRain {
                 spark ? random.nextInt(6, 15) : chunk.darkDebris ? random.nextInt(26, 45) : random.nextInt(11, 23));
         if (spark) {
             nextWakeSpark = plume.age + 6;
-            p.falling(.040, .96f, chunk.floor);
-            if (chunk.darkDebris) plume.variation.tint(p, .58f, .30f, .16f);
+            p.falling(.040, .96f, plume.ground);
+            if (chunk.darkDebris && plume.preset != StrikeImpactVfxPreset.FUSION) plume.variation.tint(p, .58f, .30f, .16f);
             else tint(plume, p);
         } else if (chunk.darkDebris) {
             p.expandFrom(.72f, .76f);
@@ -156,8 +152,8 @@ final class ImpactFireRain {
         } else {
             p.quickMist();
             p.expandFrom(1.38f, (float) (.55 + .32 * heat));
-            if (type == ModParticleTypes.SMOKE) plume.variation.tint(p, .54f, .50f, .49f);
-            else if (plume.preset == StrikeImpactVfxPreset.FUSION) plume.variation.tint(p, 1f, .65f, .43f);
+            if (plume.preset == StrikeImpactVfxPreset.FUSION) plume.variation.tint(p, 1f, .97f, .94f);
+            else if (type == ModParticleTypes.SMOKE) plume.variation.tint(p, .54f, .50f, .49f);
         }
     }
 
@@ -170,7 +166,7 @@ final class ImpactFireRain {
         float warmth = random.nextFloat();
         float value = (float) random.nextDouble(.79, 1);
         boolean fusion = plume.preset == StrikeImpactVfxPreset.FUSION;
-        plume.variation.tint(p, value, value * (fusion ? .36f + .52f * warmth : .69f + .31f * warmth),
-                value * (fusion ? .19f + .36f * warmth : .49f + .40f * warmth));
+        plume.variation.tint(p, value, value * (fusion ? .95f + .05f * warmth : .69f + .31f * warmth),
+                value * (fusion ? .88f + .12f * warmth : .49f + .40f * warmth));
     }
 }
