@@ -29,6 +29,7 @@ public final class StratagemValidator {
     private static final int MAX_BEARING_STEPS = 64;
     private static final int MAX_RADIUS_STEPS = 16;
     private static final float MAX_POWER = 128.0F;
+    public static final float MAX_BALLISTIC_OVERRIDE = 128.0F;
     private static final float MAX_SPREAD = 32.0F;
     private static final int MAX_OBSTRUCTION_BLOCKS = 512;
     public static final double MAX_TARGETING_SPEED = 512.0D;
@@ -272,6 +273,12 @@ public final class StratagemValidator {
     }
 
     private static void validateLaunch(String path, StratagemLaunchSpec launch, ValidationErrors errors) {
+        launch.durabilityMass().ifPresent(value -> validateBallisticOverride(path + ".durability_mass", value, errors));
+        launch.penetration().ifPresent(value -> validateBallisticOverride(path + ".penetration", value, errors));
+        launch.toughness().ifPresent(value -> validateBallisticOverride(path + ".toughness", value, errors));
+        if (launch.fireSound().isPresent() && !validSoundId(launch.fireSound().get())) {
+            errors.messages.add(Component.translatable("validation.cbc_stratagems.fire_sound", path + ".fire_sound"));
+        }
         if (launch.spawnHeight() <= 0) {
             errors.add(path + ".spawn_height must be > 0");
         } else if (launch.spawnHeight() > MAX_SPAWN_HEIGHT) {
@@ -291,6 +298,17 @@ public final class StratagemValidator {
             errors.add(path + ".spread must be >= 0");
         } else if (launch.spread() > MAX_SPREAD) {
             errors.add(path + ".spread must be <= " + MAX_SPREAD);
+        }
+    }
+
+    public static boolean validSoundId(ResourceLocation id) {
+        return !id.getNamespace().isEmpty() && !id.getPath().isEmpty()
+                && ResourceLocation.isValidNamespace(id.getNamespace()) && ResourceLocation.isValidPath(id.getPath());
+    }
+
+    private static void validateBallisticOverride(String path, float value, ValidationErrors errors) {
+        if (!Float.isFinite(value) || value < 0 || value > MAX_BALLISTIC_OVERRIDE) {
+            errors.messages.add(Component.translatable("validation.cbc_stratagems.ballistic_override", path, MAX_BALLISTIC_OVERRIDE));
         }
     }
 

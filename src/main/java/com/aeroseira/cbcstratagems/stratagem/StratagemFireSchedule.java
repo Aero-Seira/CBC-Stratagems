@@ -12,7 +12,7 @@ public final class StratagemFireSchedule {
     private StratagemFireSchedule() {
     }
 
-    public record ScheduledShot(StratagemFireEntry entry, int fireTick, double exactFireTick, int order, int shotIndex, int shotCount) {
+    public record ScheduledShot(StratagemFireEntry entry, int volleyIndex, int fireTick, double exactFireTick, int order, int shotIndex, int shotCount) {
         public double elapsedVolleyTicks() {
             return Math.max(0.0D, exactFireTick - entry.startTicks());
         }
@@ -29,14 +29,15 @@ public final class StratagemFireSchedule {
     public static List<ScheduledShot> schedule(StratagemFirePlan plan) {
         List<ScheduledShot> shots = new ArrayList<>();
         int order = 0;
-        for (StratagemFireEntry entry : plan.volleys()) {
+        for (int volleyIndex = 0; volleyIndex < plan.volleys().size(); volleyIndex++) {
+            StratagemFireEntry entry = plan.volleys().get(volleyIndex);
             int repeats = Math.max(1, entry.repeat());
             int shotCount = Math.max(1, entry.shots());
             for (int repeatIndex = 0; repeatIndex < repeats; repeatIndex++) {
                 int base = roundStartTick(entry, repeatIndex);
                 for (int shotIndex = 0; shotIndex < shotCount; shotIndex++) {
                     double exactFireTick = base + shotIndex * entry.shotIntervalTicks();
-                    shots.add(new ScheduledShot(entry, dispatchTick(exactFireTick), exactFireTick, order++, shotIndex, shotCount));
+                    shots.add(new ScheduledShot(entry, volleyIndex, dispatchTick(exactFireTick), exactFireTick, order++, shotIndex, shotCount));
                 }
             }
         }

@@ -2,10 +2,115 @@
 package com.aeroseira.cbcstratagems.destruction;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import com.aeroseira.cbcstratagems.stratagem.StrikeWaveMath;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 class CraterProfileTest {
+    @Test
+    void naturalCoverFadesContinuouslyAcrossTheFissionProfile() {
+        var p = new CraterProfile(false, 1, 120, 270, 880);
+        assertEquals(1., p.surfaceBreakout);
+        double[] cover = {0, 3, 4, 5, 6, 8, 15, 25, 30, p.containmentDepth};
+        double[] expected = {1, .994789, .988192, .977975, .963690, .921905, .647160, .162710, .031577, 0};
+        for (int i = 0; i < cover.length; i++)
+            assertEquals(expected[i], p.breakoutAt(cover[i]), 1.e-6);
+
+        double previous = p.breakoutAt(0);
+        for (int i = 1; i <= 1024; i++) {
+            double next = p.breakoutAt(p.containmentDepth * i / 1024);
+            // The maximum slope of the normalized quintic is 15/8 at its midpoint.
+            assertTrue(previous > next && previous - next <= 1.875 / 1024);
+            previous = next;
+        }
+        assertEquals(0., p.breakoutAt(40));
+        assertEquals(1., p.breakoutAt(-4));
+    }
+
+    @Test
+    void containmentFollowsVerticalCraterScale() {
+        for (boolean fusion : new boolean[]{false, true}) for (double scale : new double[]{.25, 1}) {
+            var p = new CraterProfile(fusion, scale, (fusion ? 150 : 120) * scale, 270, 880);
+            assertEquals((fusion ? 57 : 42) * scale, p.cavityRadius, 1.e-12);
+            assertEquals((fusion ? 41.4 : 30.6) * scale, p.cavityHeight, 1.e-12);
+            assertEquals((fusion ? 48.3 : 35.7) * scale, p.containmentDepth, 1.e-12);
+            assertEquals(.5, p.breakoutAt(.5 * p.containmentDepth), 1.e-12);
+            var contained = new CraterProfile(fusion, scale, (fusion ? 150 : 120) * scale, 270, 880, 1, p.containmentDepth);
+            assertEquals(0., contained.surfaceBreakout);
+            assertEquals(0., contained.transmissionAllowance(1));
+            assertEquals(contained.core, contained.range);
+        }
+    }
+
+    @Test
+    void cavernWallsFollowSteepEllipticalArcsWithinTheNominalRadius() {
+        var p = new CraterProfile(false, 1, 120, 270, 880, 1, 40);
+        assertEquals(p.cavityHeight, p.cavityHalfSpan(0, 0));
+        double minWall = p.cavityRadius, maxWall = 0;
+        for (int i = 0; i < 24; i++) {
+            double angle = i * Math.PI / 12, dx = Math.cos(angle), dz = Math.sin(angle);
+            double r = .5 * p.cavityRadius;
+            double half = p.cavityHalfSpan(r * dx, r * dz) / p.cavityHeight;
+            double wall = r / Math.sqrt(1 - half * half);
+            assertTrue(wall >= .95 * p.cavityRadius - 1.e-10 && wall <= p.cavityRadius + 1.e-10);
+            minWall = Math.min(minWall, wall);
+            maxWall = Math.max(maxWall, wall);
+            for (double u : new double[]{.75, .95, .99, .999}) {
+                assertEquals(p.cavityHeight * Math.sqrt(1 - u * u),
+                        p.cavityHalfSpan(u * wall * dx, u * wall * dz), 1.e-10);
+            }
+            assertEquals(0., p.cavityHalfSpan(p.cavityRadius * dx, p.cavityRadius * dz));
+        }
+        assertTrue(maxWall - minWall > .02 * p.cavityRadius);
+    }
+
+    @Test
+    void containedCoreRunsIncludeBothPolesAndEndAtTheCavernWall() {
+        var rock = flatRock(300);
+        var center = new Vec3(.5, 128.5, .5);
+        for (double power : new double[]{1, 4}) {
+            var p = new CraterProfile(false, 1, 120, 270, 880, power, 200);
+            for (int x = 0; x <= p.core; x++) {
+                var column = CraterPlanner.column(rock, 0, x, 0, 0, new double[20], center, p);
+                double half = p.cavityHalfSpan(x, 0);
+                if (half == 0) {
+                    assertNull(column);
+                    continue;
+                }
+                int extent = (int) Math.floor(half);
+                int high = 128 + extent;
+                for (var run : column.runs()) {
+                    assertEquals(high, run.high());
+                    assertTrue(run.core() && !run.soilOnly());
+                    high = run.low() - 1;
+                }
+                assertEquals(128 - extent - 1, high);
+            }
+        }
+    }
+
+    @Test
+    void airburstPreservesTheOriginalHalfBlockRounding() {
+        var surface = new CraterProfile(false, 1, 120, 270, 880);
+        // At this power the cut is one ulp deeper than 7.5. The original open-floor lerp rounds to 0.5.
+        double power = Math.nextUp(7.5 / (surface.depth * surface.groundContact(-20)));
+        var p = new CraterProfile(false, 1, 120, 270, 880, power, 0);
+        var column = CraterPlanner.column(flatRock(8), 0, 0, 0, 0, new double[1], new Vec3(.5, 29, .5), p);
+        assertEquals(1., p.surfaceBreakout);
+        assertEquals(1, column.runs().length);
+        assertEquals(2, column.runs()[0].low());
+        assertEquals(8, column.runs()[0].high());
+    }
+
+    private static CraterSnapshot.Heights flatRock(int top) {
+        var snapshot = mock(CraterSnapshot.class);
+        when(snapshot.traits(anyInt(), anyInt(), anyInt())).thenReturn(CraterSnapshot.NATURAL | CraterSnapshot.ROCK);
+        return new CraterSnapshot.Heights(snapshot, new int[]{top}, new int[]{top}, new int[]{0});
+    }
+
     @Test
     void onlyAnAirGapBelowIgnitionAttenuatesTheBowl() {
         for (boolean fusion : new boolean[] {false, true}) {

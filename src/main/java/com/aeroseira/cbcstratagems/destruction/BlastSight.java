@@ -12,10 +12,16 @@ import net.minecraft.world.phys.Vec3;
 final class BlastSight {
     private final BlastBlocks blocks;
     private final Vec3 center;
+    @Nullable private final Vec3 vent;
 
     BlastSight(BlastBlocks blocks, Vec3 center) {
+        this(blocks, center, null);
+    }
+
+    BlastSight(BlastBlocks blocks, Vec3 center, @Nullable Vec3 vent) {
         this.blocks = blocks;
         this.center = center;
+        this.vent = vent;
     }
 
     double blastExposure(AABB box) {
@@ -28,7 +34,7 @@ final class BlastSight {
         var source = BlockPos.containing(center);
         var sourceChunk = blocks.chunk(source.getX(), source.getZ());
         if (sourceChunk == null) return 0;
-        Vec3 surface = surfaceOrigin(source, sourceChunk);
+        Vec3 surface = vent != null ? vent : surfaceOrigin(source, sourceChunk);
         int clear = 0;
         for (Vec3 sample : new Vec3[]{mid, mid.add(x, y, z), mid.add(-x, y, -z),
                 mid.add(-x, -y, z), mid.add(x, -y, -z)}) {
@@ -50,13 +56,14 @@ final class BlastSight {
     }
 
     Vec3 surfaceOrigin() {
+        if (vent != null) return vent;
         var source = BlockPos.containing(center);
         var chunk = blocks.chunk(source.getX(), source.getZ());
         return chunk == null ? center : surfaceOrigin(source, chunk);
     }
 
     private boolean clearLine(Vec3 sample, BlockPos source, Vec3 surface, @Nullable BlockPos target, BlockGetter terrain) {
-        Vec3 origin = sample.y >= surface.y ? surface : center;
+        Vec3 origin = vent != null || sample.y >= surface.y ? surface : center;
         return BlockGetter.traverseBlocks(origin, sample, blocks, (world, pos) -> {
             var chunk = world.chunk(pos.getX(), pos.getZ());
             if (chunk == null) return Boolean.FALSE;
@@ -65,7 +72,7 @@ final class BlastSight {
             if (state.isAir()) return null;
             var shape = state.getCollisionShape(terrain, pos);
             var hit = shape.clip(origin, sample, pos);
-            if (hit == null || (pos.equals(source) && hit.isInside())) return null;
+            if (hit == null || (vent == null && pos.equals(source) && hit.isInside())) return null;
             return Boolean.FALSE;
         }, world -> true);
     }

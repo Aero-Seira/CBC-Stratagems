@@ -14,6 +14,7 @@ import com.aeroseira.cbcstratagems.stratagem.StratagemFireSchedule;
 import com.aeroseira.cbcstratagems.stratagem.StratagemImpactEffect;
 import com.aeroseira.cbcstratagems.stratagem.StratagemLaunchSpec;
 import com.aeroseira.cbcstratagems.stratagem.StratagemMotionMode;
+import com.aeroseira.cbcstratagems.stratagem.StratagemOriginLock;
 import com.aeroseira.cbcstratagems.stratagem.StratagemProjectileStackSpec;
 import com.aeroseira.cbcstratagems.stratagem.StratagemTargetDistribution;
 import com.aeroseira.cbcstratagems.stratagem.StratagemTargetingSpec;
@@ -30,9 +31,11 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -59,6 +62,10 @@ public final class StratagemEditorScreen extends StratagemScreen {
     private static final ResourceLocation FALLBACK_ICON = CBCStratagems.id("textures/item/stratagem_device.png");
     private static final ResourceLocation DEFAULT_PROJECTILE = ResourceLocation.fromNamespaceAndPath("createbigcannons", "he_shell");
     private static final ResourceLocation DEFAULT_FUZE = ResourceLocation.fromNamespaceAndPath("createbigcannons", "impact_fuze");
+
+    private static final List<ResourceLocation> FIRE_SOUND_PRESETS = List.of(
+            ResourceLocation.parse("createbigcannons:fire_big_cannon"), ResourceLocation.parse("createbigcannons:fire_autocannon"),
+            ResourceLocation.parse("createbigcannons:fire_machine_gun"), ResourceLocation.parse("createbigcannons:fire_drop_mortar"));
 
     private final ResourceLocation id;
     private final boolean overwrite;
@@ -97,6 +104,8 @@ public final class StratagemEditorScreen extends StratagemScreen {
     private final List<DropdownEntry> dropdownAll = new ArrayList<>();
     private final List<DropdownEntry> dropdownEntries = new ArrayList<>();
     private int dropdownScroll;
+    private SimpleSoundInstance soundPreview;
+    private int previewTicks;
 
     private EditBox nameBox;
     private EditBox iconBox;
@@ -224,7 +233,6 @@ public final class StratagemEditorScreen extends StratagemScreen {
         fluidAmountBox.setFilter(StratagemEditorScreen::isDigitsOnly);
 
         dropdownFilterBox = addWidget(new EditBox(font, 0, 0, 224, 14, Component.translatable("screen.cbc_stratagems.editor.dropdown_filter")));
-        dropdownFilterBox.setMaxLength(48);
         dropdownFilterBox.setHint(Component.translatable("screen.cbc_stratagems.editor.dropdown_filter"));
         dropdownFilterBox.setResponder(value -> refilterDropdown());
         dropdownFilterBox.visible = false;
@@ -443,6 +451,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
         inlineBox.setMaxLength(400);
         inlineBox.setFilter(inlineField::accepts);
         inlineBox.setValue(inlineField.raw());
+        if (inlineField.clear() != null) inlineBox.setHint(Component.translatable("screen.cbc_stratagems.editor.default"));
         if (inlineField == pathSpeedField) {
             StratagemFireEntry volley = selectedVolley();
             var previewField = EditorNumericField.pathSpeed(() -> volley.targeting().pathSpeed(),
@@ -849,6 +858,24 @@ public final class StratagemEditorScreen extends StratagemScreen {
                 () -> cycleImpact(-1), () -> cycleImpact(1)));
         rowY += ROW_HEIGHT;
 
+        rightRows.add(Row.numeric(x, rowY, width, "field.durability_mass", EditorNumericField.ballisticOverride(launch::durabilityMass,
+                value -> updateLaunch(s -> s.withBallistics(value, s.penetration(), s.toughness())))));
+        rowY += ROW_HEIGHT;
+        rightRows.add(Row.numeric(x, rowY, width, "field.penetration", EditorNumericField.ballisticOverride(launch::penetration,
+                value -> updateLaunch(s -> s.withBallistics(s.durabilityMass(), value, s.toughness())))));
+        rowY += ROW_HEIGHT;
+        rightRows.add(Row.numeric(x, rowY, width, "field.toughness", EditorNumericField.ballisticOverride(launch::toughness,
+                value -> updateLaunch(s -> s.withBallistics(s.durabilityMass(), s.penetration(), value)))));
+        rowY += ROW_HEIGHT;
+        rightRows.add(Row.stepper(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.origin_lock"),
+                Component.translatable("screen.cbc_stratagems.editor.origin_lock." + launch.originLock().getSerializedName()).getString(),
+                () -> cycleOriginLock(-1), () -> cycleOriginLock(1)));
+        rowY += ROW_HEIGHT;
+        rightRows.add(Row.select(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.fire_sound"),
+                launch.fireSound().map(this::shortId).orElseGet(() -> Component.translatable("screen.cbc_stratagems.editor.select_none").getString()),
+                () -> openDropdown(DropdownTarget.FIRE_SOUND)));
+        rowY += ROW_HEIGHT;
+
         int contentTop = layout.top() + 4;
         int contentBottom = layout.bottom() - 4;
         maxRightScroll = Math.max(0, rowY - contentBottom);
@@ -1153,6 +1180,12 @@ public final class StratagemEditorScreen extends StratagemScreen {
             case ICON -> minecraft.getResourceManager().listResources("textures/icon", id -> id.getPath().endsWith(".png"))
                     .keySet().stream().sorted(ResourceLocation::compareNamespaced)
                     .forEach(id -> dropdownAll.add(new DropdownEntry(Optional.empty(), id.toString(), id)));
+            case FIRE_SOUND -> {
+                dropdownAll.add(DropdownEntry.none());
+                FIRE_SOUND_PRESETS.forEach(id -> dropdownAll.add(DropdownEntry.sound(id)));
+                BuiltInRegistries.SOUND_EVENT.keySet().stream().filter(id -> !FIRE_SOUND_PRESETS.contains(id))
+                        .sorted(ResourceLocation::compareNamespaced).forEach(id -> dropdownAll.add(DropdownEntry.sound(id)));
+            }
             case PROJECTILE -> {
                 for (ResourceLocation itemId : CbcProjectileCatalog.projectileItemIds()) {
                     dropdownAll.add(new DropdownEntry(itemIcon(itemId), itemId.toString(), itemId));
@@ -1181,6 +1214,9 @@ public final class StratagemEditorScreen extends StratagemScreen {
         dropdownFilterBox.setX(bounds.x() + 8);
         dropdownFilterBox.setY(bounds.y() + 8);
         dropdownFilterBox.visible = true;
+        dropdownFilterBox.setMaxLength(target == DropdownTarget.FIRE_SOUND ? 32767 : 48);
+        dropdownFilterBox.setHint(Component.translatable(target == DropdownTarget.FIRE_SOUND
+                ? "screen.cbc_stratagems.editor.sound_filter" : "screen.cbc_stratagems.editor.dropdown_filter"));
         dropdownFilterBox.setValue("");
         setFocused(dropdownFilterBox);
         refilterDropdown();
@@ -1193,12 +1229,23 @@ public final class StratagemEditorScreen extends StratagemScreen {
     }
 
     private void refilterDropdown() {
-        String filter = dropdownFilterBox == null ? "" : dropdownFilterBox.getValue().trim().toLowerCase(Locale.ROOT);
+        String query = dropdownFilterBox.getValue().trim();
+        String filter = query.toLowerCase(Locale.ROOT);
         dropdownEntries.clear();
         for (DropdownEntry entry : dropdownAll) {
             if (filter.isEmpty() || entry.label().toLowerCase(Locale.ROOT).contains(filter)) {
                 dropdownEntries.add(entry);
             }
+        }
+        if (dropdownTarget == DropdownTarget.FIRE_SOUND && !query.isEmpty()) {
+            StratagemLaunchSpec.parseFireSoundId(query).result()
+                    .filter(id -> dropdownEntries.stream().noneMatch(entry -> id.equals(entry.value())))
+                    .ifPresent(id -> {
+                        String label = Component.translatable("screen.cbc_stratagems.editor.use_sound_id", id.toString()).getString();
+                        var custom = new DropdownEntry(Optional.empty(), label, id);
+                        if (query.contains(":")) dropdownEntries.addFirst(custom);
+                        else dropdownEntries.add(custom);
+                    });
         }
         dropdownScroll = 0;
     }
@@ -1228,6 +1275,17 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
     private void selectDropdownEntry(DropdownEntry entry) {
         switch (dropdownTarget) {
+            case FIRE_SOUND -> {
+                updateLaunch(s -> s.withFireSound(Optional.ofNullable(entry.value())));
+                stopSoundPreview();
+                if (entry.value() != null) {
+                    var sound = BuiltInRegistries.SOUND_EVENT.getOptional(entry.value())
+                            .orElseGet(() -> SoundEvent.createVariableRangeEvent(entry.value()));
+                    soundPreview = SimpleSoundInstance.forUI(sound, 1.0F);
+                    minecraft.getSoundManager().play(soundPreview);
+                    previewTicks = 20;
+                }
+            }
             case ICON -> iconBox.setValue(entry.value().toString());
             case PROJECTILE -> updateProjectile(spec -> new StratagemProjectileStackSpec(entry.value(), Mth.clamp(spec.count(), 1, maxCount(entry.value())), spec.fuze(), spec.tracer(), spec.fluid()));
             case FUZE -> {
@@ -1247,6 +1305,25 @@ public final class StratagemEditorScreen extends StratagemScreen {
             }
         }
         closeDropdown();
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (soundPreview != null && --previewTicks == 0) stopSoundPreview();
+    }
+
+    @Override
+    public void removed() {
+        stopSoundPreview();
+        super.removed();
+    }
+
+    private void stopSoundPreview() {
+        if (soundPreview != null) {
+            minecraft.getSoundManager().stop(soundPreview);
+            soundPreview = null;
+        }
     }
 
     private void renderDropdown(GuiGraphics graphics, ScreenTheme theme, int mouseX, int mouseY, float partialTick) {
@@ -1447,6 +1524,11 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
     private void toggleRicochet() {
         updateLaunch(s -> s.withModifiers(s.motionMode(), s.smokeTrail(), !s.noRicochet(), s.impactEffect()));
+    }
+
+    private void cycleOriginLock(int direction) {
+        var locks = StratagemOriginLock.values();
+        updateLaunch(s -> s.withOriginLock(locks[Math.floorMod(s.originLock().ordinal() + direction, locks.length)]));
     }
 
     private void cycleImpact(int direction) {
@@ -1650,10 +1732,15 @@ public final class StratagemEditorScreen extends StratagemScreen {
         PROJECTILE,
         FUZE,
         TRACER,
-        FLUID
+        FLUID,
+        FIRE_SOUND
     }
 
     private record DropdownEntry(Optional<ItemStack> icon, String label, ResourceLocation value) {
+        private static DropdownEntry sound(ResourceLocation id) {
+            return new DropdownEntry(Optional.empty(), id.toString(), id);
+        }
+
         private static DropdownEntry none() {
             return new DropdownEntry(Optional.empty(), Component.translatable("screen.cbc_stratagems.editor.select_none").getString(), null);
         }
@@ -1684,7 +1771,10 @@ public final class StratagemEditorScreen extends StratagemScreen {
         private static final int SELECT_WIDTH = 88;
 
         private static Row numeric(int x, int y, int width, String key, EditorNumericField number) {
-            return numeric(x, y, width, key, EditorNumericField.formatDecimal(number.read().get().doubleValue()), number);
+            Number value = number.read().get();
+            String display = value == null ? Component.translatable("screen.cbc_stratagems.editor.default").getString()
+                    : EditorNumericField.formatDecimal(value.doubleValue());
+            return numeric(x, y, width, key, display, number);
         }
 
         private static Row numeric(int x, int y, int width, String key, String value, EditorNumericField number) {

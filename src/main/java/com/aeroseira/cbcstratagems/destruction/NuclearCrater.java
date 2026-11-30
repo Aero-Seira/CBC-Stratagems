@@ -24,7 +24,7 @@ final class NuclearCrater {
 
     private final IgnitionTerrain view;
     private final BlastBlocks blocks;
-    private final Vec3 center;
+    private final Vec3 center, surfaceOrigin;
     private final CraterProfile profile;
     private final TerrainTransmission rays;
     private final CanopySweep canopy;
@@ -65,6 +65,7 @@ final class NuclearCrater {
         this.view = view;
         this.blocks = view.blocks;
         this.center = center;
+        this.surfaceOrigin = center.add(0, profile.ventLift, 0);
         this.profile = profile;
         this.flash = flash;
         this.contact = contact;
@@ -83,20 +84,7 @@ final class NuclearCrater {
                 : new ArrayDeque<>();
         columnsByArrival = airburst ? new int[profile.arrival(profile.sustainedRange) + 1] : null;
         rings = new CraterRings((airburst ? profile.sustainedRange : profile.range * 1.054) + 4);
-        planner = new CraterPlanner(view, center, profile, buriedAt(source));
-    }
-
-    private boolean buriedAt(BlockPos source) {
-        if (!NuclearSurface.natural(view.getBlockState(source.above()))
-                || !NuclearSurface.natural(view.getBlockState(source.above(2)))) return false;
-        // A hit on the exposed side of a spire can resolve just inside the rock voxel.
-        for (var side : Direction.Plane.HORIZONTAL) {
-            var neighbor = source.relative(side);
-            int x = neighbor.getX(), z = neighbor.getZ();
-            var chunk = view.chunk(x, z);
-            if (chunk != null && view.top(chunk, x, z) < source.getY()) return false;
-        }
-        return true;
+        planner = new CraterPlanner(view, center, profile);
     }
 
     private void discover() {
@@ -178,7 +166,7 @@ final class NuclearCrater {
     void emitFront(int age) {
         if (contacts > 0 && !blocks.level.players().isEmpty()) {
             double radius = radiusSum / contacts;
-            BlastParticles.front(view, center, radius, airburst ? profile.sustainedRange : profile.range,
+            BlastParticles.front(view, surfaceOrigin, radius, airburst ? profile.sustainedRange : profile.range,
                     airburst ? profile.frontAt(age) : Double.POSITIVE_INFINITY,
                     (blocks.level.getGameTime() * .381966) % 1);
         }
@@ -260,7 +248,7 @@ final class NuclearCrater {
             int high = Math.min(y, run.high());
             y = high - 1;
             var state = chunk.getBlockState(pos.set(x, high, z));
-            boolean core = run.core(), terrain = high <= column.h0() || column.cavity();
+            boolean core = run.core(), terrain = high <= column.h0();
             if (writer.queued(chunk, x, high, z) || state.isAir()) continue;
             // A contextual callback can consult previous columns or edit another cell.
             if (!RockColumns.vanilla(state) || !writer.canWrite(state)) {
@@ -363,9 +351,9 @@ final class NuclearCrater {
     }
 
     private boolean contactAt(int x, int y, int z, boolean excavation) {
-        double distance = center.distanceToSqr(x + .5, y + .5, z + .5);
-        if (distance >= profile.sustainedRange * profile.sustainedRange) return false;
-        contact.hit(x, y, z, StrikeWaveMath.sustainedPower(Math.sqrt(distance) / profile.sustainedRange), excavation);
+        double distance = surfaceOrigin.distanceToSqr(x + .5, y + .5, z + .5);
+        if (distance >= profile.surfaceWaveRange * profile.surfaceWaveRange) return false;
+        contact.hit(x, y, z, StrikeWaveMath.sustainedPower(Math.sqrt(distance) / profile.surfaceWaveRange), excavation);
         return true;
     }
 

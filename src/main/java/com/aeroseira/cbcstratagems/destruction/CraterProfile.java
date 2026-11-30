@@ -4,6 +4,7 @@ import com.aeroseira.cbcstratagems.stratagem.StrikeImpactVfxPreset;
 import com.aeroseira.cbcstratagems.stratagem.StrikeWaveMath;
 import it.unimi.dsi.fastutil.HashCommon;
 import java.util.SplittableRandom;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.levelgen.synth.ImprovedNoise;
@@ -13,6 +14,7 @@ final class CraterProfile {
     static final double RANGE_PER_RING = StrikeWaveMath.SUSTAINED_RANGE_PER_RING;
     final double core, couplingRadius, range, sustainedRange, strongRange, timberRange, soilRange, depth, shoulder, phase, harmonic;
     final double powerMultiplier;
+    final double cavityRadius, cavityHeight, containmentDepth, surfaceBreakout, ventLift, surfaceWaveRange;
     private final double soilScour;
     private final double[] front;
     private final ImprovedNoise timberNoise, pitNoise;
@@ -23,16 +25,29 @@ final class CraterProfile {
     }
 
     CraterProfile(boolean fusion, double scale, double ring, double waveTicks, long seed, double powerMultiplier) {
+        this(fusion, scale, ring, waveTicks, seed, powerMultiplier, 0);
+    }
+
+    CraterProfile(boolean fusion, double scale, double ring, double waveTicks, long seed, double powerMultiplier,
+                  double overburden) {
         this.seed = seed;
         this.powerMultiplier = powerMultiplier;
         core = coreRadius(fusion, scale);
         couplingRadius = (fusion ? 62 : 46) * scale;
         depth = (fusion ? 46 : 34) * scale * powerMultiplier;
+        cavityRadius = .75 * core;
+        cavityHeight = .90 * depth;
+        containmentDepth = 1.05 * depth;
+        surfaceBreakout = breakoutAt(overburden);
+        ventLift = Math.clamp(overburden, 0, containmentDepth);
         shoulder = (fusion ? 16.5 : 13) * scale * powerMultiplier;
-        sustainedRange = ring * RANGE_PER_RING;
-        strongRange = .65 * sustainedRange;
+        double sustained = ring * RANGE_PER_RING;
+        surfaceWaveRange = sustained * surfaceBreakout;
+        double strong = .65 * sustained;
         double fragileRange = StrikeWaveMath.fragileRange(fusion ? StrikeImpactVfxPreset.FUSION : StrikeImpactVfxPreset.FISSION, ring);
-        timberRange = strongRange + .60 * (fragileRange - strongRange);
+        sustainedRange = Mth.lerp(surfaceBreakout, core, sustained);
+        strongRange = Mth.lerp(surfaceBreakout, core, strong);
+        timberRange = Mth.lerp(surfaceBreakout, core, strong + .60 * (fragileRange - strong));
         soilRange = strongRange + .32 * (timberRange - strongRange);
         soilScour = Math.min(3, (fusion ? 2.6 : 2.2) * powerMultiplier);
         range = Math.max(sustainedRange, timberRange);
@@ -54,8 +69,24 @@ final class CraterProfile {
         return u * u * u * (10 + u * (-15 + 6 * u));
     }
 
+    double breakoutAt(double overburden) {
+        // The quintic is symmetric. Evaluate the small tail directly near containment.
+        double u = overburden / containmentDepth;
+        return u <= .5 ? 1 - smooth(u) : smooth(1 - u);
+    }
+
+    double cavityHalfSpan(double dx, double dz) {
+        double distance = Math.hypot(dx, dz);
+        if (distance >= cavityRadius) return 0;
+        // The two seeded harmonics indent the wall by up to 5% without extending its footprint.
+        double angle = Math.atan2(dz, dx);
+        double wall = .975 + .016 * Math.sin(3 * angle + phase) + .009 * Math.cos(5 * angle + harmonic);
+        double u = distance / (cavityRadius * wall);
+        return u >= 1 ? 0 : cavityHeight * Math.sqrt(1 - u * u);
+    }
+
     double transmissionAllowance(double sustainedPower) {
-        return depth * (.40 + 1.35 * sustainedPower);
+        return surfaceBreakout * depth * (.40 + 1.35 * sustainedPower);
     }
 
     boolean fringeContact(double distance, int x, int z) {
@@ -71,7 +102,7 @@ final class CraterProfile {
         if (distance >= strongRange) return distance;
         double a = Math.atan2(dz, dx);
         double variation = .035 * Math.sin(3 * a + phase) + .018 * Math.cos(5 * a + harmonic);
-        return distance / (1 + shoulderWeight(distance) * variation);
+        return distance / (1 + surfaceBreakout * shoulderWeight(distance) * variation);
     }
 
     double frontAt(int age) {
@@ -94,6 +125,8 @@ final class CraterProfile {
     }
 
     double shoulderWeight(double r) {
+        if (r <= core) return 1;
+        if (r >= strongRange) return 0;
         return 1 - smooth((r - core) / (strongRange - core));
     }
 
@@ -110,16 +143,17 @@ final class CraterProfile {
     }
 
     double structuralResistance(double distance, double power, double patch, int heightAboveBed) {
+        if (distance >= timberRange) return 0;
         if (distance < strongRange) {
             double inner = 1 - smooth((distance / strongRange - .86) / .14);
-            return (6 + (56 * power - 6) * inner) * powerMultiplier;
+            return (6 + (56 * power - 6) * inner) * powerMultiplier * surfaceBreakout;
         }
         double u = (distance - strongRange) / (timberRange - strongRange);
         // Upper logs stay exposed farther out, leaving a rooted stump when only the crown breaks.
         double logEdge = .80 + .115 * patch + .08 * (2 * StrikeWaveMath.smooth((heightAboveBed - 1) / 10.) - 1);
         double masonry = 4 * (1 - smooth(u / logEdge));
         double timber = 2 * (1 - smooth((u - logEdge) / (1 - logEdge)));
-        return (masonry + timber) * powerMultiplier;
+        return (masonry + timber) * powerMultiplier * surfaceBreakout;
     }
 
     double depth(double r, double couplingHeight) {
@@ -142,7 +176,8 @@ final class CraterProfile {
     }
 
     double structureHeight(double r) {
-        double taper = 1 - smooth((r - core) / (sustainedRange - core));
+        if (r >= sustainedRange) return 0;
+        double taper = r <= core ? 1 : 1 - smooth((r - core) / (sustainedRange - core));
         return sustainedRange / .75 * Math.sqrt(Math.max(0, 1 - r * r / (sustainedRange * sustainedRange))) * taper;
     }
 }

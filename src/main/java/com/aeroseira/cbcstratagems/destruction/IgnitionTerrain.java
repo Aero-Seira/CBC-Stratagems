@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.BlockGetter;
@@ -47,6 +48,28 @@ public final class IgnitionTerrain implements BlockGetter, AutoCloseable {
         minZ = (int) Math.floor(center.z - range) >> 4;
         maxZ = (int) Math.floor(center.z + range) >> 4;
         ACTIVE.computeIfAbsent(blocks.level, ignored -> new ArrayList<>()).add(this);
+    }
+
+    /** Height to the first break in the natural cap, sampled before the strike makes any edits. */
+    static double overburden(BlastBlocks blocks, Vec3 center) {
+        var source = BlockPos.containing(center);
+        var chunk = blocks.chunk(source.getX(), source.getZ());
+        if (chunk == null || blocks.level.isOutsideBuildHeight(source)) return 0;
+        for (var side : Direction.Plane.HORIZONTAL) {
+            int x = source.getX() + side.getStepX(), z = source.getZ() + side.getStepZ();
+            var neighbor = blocks.chunk(x, z);
+            if (neighbor != null && neighbor.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) < source.getY()) return 0;
+        }
+        var pos = source.mutable();
+        // A drilling fuze can leave its own cell empty immediately below the cap.
+        if (chunk.getBlockState(pos).isAir()) pos.move(Direction.UP);
+        int start = pos.getY();
+        while (pos.getY() < blocks.level.getMaxBuildHeight()) {
+            var state = chunk.getBlockState(pos);
+            if (!(NuclearSurface.natural(state) || NuclearSurface.softSoil(state)) || blocks.coreImmune(state, pos)) break;
+            pos.move(Direction.UP);
+        }
+        return pos.getY() == start ? 0 : Math.max(0, pos.getY() - center.y);
     }
 
     @net.neoforged.bus.api.SubscribeEvent

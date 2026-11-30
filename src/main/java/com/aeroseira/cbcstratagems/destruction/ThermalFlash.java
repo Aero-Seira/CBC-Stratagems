@@ -18,7 +18,7 @@ final class ThermalFlash {
     private final BlastSight sight;
     private final Vec3 origin, center;
     private final int x0, x1, z1;
-    private final double range;
+    private final double range, surfaceBreakout;
     private int x, z;
     private int y, bottom;
     private boolean column;
@@ -26,10 +26,15 @@ final class ThermalFlash {
     private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
     ThermalFlash(IgnitionTerrain view, BlastSight sight, Vec3 center, double range) {
+        this(view, sight, center, range, 1);
+    }
+
+    ThermalFlash(IgnitionTerrain view, BlastSight sight, Vec3 center, double range, double surfaceBreakout) {
         this.view = view;
         this.sight = sight;
         this.center = center;
         this.range = range;
+        this.surfaceBreakout = surfaceBreakout;
         origin = sight.surfaceOrigin();
         x = x0 = Mth.floor(center.x - range);
         x1 = Mth.floor(center.x + range);
@@ -53,9 +58,10 @@ final class ThermalFlash {
     }
 
     double dose(BlockPos p) {
+        if (range == 0) return 0;
         double fraction = Math.sqrt(p.distToCenterSqr(center)) / range;
         if (fraction >= 1 || !sight.visibleSurface(p, origin, view)) return 0;
-        return .48 * (1 - CraterProfile.smooth(fraction));
+        return .48 * surfaceBreakout * (1 - CraterProfile.smooth(fraction));
     }
 
     StrikeDestructionTask.Work advance(int editLimit, int probeLimit) {
@@ -116,6 +122,6 @@ final class ThermalFlash {
     }
 
     boolean finished() {
-        return z > z1;
+        return range == 0 || z > z1;
     }
 }

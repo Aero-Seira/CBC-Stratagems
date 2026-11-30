@@ -850,7 +850,7 @@ public class NuclearDestructionGameTests {
                 }
             }
             test.assertTrue(
-                    ModPackets.PROTOCOL_VERSION.equals("17")
+                    ModPackets.PROTOCOL_VERSION.equals("18")
                             && Float.isNaN(preview.groundClearance())
                             && preview.emissionTick() == -1
                             && preview.radiusScale() == 1,
@@ -1403,21 +1403,97 @@ public class NuclearDestructionGameTests {
         test.assertTrue(changes < 16, "vitrification forms contiguous mineral patches");
         fill(level, p.offset(-16, -12, -16), p.offset(16, 14, 16), Blocks.STONE);
         var center = Vec3.atCenterOf(p);
-        var context =
-                new Explosion(level, null, center.x, center.y, center.z, 10, false, Explosion.BlockInteraction.DESTROY);
-        var blocks = new BlastBlocks(level, context, new SplittableRandom(312), 0, 0);
-        try (var view = new IgnitionTerrain(blocks, center, 52);
-                var drops = blocks.limitDrops()) {
-            var crater = crater(view, center, false, .25, 312);
-            while (!crater.carved()) crater.advance(500, 64, 256);
-            while (!crater.finished()) crater.finishSurface(64, 256);
+        var roof = p.above(14);
+        set(level, roof.above(), Blocks.SNOW_BLOCK);
+        set(level, roof.east(16).above(), Blocks.GLASS);
+        var blast = new NuclearDestruction(level, center, FISSION, null, null, level.getGameTime() - 500, 312, .25);
+        try {
+            blast.impact(0);
+            while (blast.ready(500)) blast.advance(64, 256);
+            test.assertTrue(blast.finished(), "contained strike drained");
+        } finally {
+            blast.close();
         }
         test.assertTrue(
                 level.isEmptyBlock(p)
-                        && level.isEmptyBlock(p.above(2))
-                        && level.isEmptyBlock(p.below(3))
-                        && level.getBlockState(p.above(14)).is(Blocks.STONE),
-                "buried cavity retained supported roof");
+                        && level.isEmptyBlock(p.above(7)) && level.isEmptyBlock(p.below(7))
+                        && !level.isEmptyBlock(p.above(8)) && !level.isEmptyBlock(p.below(8)),
+                "quarter-scale cavern reached both poles at seven blocks");
+        test.assertTrue(level.isEmptyBlock(p.east(9).above(3)) && level.isEmptyBlock(p.east(9).below(3))
+                        && !level.isEmptyBlock(p.east(9).above(5)) && !level.isEmptyBlock(p.east(9).below(5)),
+                "cavern curved inward above and below the equator");
+        for (int z = -14; z <= 14; z++) for (int x = -14; x <= 14; x++) {
+            if (x * x + z * z >= 10.5 * 10.5)
+                test.assertTrue(!level.isEmptyBlock(p.offset(x, 0, z)), "equatorial flange at " + x + ", " + z);
+        }
+        test.assertTrue(level.getBlockState(roof).is(Blocks.STONE), "supported roof intact at +14");
+        test.assertTrue(level.getBlockState(roof.above()).is(Blocks.SNOW_BLOCK)
+                        && level.getBlockState(roof.east(16).above()).is(Blocks.GLASS),
+                "contained flash and Mach wave left the surface intact");
+        test.succeed();
+    }
+
+    @GameTest(template = ARENA, skyAccess = true, batch = "shallow_hellbomb")
+    public static void shallowHellbombBreaksOutThroughFourBlocks(GameTestHelper test) {
+        var level = test.getLevel();
+        var bed = test.absolutePos(new BlockPos(52, 54, 35));
+        var center = Vec3.atBottomCenterOf(bed.below(3));
+        long seed = 721;
+        var variation = StrikeWaveMath.Variation.sample(FISSION, new SplittableRandom(seed));
+        var flat = new CraterProfile(false, 1, variation.groundRing(FISSION, 1), 100, seed);
+        fill(level, bed.offset(-4, -40, -4), bed.offset(4, 0, 4), Blocks.STONE);
+        var shoulder = bed.east((int) flat.core + 8);
+        fill(level, shoulder.offset(-2, -14, -2), shoulder.offset(2, 0, 2), Blocks.STONE);
+        var soil = bed.east((int) Math.ceil(flat.strongRange) + 1);
+        fill(level, soil.offset(-2, -3, -2), soil.offset(2, 0, 2), Blocks.DIRT);
+        set(level, soil.below(2), Blocks.STONE);
+        var timber = bed.east((int) (flat.strongRange + .3 * (flat.timberRange - flat.strongRange))).above();
+        set(level, timber.below(), Blocks.DIRT);
+        fill(level, timber, timber.above(3), Blocks.OAK_LOG);
+
+        // Beyond both the sustained and thermal ranges, only the Mach front can break glass.
+        int radius = (int) Math.ceil(flat.range) + 2;
+        var glass = bed.east(radius).above();
+        var shadow = bed.west(radius).above();
+        var vent = Vec3.atBottomCenterOf(bed.above());
+        double wind = variation.fragileRange(FISSION, 1) * flat.breakoutAt(4);
+        while (!expectedMachContact(glass, vent, wind, seed) || !expectedMachContact(shadow, vent, wind, seed)) {
+            glass = glass.south();
+            shadow = shadow.south();
+            test.assertTrue(glass.getZ() - bed.getZ() < 32, "fixture needs two in-range Mach patches");
+        }
+        // Both ray corridors, including the sparse outer targets, must be in loaded chunks.
+        for (int cx = (shadow.getX() - 1) >> 4; cx <= (glass.getX() + 1) >> 4; cx++)
+            for (int cz = (bed.getZ() - 4) >> 4; cz <= (glass.getZ() + 4) >> 4; cz++)
+                level.getChunk(cx, cz);
+        set(level, glass, Blocks.GLASS);
+        set(level, shadow, Blocks.GLASS);
+        fill(level, bed.offset(-6, 1, -2), bed.offset(-6, 6, 3), Blocks.BEDROCK);
+        var open = cow(level, bed.east(10).above());
+        var shaded = cow(level, bed.west(10).above());
+        boolean shielding = ModConfigs.ENTITY_DAMAGE_SHIELDING.get();
+        try {
+            ModConfigs.ENTITY_DAMAGE_SHIELDING.set(true);
+            var blast = new NuclearDestruction(level, center, FISSION, null, null, level.getGameTime() - 500, seed, 1);
+            try {
+                blast.impact(0);
+                test.assertTrue(open.isOnFire() && !shaded.isOnFire(), "vented prompt flash respected the bedrock wall");
+                while (blast.ready(500)) blast.advance(512, 4096);
+                test.assertTrue(blast.finished(), "shallow strike drained");
+            } finally {
+                blast.close();
+            }
+        } finally {
+            ModConfigs.ENTITY_DAMAGE_SHIELDING.set(shielding);
+        }
+        for (int i = 0; i < 37; i++)
+            test.assertTrue(level.isEmptyBlock(bed.below(i)), "cap or bowl obstruction at depth " + i);
+        test.assertTrue(level.isEmptyBlock(shoulder.below(4)), "rock shoulder cleared beyond the core");
+        test.assertTrue(level.isEmptyBlock(soil) && level.getBlockState(soil.below(2)).is(Blocks.STONE),
+                "outer soil scoured down to the hard substrate");
+        test.assertTrue(level.isEmptyBlock(timber) && level.isEmptyBlock(timber.above(3)), "outer timber swept");
+        test.assertTrue(level.isEmptyBlock(glass) && level.getBlockState(shadow).is(Blocks.GLASS),
+                "outer Mach sweep reached exposed glass and respected the bedrock wall");
         test.succeed();
     }
 

@@ -56,7 +56,7 @@ final class NuclearMachWave {
         originZ = Mth.floor(center.z) - 2;
         var chunk = terrain.chunk(originX + 2, originZ + 2);
         boolean aboveRange = chunk != null && center.y - (terrain.top(chunk, originX + 2, originZ + 2) + 1) >= range;
-        rings = aboveRange ? null : new CraterRings(range + 4);
+        rings = range == 0 || aboveRange ? null : new CraterRings(range + 4);
     }
 
     private boolean canSurvey(double front) {

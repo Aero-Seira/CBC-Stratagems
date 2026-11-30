@@ -36,6 +36,7 @@
           "mode": "auto"
         },
         "launch": {
+          "origin_lock": "strike",
           "spawn_height": 120,
           "power": 16.0
         }

@@ -6,10 +6,15 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import io.netty.buffer.Unpooled;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Optional;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.network.connection.ConnectionType;
 import org.junit.jupiter.api.Test;
 
@@ -30,6 +35,11 @@ class VolleyCodecTest {
         assertTrue(launch.smokeTrail());
         assertFalse(launch.noRicochet());
         assertEquals(StratagemImpactEffect.DEFAULT, launch.impactEffect());
+        assertEquals(Optional.empty(), launch.durabilityMass());
+        assertEquals(Optional.empty(), launch.penetration());
+        assertEquals(Optional.empty(), launch.toughness());
+        assertEquals(StratagemOriginLock.NONE, launch.originLock());
+        assertEquals(Optional.empty(), launch.fireSound());
         assertEquals(new JsonObject(), StratagemLaunchSpec.CODEC.encodeStart(JsonOps.INSTANCE, launch).getOrThrow());
         roundTrip(StratagemFireEntry.STREAM_CODEC, entry);
     }
@@ -47,6 +57,56 @@ class VolleyCodecTest {
                 var encoded = StratagemLaunchSpec.CODEC.encodeStart(JsonOps.INSTANCE, expected).getOrThrow();
                 assertEquals(expected, StratagemLaunchSpec.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow());
                 roundTrip(StratagemLaunchSpec.STREAM_CODEC, expected);
+            }
+        }
+    }
+
+    @Test
+    void independentBallisticsOriginAndSoundRoundTrip() {
+        var sounds = List.of(Optional.<ResourceLocation>empty(), Optional.of(ResourceLocation.parse("createbigcannons:fire_big_cannon")),
+                Optional.of(ResourceLocation.parse("testpack:artillery/overhead")));
+        for (var lock : StratagemOriginLock.values()) {
+            for (var sound : sounds) {
+                for (int mask = 0; mask < 8; mask++) {
+                    var mass = (mask & 1) == 0 ? Optional.<Float>empty() : Optional.of(0F);
+                    var penetration = (mask & 2) == 0 ? Optional.<Float>empty() : Optional.of(15.75F);
+                    var toughness = (mask & 4) == 0 ? Optional.<Float>empty() : Optional.of(128F);
+                    var expected = StratagemLaunchSpec.DEFAULT.withBallistics(mass, penetration, toughness)
+                            .withOriginLock(lock).withFireSound(sound);
+                    JsonObject json = new JsonObject();
+                    mass.ifPresent(v -> json.addProperty("durability_mass", v));
+                    penetration.ifPresent(v -> json.addProperty("penetration", v));
+                    toughness.ifPresent(v -> json.addProperty("toughness", v));
+                    if (lock != StratagemOriginLock.NONE) json.addProperty("origin_lock", lock.getSerializedName());
+                    sound.ifPresent(id -> json.addProperty("fire_sound", id.toString()));
+                    assertEquals(json, StratagemLaunchSpec.CODEC.encodeStart(JsonOps.INSTANCE, expected).getOrThrow());
+                    assertEquals(expected, StratagemLaunchSpec.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow());
+                    roundTrip(StratagemLaunchSpec.STREAM_CODEC, expected);
+                }
+            }
+        }
+    }
+
+    @Test
+    void invalidSoundIdsFailDecode() {
+        for (String invalid : List.of("", ":fire", "pack:", "Bad:fire", "pack:bad sound", "pack:sound:extra")) {
+            JsonObject json = new JsonObject();
+            json.addProperty("fire_sound", invalid);
+            assertTrue(StratagemLaunchSpec.CODEC.parse(JsonOps.INSTANCE, json).error().isPresent(), invalid);
+        }
+    }
+
+    @Test
+    void builtInStratagemsLockEveryVolleyToStrike() throws IOException {
+        for (String name : List.of("debug_test", "debug_120mm_he_barrage", "orbital_380mm_he_barrage",
+                "eagle_500kg_bomb", "experimental_hellbomb", "shredder_nuke")) {
+            String path = "/data/cbc_stratagems/cbc_stratagems/stratagems/" + name + ".json";
+            try (var stream = getClass().getResourceAsStream(path)) {
+                assertNotNull(stream, path);
+                var json = JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8));
+                var definition = StratagemDefinition.decode(ResourceLocation.fromNamespaceAndPath("cbc_stratagems", name), json).getOrThrow();
+                assertFalse(definition.firePlan().volleys().isEmpty(), name);
+                definition.firePlan().volleys().forEach(entry -> assertEquals(StratagemOriginLock.STRIKE, entry.launch().originLock(), name));
             }
         }
     }

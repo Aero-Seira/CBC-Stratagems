@@ -213,3 +213,8 @@
 - `munitions/big_cannon/AbstractBigCannonProjectile.java:63–101,156–243` 和 `munitions/autocannon/AbstractAutocannonProjectile.java:68–142,166–226` 分别在 tick 中发射烟迹，在方块穿透判定中读取 `projectilesCanBounce`。
 - `network/ClientboundPlayBlockHitEffectPacket.java:22–37` 记录方块、实体类型、方向与位置。`network/CBCClientHandlers.java:137–162` 读取材质与弹种的命中配置，缺少材质配置时调用 `block_hit_effects/BackupBlockHitEffects.java:23–31`。`block_hit_effects/BlockHitEffect.java:31–38` 按弹种调整粒子并播放材质音效。铁块使用 `assets/createbigcannons/block_hit_effects/block/tags/spark_effect_on_impact.json`。 `CBCClientCommon.java:95–100` 注册粒子工厂。
 - `crafting/munition_assembly/TracerApplicationRecipe.java:24–44` 直接匹配 `CBCItems.TRACER_TIP`。该版本的 `CBCTags.CBCItemTags` 未定义曳光物品标签。
+
+### 每发弹道属性（同版本发布 JAR）
+
+- `munitions/AbstractCannonProjectile.java:80–83,419–435,502–553` 构造时从具体弹种的抽象 getter 取得初始耐久质量，实体命中时按初始质量计算损耗比例，NBT 的 `ProjectileMass` 保存当前剩余质量。
+- `munitions/big_cannon/AbstractBigCannonProjectile.java:156–243` 与 `munitions/autocannon/AbstractAutocannonProjectile.java:166–226` 各自在方块命中时调用弹种 getter。大炮弹可连续穿透。机炮弹以动量对方块累计伤害，在非跳弹命中后移除。两类均按初始耐久质量计算损耗比例，显式零质量需处理分母、方块伤害与跳弹。

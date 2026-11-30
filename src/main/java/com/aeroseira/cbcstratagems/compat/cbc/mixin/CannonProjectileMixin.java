@@ -5,8 +5,10 @@ import com.aeroseira.cbcstratagems.compat.cbc.CbcLaunchModifiers;
 import com.aeroseira.cbcstratagems.stratagem.StratagemImpactEffect;
 import com.aeroseira.cbcstratagems.stratagem.StratagemLaunchSpec;
 import com.aeroseira.cbcstratagems.stratagem.StratagemMotionMode;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -17,13 +19,16 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
+import org.joml.Vector3f;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import rbasamoyai.createbigcannons.munitions.AbstractCannonProjectile;
+import rbasamoyai.createbigcannons.munitions.config.components.BallisticPropertiesComponent;
 import rbasamoyai.createbigcannons.network.ClientboundPlayBlockHitEffectPacket;
 import rbasamoyai.createbigcannons.network.RootPacket;
 
@@ -31,6 +36,13 @@ import rbasamoyai.createbigcannons.network.RootPacket;
 abstract class CannonProjectileMixin extends Projectile implements CbcLaunchModifiers {
     @Unique private static final EntityDataAccessor<Byte> cbcStratagems$flags =
             SynchedEntityData.defineId(AbstractCannonProjectile.class, EntityDataSerializers.BYTE);
+    // One synchronized tuple, replaced as a unit. NaN leaves that ammo property untouched.
+    @Unique private static final EntityDataAccessor<Vector3f> cbcStratagems$overrides =
+            SynchedEntityData.defineId(AbstractCannonProjectile.class, EntityDataSerializers.VECTOR3);
+    @Unique private static final String cbcStratagems$ballisticsTag = "cbc_stratagems:ballistics";
+    @Shadow public abstract void setProjectileMass(float mass);
+    @Shadow public abstract float getProjectileMass();
+
     @Unique private static final String cbcStratagems$tag = "cbc_stratagems:launch_flags";
     @Unique private static final int GLIDE = 1, HIDE_SMOKE = 2, NO_RICOCHET = 4, SPARKS = 8, NO_EFFECT = 16;
 
@@ -41,6 +53,7 @@ abstract class CannonProjectileMixin extends Projectile implements CbcLaunchModi
     @Inject(method = "defineSynchedData", at = @At("TAIL"))
     private void cbcStratagems$defineFlags(SynchedEntityData.Builder builder, CallbackInfo ci) {
         builder.define(cbcStratagems$flags, (byte) 0);
+        builder.define(cbcStratagems$overrides, new Vector3f(Float.NaN));
     }
 
     @Override
@@ -54,6 +67,31 @@ abstract class CannonProjectileMixin extends Projectile implements CbcLaunchModi
         if (!launch.smokeTrail()) flags |= HIDE_SMOKE;
         if (launch.noRicochet()) flags |= NO_RICOCHET;
         getEntityData().set(cbcStratagems$flags, (byte) flags);
+        getEntityData().set(cbcStratagems$overrides, new Vector3f(launch.durabilityMass().orElse(Float.NaN),
+                launch.penetration().orElse(Float.NaN), launch.toughness().orElse(Float.NaN)));
+        launch.durabilityMass().ifPresent(this::setProjectileMass);
+    }
+
+    @Override
+    public boolean cbcStratagems$blocksPenetration() {
+        return getEntityData().get(cbcStratagems$overrides).x == 0;
+    }
+
+    @Override
+    public BallisticPropertiesComponent cbcStratagems$ballistics(BallisticPropertiesComponent ammo) {
+        Vector3f overrides = getEntityData().get(cbcStratagems$overrides);
+        if (Float.isNaN(overrides.x) && Float.isNaN(overrides.y) && Float.isNaN(overrides.z)) return ammo;
+        return new BallisticPropertiesComponent(ammo.gravity(), ammo.drag(), ammo.isQuadraticDrag(),
+                Float.isNaN(overrides.x) ? ammo.durabilityMass() : overrides.x,
+                Float.isNaN(overrides.y) ? ammo.penetration() : overrides.y,
+                Float.isNaN(overrides.z) ? ammo.toughness() : overrides.z, ammo.deflection());
+    }
+
+    // The getter is abstract. Intercept its virtual dispatch where CBC consumes overridden fields.
+    @ModifyExpressionValue(method = "onHitEntity", at = @At(value = "INVOKE",
+            target = "Lrbasamoyai/createbigcannons/munitions/AbstractCannonProjectile;getBallisticProperties()Lrbasamoyai/createbigcannons/munitions/config/components/BallisticPropertiesComponent;"))
+    private BallisticPropertiesComponent cbcStratagems$entityBallistics(BallisticPropertiesComponent ammo) {
+        return cbcStratagems$ballistics(ammo);
     }
 
     @Override
@@ -82,11 +120,30 @@ abstract class CannonProjectileMixin extends Projectile implements CbcLaunchModi
     private void cbcStratagems$saveFlags(CompoundTag tag, CallbackInfo ci) {
         byte flags = getEntityData().get(cbcStratagems$flags);
         if (flags != 0) tag.putByte(cbcStratagems$tag, flags);
+        Vector3f overrides = getEntityData().get(cbcStratagems$overrides);
+        CompoundTag values = new CompoundTag();
+        if (!Float.isNaN(overrides.x)) values.putFloat("durability_mass", overrides.x);
+        if (!Float.isNaN(overrides.y)) values.putFloat("penetration", overrides.y);
+        if (!Float.isNaN(overrides.z)) values.putFloat("toughness", overrides.z);
+        if (!values.isEmpty()) tag.put(cbcStratagems$ballisticsTag, values);
     }
 
     @Inject(method = "readAdditionalSaveData", at = @At("TAIL"))
     private void cbcStratagems$loadFlags(CompoundTag tag, CallbackInfo ci) {
         getEntityData().set(cbcStratagems$flags, tag.getByte(cbcStratagems$tag));
+        CompoundTag values = tag.getCompound(cbcStratagems$ballisticsTag);
+        float mass = cbcStratagems$readOverride(values, "durability_mass");
+        getEntityData().set(cbcStratagems$overrides, new Vector3f(mass,
+                cbcStratagems$readOverride(values, "penetration"), cbcStratagems$readOverride(values, "toughness")));
+        if (!Float.isNaN(mass)) {
+            // CBC just restored the remaining mass. Reloading must not replenish a spent round.
+            setProjectileMass(tag.contains("ProjectileMass", Tag.TAG_ANY_NUMERIC) ? Math.min(mass, getProjectileMass()) : mass);
+        }
+    }
+
+    @Unique
+    private static float cbcStratagems$readOverride(CompoundTag values, String key) {
+        return values.contains(key, Tag.TAG_FLOAT) ? values.getFloat(key) : Float.NaN;
     }
 
     @Inject(method = "getForces", at = @At("HEAD"), cancellable = true)

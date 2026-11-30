@@ -11,11 +11,18 @@ import com.aeroseira.cbcstratagems.stratagem.StratagemFireEntry;
 import com.aeroseira.cbcstratagems.stratagem.StratagemFirePlan;
 import com.aeroseira.cbcstratagems.stratagem.StratagemFireSchedule;
 import com.aeroseira.cbcstratagems.stratagem.StratagemRegistry;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -23,6 +30,7 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -62,6 +70,10 @@ public class StratagemMarkerEntity extends Entity {
     private int fireTick;
     private int nextScheduledShotIndex;
     private long beamDiscardGameTime;
+    private Vec3 strikeOrigin;
+    private final Map<Integer, Vec3> volleyOrigins = new HashMap<>();
+    private long lastSoundTick = Long.MIN_VALUE;
+    private final Set<ResourceLocation> playedSounds = new HashSet<>();
 
     public StratagemMarkerEntity(EntityType<? extends StratagemMarkerEntity> entityType, Level level) {
         super(entityType, level);
@@ -143,6 +155,13 @@ public class StratagemMarkerEntity extends Entity {
         fireTick = compound.getInt(FIRE_TICK_KEY);
         nextScheduledShotIndex = compound.getInt(NEXT_SCHEDULED_SHOT_INDEX_KEY);
         beamDiscardGameTime = compound.getLong(BEAM_DISCARD_GAME_TIME_KEY);
+        strikeOrigin = readOrigin(compound, "strike_origin").orElse(null);
+        volleyOrigins.clear();
+        ListTag origins = compound.getList("volley_origins", Tag.TAG_COMPOUND);
+        for (int i = 0; i < origins.size(); i++) {
+            CompoundTag saved = origins.getCompound(i);
+            readOrigin(saved, "origin").ifPresent(origin -> volleyOrigins.put(saved.getInt("volley"), origin));
+        }
         syncData();
     }
 
@@ -168,6 +187,23 @@ public class StratagemMarkerEntity extends Entity {
         compound.putInt(FIRE_TICK_KEY, fireTick);
         compound.putInt(NEXT_SCHEDULED_SHOT_INDEX_KEY, nextScheduledShotIndex);
         compound.putLong(BEAM_DISCARD_GAME_TIME_KEY, beamDiscardGameTime);
+        if (strikeOrigin != null) compound.put("strike_origin", newDoubleList(strikeOrigin.x, strikeOrigin.y, strikeOrigin.z));
+        if (!volleyOrigins.isEmpty()) {
+            ListTag origins = new ListTag();
+            volleyOrigins.forEach((index, origin) -> {
+                CompoundTag saved = new CompoundTag();
+                saved.putInt("volley", index);
+                saved.put("origin", newDoubleList(origin.x, origin.y, origin.z));
+                origins.add(saved);
+            });
+            compound.put("volley_origins", origins);
+        }
+    }
+
+    private static Optional<Vec3> readOrigin(CompoundTag tag, String key) {
+        ListTag coords = tag.getList(key, Tag.TAG_DOUBLE);
+        return coords.size() == 3 ? Optional.of(new Vec3(coords.getDouble(0), coords.getDouble(1), coords.getDouble(2)))
+                : Optional.empty();
     }
 
     @Override
@@ -268,12 +304,15 @@ public class StratagemMarkerEntity extends Entity {
     private void fireArtilleryShot(ServerLevel level, StratagemDefinition definition, StratagemFireSchedule.ScheduledShot shot) {
         StratagemFireEntry entry = shot.entry();
         Vec3 targetPos = entry.targeting().targetPosition(level, this.position(), shot, owner(level), throwerYaw);
-        StratagemEnvironment.FirePath firePath = StratagemEnvironment.resolveFirePath(level, targetPos, entry, throwerYaw);
-        Vec3 spawnPos = targetPos
-                .add(firePath.horizontalOffset())
-                .add(randomHorizontalOffset(level, entry.launch().spawnScatter()))
-                .add(0.0D, entry.launch().spawnHeight(), 0.0D);
-        spawnPos = new Vec3(spawnPos.x(), Mth.clamp(spawnPos.y(), level.getMinBuildHeight() + 1.0D, level.getMaxBuildHeight() - 1.0D), spawnPos.z());
+        Vec3 baseOrigin = switch (entry.launch().originLock()) {
+            case NONE -> resolveOrigin(level, entry, targetPos);
+            case VOLLEY -> volleyOrigins.computeIfAbsent(shot.volleyIndex(), ignored -> resolveOrigin(level, entry, targetPos));
+            case STRIKE -> {
+                if (strikeOrigin == null) strikeOrigin = resolveOrigin(level, entry, targetPos);
+                yield strikeOrigin;
+            }
+        };
+        Vec3 spawnPos = baseOrigin.add(randomHorizontalOffset(level, entry.launch().spawnScatter()));
 
         CbcProjectileLaunchResult result = CbcProjectileLauncher.launch(
                 level,
@@ -288,7 +327,25 @@ public class StratagemMarkerEntity extends Entity {
             return;
         }
 
+        entry.launch().fireSound().ifPresent(id -> playFireSound(level, spawnPos, id));
         beamDiscardGameTime = Math.max(beamDiscardGameTime, estimateBeamDiscardGameTime(level, spawnPos, targetPos, entry.launch().power()));
+    }
+
+    private Vec3 resolveOrigin(ServerLevel level, StratagemFireEntry entry, Vec3 target) {
+        Vec3 offset = StratagemEnvironment.resolveFirePath(level, target, entry, throwerYaw).horizontalOffset();
+        double y = Mth.clamp(target.y + entry.launch().spawnHeight(), level.getMinBuildHeight() + 1.0, level.getMaxBuildHeight() - 1.0);
+        return new Vec3(target.x + offset.x, y, target.z + offset.z);
+    }
+
+    private void playFireSound(ServerLevel level, Vec3 spawn, ResourceLocation id) {
+        if (lastSoundTick != level.getGameTime()) {
+            lastSoundTick = level.getGameTime();
+            playedSounds.clear();
+        }
+        if (playedSounds.add(id)) {
+            SoundEvent sound = BuiltInRegistries.SOUND_EVENT.getOptional(id).orElseGet(() -> SoundEvent.createVariableRangeEvent(id));
+            level.playSound(null, spawn.x, spawn.y, spawn.z, sound, SoundSource.PLAYERS, 10.0F, 0.94F + random.nextFloat() * 0.12F);
+        }
     }
 
     private Vec3 randomHorizontalOffset(ServerLevel level, double radius) {

@@ -64,9 +64,9 @@ public final class StrikeDestructionManager {
             long emission = level.getGameTime(), seed = level.random.nextLong();
             double scale = ModConfigs.destructionRadiusMultiplier();
             var blast = new NuclearDestruction(level, center, preset, directSource, owner, emission, seed, scale);
-            float clearance = (float) StrikeGroundContact.clearance(level, center, blast.fragileRange);
+            float clearance = (float) StrikeGroundContact.clearance(level, center, blast.outerRadius);
             NeoForge.EVENT_BUS.post(
-                    new StrikeDestructionEvent(level, center, preset, blast.craterRadius, blast.fragileRange, owner));
+                    new StrikeDestructionEvent(level, center, preset, blast.craterRadius, blast.outerRadius, owner));
             var packet = new ClientboundStratagemImpactFxPacket(
                     center.x,
                     center.y,
