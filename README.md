@@ -1,10 +1,13 @@
 # CBC-Stratagems 机械动力火炮：战略配备
 
 Spread the managed democracy through out the overword.
+
 基于 **Create: Big Cannons** 将 HELLDIVERS 2 战略配备的炮击编排系统引入 Minecraft，助你以绝地潜兵的方式掌控民主炮火之力。
 
 > 当前状态：`v0.1.0` 测试版开发中，核心链路、统一时间线火力调度与游戏内终端/编辑器已实现，随附 12 个内置战备。
+> 
 > 纯粹 vibeCoding 模组，作者个人学习游玩使用，不保证兼容性和性能，也不对此项目承担任何权利责任。
+> 
 > 以下介绍由 AI 生成，可能包含过时和不准确信息。
 
 ## 核心特性
