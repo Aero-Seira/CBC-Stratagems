@@ -10,10 +10,11 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -32,7 +33,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 public final class StratagemCustomManager {
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private static final String ROOT_DIRECTORY = "cbc_stratagems";
     private static final String CUSTOM_DIRECTORY = "stratagems";
     private static final String DISABLED_FILE = "disabled_stratagems.json";
@@ -105,25 +106,19 @@ public final class StratagemCustomManager {
 
         ResourceLocation copyId = nextCustomId(server, sourceId);
         StratagemDefinition copy = source.get().withId(copyId);
-        Path file = customFile(server, copyId);
-        try {
-            writeDefinition(file, copy);
-            Set<ResourceLocation> disabled = new LinkedHashSet<>(loadDisabled(server));
-            disabled.add(copyId);
-            writeDisabled(server, disabled);
-            reloadFromDisk(server);
-            return ActionResult.success(copyId);
-        } catch (IOException | RuntimeException exception) {
-            CBCStratagems.LOGGER.error("Failed to copy stratagem {} to {}", sourceId, copyId, exception);
-            return ActionResult.failed();
-        }
+        return saveCustom(server, copy, true, false);
     }
 
     public static ActionResult setDisabled(MinecraftServer server, ResourceLocation id, boolean disabled) {
-        if (getKnownDefinition(id).isEmpty()) {
+        var definition = getKnownDefinition(id);
+        if (definition.isEmpty()) {
             return ActionResult.unknown();
         }
 
+        if (!disabled) {
+            var conflict = conflictWith(definition.orElseThrow(), StratagemRegistry.definitions());
+            if (conflict.isPresent()) return ActionResult.failed(List.of(conflict.get()));
+        }
         try {
             Set<ResourceLocation> disabledIds = new LinkedHashSet<>(loadDisabled(server));
             if (disabled) {
@@ -159,62 +154,84 @@ public final class StratagemCustomManager {
     }
 
     public static ActionResult saveCustom(MinecraftServer server, StratagemDefinition definition, boolean disabled, boolean overwrite) {
-        ResourceLocation id = definition.id();
-        if (overwrite && !isCustom(id)) {
-            return ActionResult.notCustom();
-        }
-        if (!isCustomPath(id)) {
-            return ActionResult.failed();
-        }
+        if (overwrite && !isCustom(definition.id())) return ActionResult.notCustom();
+        var result = importCustomBatch(server, List.of(new ImportRequest(definition, disabled, overwrite)));
+        return result.failures().isEmpty() ? ActionResult.success(definition.id())
+                : ActionResult.failed(result.failures().getFirst().errors());
+    }
 
-        ResourceLocation resolvedId = id;
-        if (!overwrite) {
-            // 新建使用用户指定的 id；冲突直接报错而不是自动加后缀，保证 id 可预期、可复用。
-            if (datapackDefinitions.containsKey(id) || customDefinitions.containsKey(id) || Files.exists(customFile(server, id))) {
-                return ActionResult.failed(List.of(Component.translatable("screen.cbc_stratagems.editor.id_exists", id.toString())));
-            }
-        }
-        StratagemDefinition resolvedDefinition = definition.withId(resolvedId);
-        List<Component> errors = StratagemValidator.validateDefinitionMessages(resolvedDefinition);
-        if (!errors.isEmpty()) {
-            for (Component error : errors) {
-                CBCStratagems.LOGGER.error("Refused to save custom stratagem {}: {}", resolvedId, error.getString());
-            }
-            return ActionResult.failed(errors);
-        }
+    public record ImportRequest(StratagemDefinition definition, boolean disabled, boolean overwrite) {}
+    public record ImportFailure(ResourceLocation id, List<Component> errors) {}
+    public record ImportResult(List<ResourceLocation> importedIds, List<ImportFailure> failures) {
+        public int importedCount() { return importedIds.size(); }
+        public int failedCount() { return failures.size(); }
+    }
 
-        // 保存前预检指令前缀冲突，拒绝保存而不是写入后被静默禁用。
-        List<StratagemDefinition> peers = new ArrayList<>();
-        for (StratagemDefinition existing : StratagemRegistry.definitions()) {
-            if (!existing.id().equals(resolvedId)) {
-                peers.add(existing);
+    public static ImportResult importCustomBatch(MinecraftServer server, List<ImportRequest> requests) {
+        Map<ResourceLocation, StratagemDefinition> active = new LinkedHashMap<>();
+        StratagemRegistry.definitions().forEach(definition -> active.put(definition.id(), definition));
+        Set<ResourceLocation> disabled = new LinkedHashSet<>(loadDisabled(server));
+        List<ResourceLocation> imported = new ArrayList<>();
+        List<ImportFailure> failures = new ArrayList<>();
+        for (ImportRequest request : requests) {
+            var definition = request.definition();
+            var id = definition.id();
+            try {
+                List<Component> errors = checkImport(server, request, active.values());
+                if (!errors.isEmpty()) {
+                    failures.add(new ImportFailure(id, errors));
+                    continue;
+                }
+                disabled = persistImport(server, request, disabled);
+                if (request.disabled()) active.remove(id);
+                else active.put(id, definition);
+                imported.add(id);
+            } catch (IOException | RuntimeException exception) {
+                CBCStratagems.LOGGER.error("Failed to import stratagem {}", id, exception);
+                failures.add(new ImportFailure(id, List.of(Component.translatable("message.cbc_stratagems.terminal.action_failed"))));
             }
         }
-        peers.add(resolvedDefinition);
-        List<String> conflicts = StratagemValidator.validatePrefixConflictsByDefinition(peers)
-                .getOrDefault(resolvedId, List.of());
-        if (!conflicts.isEmpty()) {
-            for (String conflict : conflicts) {
-                CBCStratagems.LOGGER.error("Refused to save custom stratagem {}: {}", resolvedId, conflict);
-            }
-            return ActionResult.failed(conflicts.stream().<Component>map(Component::literal).toList());
-        }
+        if (!imported.isEmpty()) reloadFromDisk(server);
+        return new ImportResult(List.copyOf(imported), List.copyOf(failures));
+    }
 
+    private static Set<ResourceLocation> persistImport(MinecraftServer server, ImportRequest request,
+            Set<ResourceLocation> previousFlags) throws IOException {
+        ResourceLocation id = request.definition().id();
+        Set<ResourceLocation> flags = previousFlags;
+        if (request.disabled() != previousFlags.contains(id)) {
+            flags = new LinkedHashSet<>(previousFlags);
+            if (request.disabled()) flags.add(id);
+            else flags.remove(id);
+            writeDisabled(server, flags);
+        }
         try {
-            writeDefinition(customFile(server, resolvedId), resolvedDefinition);
-            Set<ResourceLocation> disabledIds = new LinkedHashSet<>(loadDisabled(server));
-            if (disabled) {
-                disabledIds.add(resolvedId);
-            } else {
-                disabledIds.remove(resolvedId);
-            }
-            writeDisabled(server, disabledIds);
-            reloadFromDisk(server);
-            return ActionResult.success(resolvedId);
+            StratagemTransfer.exportDefinition(customDirectory(server), request.definition());
         } catch (IOException | RuntimeException exception) {
-            CBCStratagems.LOGGER.error("Failed to save custom stratagem {}", resolvedId, exception);
-            return ActionResult.failed();
+            if (flags != previousFlags) writeDisabled(server, previousFlags);
+            throw exception;
         }
+        return flags;
+    }
+
+    private static List<Component> checkImport(MinecraftServer server, ImportRequest request, Collection<StratagemDefinition> active) {
+        var definition = request.definition();
+        var id = definition.id();
+        boolean fromDatapack = datapackDefinitions.containsKey(id);
+        if (!fromDatapack && !isCustomPath(id)) return List.of(Component.translatable("message.cbc_stratagems.terminal.not_custom"));
+        if (fromDatapack || !request.overwrite()
+                && (customDefinitions.containsKey(id) || Files.exists(customFile(server, id)))) {
+            return List.of(Component.translatable("screen.cbc_stratagems.editor.id_exists", id.toString()));
+        }
+        var errors = StratagemValidator.validateDefinitionMessages(definition);
+        if (!errors.isEmpty() || request.disabled()) return errors;
+        return conflictWith(definition, active).stream().toList();
+    }
+
+    private static Optional<Component> conflictWith(StratagemDefinition definition, Collection<StratagemDefinition> active) {
+        return active.stream().filter(other -> !definition.id().equals(other.id()))
+                .filter(other -> StratagemValidator.commandsConflict(definition.command(), other.command()))
+                .findFirst().map(other -> Component.translatable("screen.cbc_stratagems.editor.command_conflict_with", other.id().toString()));
     }
 
     public static void refreshTerminal(ServerPlayer player) {
@@ -254,13 +271,9 @@ public final class StratagemCustomManager {
         }
 
         customDefinitions = Map.copyOf(nextCustomDefinitions);
-        disabledDefinitions = Set.copyOf(nextDisabledDefinitions);
-        List<StratagemTerminalEntry> catalog = terminalEntries().stream()
-                .map(entry -> conflictIds.contains(entry.id())
-                        ? new StratagemTerminalEntry(entry.definition(), entry.custom(), true)
-                        : entry)
-                .toList();
-        StratagemRegistry.replaceDefinitions(merged, catalog);
+        conflictIds.addAll(nextDisabledDefinitions);
+        disabledDefinitions = Set.copyOf(conflictIds);
+        StratagemRegistry.replaceDefinitions(merged, terminalEntries());
         syncDefinitions(server);
     }
 
@@ -281,10 +294,10 @@ public final class StratagemCustomManager {
         try (Stream<Path> paths = Files.walk(directory)) {
             for (Path file : paths.filter(path -> Files.isRegularFile(path) && path.getFileName().toString().endsWith(".json")).toList()) {
                 ResourceLocation id = customId(directory, file);
-                if (id == null) {
+                if (id == null || datapackDefinitions.containsKey(id)) {
                     continue;
                 }
-                try (Reader reader = Files.newBufferedReader(file)) {
+                try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
                     JsonElement json = JsonParser.parseReader(reader);
                     StratagemDefinition.decode(id, json)
                             .resultOrPartial(message -> CBCStratagems.LOGGER.error("Disabled custom stratagem {}: {}", id, message))
@@ -315,7 +328,7 @@ public final class StratagemCustomManager {
         }
 
         Set<ResourceLocation> ids = new LinkedHashSet<>();
-        try (Reader reader = Files.newBufferedReader(file)) {
+        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
             JsonElement json = JsonParser.parseReader(reader);
             if (!json.isJsonArray()) {
                 CBCStratagems.LOGGER.error("Ignoring disabled stratagem list {} because it is not an array", file);
@@ -336,25 +349,12 @@ public final class StratagemCustomManager {
 
     private static void writeDisabled(MinecraftServer server, Set<ResourceLocation> disabledIds) throws IOException {
         Path file = disabledFile(server);
-        Files.createDirectories(file.getParent());
         JsonArray array = new JsonArray();
         disabledIds.stream()
                 .sorted(ResourceLocation::compareNamespaced)
                 .map(ResourceLocation::toString)
                 .forEach(array::add);
-        try (Writer writer = Files.newBufferedWriter(file)) {
-            GSON.toJson(array, writer);
-        }
-    }
-
-    private static void writeDefinition(Path file, StratagemDefinition definition) throws IOException {
-        Files.createDirectories(file.getParent());
-        JsonElement json = definition.encode()
-                .resultOrPartial(message -> CBCStratagems.LOGGER.error("Failed to encode custom stratagem {}: {}", definition.id(), message))
-                .orElseThrow(() -> new IOException("Failed to encode stratagem " + definition.id()));
-        try (Writer writer = Files.newBufferedWriter(file)) {
-            GSON.toJson(json, writer);
-        }
+        StratagemTransfer.writeAtomic(file, GSON.toJson(array) + "\n");
     }
 
     private static ResourceLocation nextCustomId(MinecraftServer server, ResourceLocation sourceId) {
@@ -375,13 +375,12 @@ public final class StratagemCustomManager {
     }
 
     private static ResourceLocation customId(Path directory, Path file) {
-        Path relative = directory.relativize(file);
-        String path = relative.toString().replace('\\', '/');
+        String path = StratagemTransfer.relativeName(directory, file);
         if (!path.endsWith(".json")) {
             return null;
         }
         path = path.substring(0, path.length() - ".json".length());
-        return CBCStratagems.id(CUSTOM_PATH_PREFIX + path);
+        return StratagemTransfer.validPath(path) ? CBCStratagems.id(CUSTOM_PATH_PREFIX + path) : null;
     }
 
     private static Path customFile(MinecraftServer server, ResourceLocation id) {
@@ -396,13 +395,7 @@ public final class StratagemCustomManager {
         if (!CBCStratagems.MOD_ID.equals(id.getNamespace()) || !id.getPath().startsWith(CUSTOM_PATH_PREFIX)) {
             return false;
         }
-        String path = id.getPath().substring(CUSTOM_PATH_PREFIX.length());
-        for (String segment : path.split("/")) {
-            if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) {
-                return false;
-            }
-        }
-        return true;
+        return StratagemTransfer.validPath(id.getPath().substring(CUSTOM_PATH_PREFIX.length()));
     }
 
     private static Path customDirectory(MinecraftServer server) {

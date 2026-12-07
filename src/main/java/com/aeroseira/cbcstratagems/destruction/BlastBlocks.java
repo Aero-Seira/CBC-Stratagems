@@ -2,6 +2,8 @@ package com.aeroseira.cbcstratagems.destruction;
 
 import com.aeroseira.cbcstratagems.CBCStratagems;
 import com.aeroseira.cbcstratagems.registry.ModConfigs;
+import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.SplittableRandom;
 import javax.annotation.Nullable;
@@ -10,6 +12,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -17,6 +20,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 
 /** All block reads start with an immediately available FULL chunk. */
@@ -28,6 +32,7 @@ public final class BlastBlocks {
     // Container onRemove and support-loss callbacks can spawn items outside Block.getDrops.
     // Scope this limit to the synchronous edit, including nested strikes and integrated servers.
     private static final ThreadLocal<BlastBlocks> EDITING = new ThreadLocal<>();
+    private final Long2ByteOpenHashMap chunkPermissions = new Long2ByteOpenHashMap();
     final ServerLevel level;
     long terrainDeadline = Long.MAX_VALUE;
     int waterBudgetRemaining = Integer.MAX_VALUE;
@@ -62,8 +67,32 @@ public final class BlastBlocks {
                 && chunk(x - 1, z + 1) != null && chunk(x + 1, z + 1) != null;
     }
 
+    boolean startCanceled() {
+        return EventHooks.onExplosionStart(level, context);
+    }
+
+    // Claims filter Explosion#getToBlow in Detonate. Probe once per touched chunk,
+    // sharing the original explosion source and position across all delayed phases.
+    boolean protectedChunk(int x, int z) {
+        long key = ChunkPos.asLong(x >> 4, z >> 4);
+        byte permission = chunkPermissions.get(key);
+        if (permission == 0) {
+            var sample = new BlockPos(x, net.minecraft.util.Mth.floor(context.center().y), z);
+            var affected = context.getToBlow();
+            affected.add(sample);
+            try {
+                EventHooks.onExplosionDetonate(level, context, new ArrayList<>(), 2 * context.radius());
+                permission = (byte) (affected.contains(sample) ? 1 : 2);
+                chunkPermissions.put(key, permission);
+            } finally {
+                affected.clear();
+            }
+        }
+        return permission == 2;
+    }
+
     boolean immune(BlockState state, BlockPos pos, float resistance) {
-        return resistance >= shieldThreshold || state.getDestroySpeed(level, pos) < 0;
+        return protectedChunk(pos.getX(), pos.getZ()) || resistance >= shieldThreshold || state.getDestroySpeed(level, pos) < 0;
     }
 
     boolean coreImmune(BlockState state, BlockPos pos) {
@@ -80,6 +109,7 @@ public final class BlastBlocks {
     }
 
     boolean clear(BlockPos pos, BlockState state) {
+        if (protectedChunk(pos.getX(), pos.getZ())) return false;
         allowDrops = remainingStacks > 0 && random.nextDouble() < dropChance;
         try {
             List<ItemStack> loot = allowDrops ? Block.getDrops(state, level, pos,
@@ -96,7 +126,7 @@ public final class BlastBlocks {
     }
 
     boolean replace(BlockPos pos, BlockState replacement) {
-        return level.setBlock(pos, replacement, FLAGS);
+        return !protectedChunk(pos.getX(), pos.getZ()) && level.setBlock(pos, replacement, FLAGS);
     }
 
     void notifyFace(BlockPos cleared, Direction direction) {
@@ -111,7 +141,7 @@ public final class BlastBlocks {
         BlockPos pos = cleared.relative(direction);
         if (level.isOutsideBuildHeight(pos)) return;
         var chunk = chunk(pos.getX(), pos.getZ());
-        if (chunk == null || !hasLoadedNeighbors(pos.getX(), pos.getZ())) return;
+        if (chunk == null || protectedChunk(pos.getX(), pos.getZ()) || !hasLoadedNeighbors(pos.getX(), pos.getZ())) return;
         BlockState state = chunk.getBlockState(pos);
         if (state.isAir()) return;
         level.neighborShapeChanged(direction.getOpposite(), replacement, pos, cleared, FLAGS | Block.UPDATE_SUPPRESS_DROPS, 0);

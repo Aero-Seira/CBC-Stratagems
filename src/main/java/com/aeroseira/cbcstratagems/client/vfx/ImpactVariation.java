@@ -23,7 +23,7 @@ final class ImpactVariation {
             return preset == StrikeImpactVfxPreset.FUSION ? 210 + 108 * fraction : 168 + 90 * fraction;
         }
     }
-    final int trailCount;
+    final int trailPoolSize;
     final double fanElevation, fanSpread;
     record Ray(double angle, double length, double width, double alpha, double drift) {}
     final Ray[] rays;
@@ -51,7 +51,8 @@ final class ImpactVariation {
         lobePhase = random.nextDouble(TAU);
         scallopPhase = random.nextDouble(TAU);
 
-        trailCount = switch (preset) {
+        trailPoolSize = switch (preset) {
+            case CLUSTER, AIRBURST, RAILCANNON -> throw new IllegalArgumentException("Tactical impact in plume renderer");
             case HEAVY, SUPER_HEAVY -> random.nextInt(4);
             case FISSION -> random.nextInt(20, 27);
             case FUSION -> random.nextInt(25, 33);
@@ -90,6 +91,7 @@ final class ImpactVariation {
         glintRed = Math.min(1f, 1f + warmth);
         glintBlue = Math.min(1f, 1f - warmth);
         double detune = switch (preset) {
+            case CLUSTER, AIRBURST, RAILCANNON -> throw new IllegalArgumentException("Tactical impact in plume renderer");
             case HEAVY -> .09;
             case SUPER_HEAVY -> .07;
             case FISSION, FUSION -> .05;
@@ -100,9 +102,8 @@ final class ImpactVariation {
 
     // Ground contact becomes available after variation sampling, when the plume constructs its trails.
     TrailSlot[] allocateTrails(StrikeImpactVfxPreset preset, double fireballCoupling, SplittableRandom random) {
-        int count = (int) Math.round(trailCount * Math.max(0, (fireballCoupling - .05) / .95));
-        TrailSlot[] slots = new TrailSlot[count];
-        if (count == 0) return slots;
+        int count = (int) Math.round(trailPoolSize * Math.max(0, (fireballCoupling - .05) / .95));
+        if (count == 0) return new TrailSlot[0];
 
         Role[] roles = Role.values();
         int[] counts = new int[roles.length];
@@ -110,9 +111,13 @@ final class ImpactVariation {
             splitEvenly(counts, count, random, Role.LANDING, Role.OUTWARD, Role.STEEP);
         } else {
             int steep = (int) Math.round(count * random.nextDouble(.18, .26));
-            counts[Role.STEEP.ordinal()] = steep;
             splitEvenly(counts, count - steep, random, Role.LANDING, Role.OUTWARD, Role.LOFTED);
+            // Keep the original shares, including which role receives a rounding remainder.
+            counts[Role.OUTWARD.ordinal()] = 0;
+            count = counts[Role.LANDING.ordinal()] + counts[Role.LOFTED.ordinal()];
+            if (count == 0) return new TrailSlot[0];
         }
+        TrailSlot[] slots = new TrailSlot[count];
 
         // Interleave in bearing order. Golden-angle construction indices are not angular neighbors.
         Integer[] bearings = new Integer[count];

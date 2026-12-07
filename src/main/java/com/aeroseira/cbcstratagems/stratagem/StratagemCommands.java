@@ -57,6 +57,7 @@ public final class StratagemCommands {
                 case SUPER_HEAVY -> "500kg";
                 case FISSION -> "fission";
                 case FUSION -> "fusion";
+                default -> preset.commandNames.getFirst();
             };
             blast.then(Commands.literal(name)
                     .executes(ctx -> blast(ctx.getSource(), preset, name, debugTarget(ctx.getSource(), preset)))
@@ -146,7 +147,8 @@ public final class StratagemCommands {
     private static int preview(CommandSourceStack source, StrikeImpactVfxPreset preset, Vec3 pos)
             throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         if (pos == null) pos = lookTarget(source, source.getPlayerOrException(), preset);
-        ClientboundStratagemImpactFxPacket.broadcast(source.getLevel(), pos, preset);
+        if (preset.tactical()) StrikeDestructionManager.previewTactical(source.getLevel(), pos, preset, null);
+        else ClientboundStratagemImpactFxPacket.broadcast(source.getLevel(), pos, preset);
         return 1;
     }
 

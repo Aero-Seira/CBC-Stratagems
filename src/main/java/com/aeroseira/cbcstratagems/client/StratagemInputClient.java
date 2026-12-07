@@ -103,9 +103,7 @@ public final class StratagemInputClient {
         }
         heldSlot = slot;
         if (StratagemDeviceItem.isBeacon(minecraft.player.getMainHandItem())) {
-            if (controlActive) {
-                finishInput();
-            }
+            // The authoritative completion packet carries the accepted final prefix length.
             return;
         }
         if (!isCallerDeviceHeld(minecraft)) {
@@ -196,6 +194,7 @@ public final class StratagemInputClient {
             return;
         }
         if (packet.status() == StratagemInputStatus.COMPLETE) {
+            playStep(packet.input().size());
             finishInput();
             return;
         }
@@ -208,7 +207,13 @@ public final class StratagemInputClient {
                 || packet.feedback() == StratagemInputFeedback.COOLDOWN
                 || packet.feedback() == StratagemInputFeedback.BLOCKED && !alreadyBlocked) {
             play(ModSoundEvents.INPUT_FAILED.get());
+        } else if (packet.status() == StratagemInputStatus.ACTIVE && packet.feedback() == StratagemInputFeedback.NONE) {
+            playStep(packet.input().size());
         }
+    }
+
+    private static void playStep(int size) {
+        if (size > 0) play(ModSoundEvents.INPUT_STEPS.get(Math.min(size, 8) - 1).get());
     }
 
     private static void play(SoundEvent sound) {
@@ -249,7 +254,6 @@ public final class StratagemInputClient {
 
     private static void sendOnRisingEdge(StratagemCommand command, boolean isDown, boolean wasDown) {
         if (isDown && !wasDown) {
-            play(ModSoundEvents.INPUT.get());
             StratagemClientState.clearTransientInputFeedback();
             PacketDistributor.sendToServer(new ServerboundStratagemInputPacket(command, inputSequence++));
         }

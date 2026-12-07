@@ -6,16 +6,21 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.level.material.Fluids;
 import rbasamoyai.createbigcannons.index.CBCItems;
 import rbasamoyai.createbigcannons.munitions.autocannon.AutocannonAmmoItem;
 import rbasamoyai.createbigcannons.munitions.autocannon.AutocannonRoundItem;
 import rbasamoyai.createbigcannons.munitions.big_cannon.ProjectileBlock;
+import rbasamoyai.createbigcannons.munitions.big_cannon.fluid_shell.AbstractFluidShellBlockEntity;
 import rbasamoyai.createbigcannons.munitions.fuzes.FuzeItem;
 
 /**
  * Registry-backed choices for projectile IDs (including loose rounds) and fuzes.
  */
 public final class CbcProjectileCatalog {
+    public static final ResourceLocation FLUID_SHELL = ResourceLocation.parse("createbigcannons:fluid_shell");
+    private static final ResourceLocation POTION = ResourceLocation.parse("create:potion");
+    private static final ResourceLocation FLOWING_POTION = ResourceLocation.parse("create:flowing_potion");
     private static volatile List<ResourceLocation> cached;
     private static volatile List<ResourceLocation> cachedFuzes;
 
@@ -59,6 +64,24 @@ public final class CbcProjectileCatalog {
         if (item instanceof AutocannonAmmoItem ammo) return ammo.getEntityType(item.getDefaultInstance()) != null;
         if (item instanceof AutocannonRoundItem round) return round.getEntityType(item.getDefaultInstance()) != null;
         return item instanceof BlockItem blockItem && blockItem.getBlock() instanceof ProjectileBlock<?>;
+    }
+
+    public static boolean isPotionFluid(ResourceLocation id) {
+        return POTION.equals(id) || FLOWING_POTION.equals(id);
+    }
+
+    public static List<ResourceLocation> fluidIds() {
+        return BuiltInRegistries.FLUID.stream()
+                .filter(fluid -> fluid != Fluids.EMPTY && fluid.defaultFluidState().isSource())
+                .map(BuiltInRegistries.FLUID::getKey).sorted(ResourceLocation::compareNamespaced).toList();
+    }
+
+    public static List<ResourceLocation> potionIds() {
+        return BuiltInRegistries.POTION.keySet().stream().sorted(ResourceLocation::compareNamespaced).toList();
+    }
+
+    public static int fluidShellCapacity() {
+        return AbstractFluidShellBlockEntity.getFluidShellCapacity();
     }
 
     public static List<ResourceLocation> tracerItemIds() {

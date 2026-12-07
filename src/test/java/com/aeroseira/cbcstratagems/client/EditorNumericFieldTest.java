@@ -8,6 +8,20 @@ import org.junit.jupiter.api.Test;
 
 class EditorNumericFieldTest {
     @Test
+    void incomingOffsetStepsFromAutomaticLeadAndAcceptsExplicitZero() {
+        var value = new AtomicReference<>(Optional.<Integer>empty());
+        var field = EditorNumericField.optionalInteger(-400, 200, -80, value::get, value::set);
+        field.step(1);
+        assertEquals(Optional.of(-79), value.get());
+        field.commit("-16.5");
+        assertEquals(Optional.of(-79), value.get());
+        field.commit("0");
+        assertEquals(Optional.of(0), value.get());
+        field.commit("");
+        assertTrue(value.get().isEmpty());
+    }
+
+    @Test
     void ballisticOverrideCanBeSteppedEditedAndCleared() {
         var value = new AtomicReference<>(Optional.<Float>empty());
         var field = EditorNumericField.ballisticOverride(value::get, value::set);

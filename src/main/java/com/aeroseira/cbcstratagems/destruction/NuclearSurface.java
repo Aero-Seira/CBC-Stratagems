@@ -38,7 +38,11 @@ final class NuclearSurface {
     }
 
     static boolean rock(BlockState s) {
-        return INERT_ROCK.contains(s.getBlock()) || s.is(BlockTags.TERRACOTTA);
+        return INERT_ROCK.contains(s.getBlock()) || s.is(BlockTags.TERRACOTTA) || moddedSandstone(s);
+    }
+
+    private static boolean moddedSandstone(BlockState s) {
+        return s.is(Tags.Blocks.SANDSTONE_BLOCKS) && !RockColumns.vanilla(s) && !s.hasBlockEntity();
     }
 
     static boolean geology(BlockState s) {
@@ -75,7 +79,7 @@ final class NuclearSurface {
         double q = dose + .11 * GEOLOGY.noise(p.getX() / 13., p.getY() / 10., p.getZ() / 13.);
         if (q < .17 || s.hasBlockEntity() || !geology(s)) return s.getBlock();
         boolean red = s.is(Blocks.RED_SAND) || s.is(Blocks.RED_SANDSTONE);
-        if (red || s.is(BlockTags.SAND) || s.is(Blocks.SANDSTONE)) {
+        if (red || s.is(BlockTags.SAND) || s.is(Blocks.SANDSTONE) || moddedSandstone(s)) {
             if (q > .55) return red ? Blocks.BROWN_STAINED_GLASS : Blocks.TINTED_GLASS;
             return red ? Blocks.SMOOTH_RED_SANDSTONE : Blocks.SMOOTH_SANDSTONE;
         }

@@ -3,6 +3,9 @@ package com.aeroseira.cbcstratagems.network;
 import com.aeroseira.cbcstratagems.CBCStratagems;
 import com.aeroseira.cbcstratagems.stratagem.StrikeImpactVfxPreset;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.resources.ResourceLocation;
+import java.util.Optional;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerLevel;
@@ -19,7 +22,7 @@ public record ClientboundStratagemImpactFxPacket(
         long variationSeed,
         double radiusScale,
         long blastId,
-        float groundClearance)
+        float groundClearance, Optional<ResourceLocation> explosionSound)
         implements CustomPacketPayload {
     public static final Type<ClientboundStratagemImpactFxPacket> TYPE = new Type<>(CBCStratagems.id("impact_fx"));
     public static final StreamCodec<RegistryFriendlyByteBuf, ClientboundStratagemImpactFxPacket> STREAM_CODEC =
@@ -31,6 +34,7 @@ public record ClientboundStratagemImpactFxPacket(
                                 .writeLong(fx.variationSeed)
                                 .writeDouble(fx.radiusScale)
                                 .writeLong(fx.blastId).writeFloat(fx.groundClearance);
+                        buf.writeOptional(fx.explosionSound, FriendlyByteBuf::writeResourceLocation);
                     },
                     buf -> new ClientboundStratagemImpactFxPacket(
                             buf.readDouble(),
@@ -42,7 +46,13 @@ public record ClientboundStratagemImpactFxPacket(
                             buf.readLong(),
                             buf.readDouble(),
                             buf.readLong(),
-                            buf.readFloat()));
+                            buf.readFloat(), buf.readOptional(FriendlyByteBuf::readResourceLocation)));
+
+    public ClientboundStratagemImpactFxPacket(double x, double y, double z, float intensity,
+            StrikeImpactVfxPreset preset, long emissionTick, long variationSeed, double radiusScale,
+            long blastId, float groundClearance) {
+        this(x, y, z, intensity, preset, emissionTick, variationSeed, radiusScale, blastId, groundClearance, Optional.empty());
+    }
 
     public ClientboundStratagemImpactFxPacket {
         if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z) || !Float.isFinite(intensity))

@@ -1,6 +1,7 @@
 package com.aeroseira.cbcstratagems.item;
 
 import com.aeroseira.cbcstratagems.entity.StratagemBeaconProjectile;
+import com.aeroseira.cbcstratagems.network.ClientboundStratagemUiSoundPacket;
 import com.aeroseira.cbcstratagems.player.PlayerStratagemDataManager;
 import com.aeroseira.cbcstratagems.registry.ModDataComponents;
 import com.aeroseira.cbcstratagems.registry.ModItems;
@@ -12,7 +13,6 @@ import java.util.List;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
@@ -132,7 +132,7 @@ public class StratagemDeviceItem extends Item {
             beacon.setItem(orb);
             beacon.shootFromRotation(player, player.getXRot(), player.getYRot(), 0.0F, speed, 1.0F);
             if (player.serverLevel().addFreshEntity(beacon)) {
-                player.serverLevel().playSound(null, player.getX(), player.getY(), player.getZ(), ModSoundEvents.BEACON_THROW.get(), SoundSource.PLAYERS, 0.8F, 1.0F);
+                ClientboundStratagemUiSoundPacket.send(player, ModSoundEvents.BEACON_THROW.getId(), .8F);
             }
         }, () -> {
             player.displayClientMessage(Component.translatable("message.cbc_stratagems.beacon.unknown_stratagem", stratagemId.toString()), true);

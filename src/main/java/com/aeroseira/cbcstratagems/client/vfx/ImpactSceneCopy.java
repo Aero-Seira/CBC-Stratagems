@@ -20,9 +20,7 @@ final class ImpactSceneCopy {
     }
 
     int captureDepth(RenderTarget target) {
-        if (!target.useDepth || target.width <= 0 || target.height <= 0
-                || GL30.glCheckFramebufferStatus(GL30.GL_READ_FRAMEBUFFER) != GL30.GL_FRAMEBUFFER_COMPLETE
-                || GL30.glGetInteger(GL30.GL_SAMPLES) > 1) return 0;
+        if (!canRead(target) || resized(target)) return 0;
         int previous = GL30.glGetInteger(GL30.GL_TEXTURE_BINDING_2D);
         try {
             if (depth == 0) {
@@ -38,7 +36,8 @@ final class ImpactSceneCopy {
     }
 
     // Each dome refracts the already-composited color. All domes share one immutable depth snapshot.
-    int captureColor() {
+    int captureColor(RenderTarget target) {
+        if (!canRead(target) || resized(target)) return 0;
         int previous = GL30.glGetInteger(GL30.GL_TEXTURE_BINDING_2D);
         try {
             if (color == 0) color = allocate(GL30.GL_RGBA8, GL30.GL_RGBA, GL30.GL_UNSIGNED_BYTE);
@@ -47,6 +46,17 @@ final class ImpactSceneCopy {
         } finally {
             GlStateManager._bindTexture(previous);
         }
+    }
+
+    private static boolean canRead(RenderTarget target) {
+        return target.useDepth && target.width > 0 && target.height > 0
+                && matchesTarget(target.frameBufferId, GL30.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING),
+                        GL30.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING), GL30.glGetInteger(GL30.GL_SAMPLE_BUFFERS))
+                && GL30.glCheckFramebufferStatus(GL30.GL_READ_FRAMEBUFFER) == GL30.GL_FRAMEBUFFER_COMPLETE;
+    }
+
+    static boolean matchesTarget(int expected, int read, int draw, int sampleBuffers) {
+        return expected > 0 && read == expected && draw == expected && sampleBuffers == 0;
     }
 
     private int allocate(int internalFormat, int format, int type) {

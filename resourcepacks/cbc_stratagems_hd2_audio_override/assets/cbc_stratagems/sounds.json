@@ -1,0 +1,824 @@
+{
+  "ui_open": {
+    "subtitle": "subtitles.cbc_stratagems.ui_open",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:ui_open",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "cbc_stratagems:ui_open_2",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "cbc_stratagems:ui_open_3",
+        "attenuation_distance": 64
+      }
+    ],
+    "replace": true
+  },
+  "ui_close": {
+    "subtitle": "subtitles.cbc_stratagems.ui_close",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:ui_close",
+        "attenuation_distance": 64
+      }
+    ],
+    "replace": true
+  },
+  "input": {
+    "subtitle": "subtitles.cbc_stratagems.input",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:input",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "cbc_stratagems:input_2",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "cbc_stratagems:input_3",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "cbc_stratagems:input_4",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "cbc_stratagems:input_5",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "cbc_stratagems:input_6",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "cbc_stratagems:input_7",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "cbc_stratagems:input_8",
+        "attenuation_distance": 64
+      }
+    ],
+    "replace": true
+  },
+  "input_complete": {
+    "subtitle": "subtitles.cbc_stratagems.input_complete",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:input_complete",
+        "attenuation_distance": 64
+      }
+    ],
+    "replace": true
+  },
+  "input_failed": {
+    "subtitle": "subtitles.cbc_stratagems.input_failed",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:input_failed",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "cbc_stratagems:input_failed_2",
+        "attenuation_distance": 64
+      }
+    ],
+    "replace": true
+  },
+  "beacon_throw": {
+    "subtitle": "subtitles.cbc_stratagems.beacon_throw",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:beacon_throw",
+        "attenuation_distance": 64
+      }
+    ],
+    "replace": true
+  },
+  "beacon_land": {
+    "subtitle": "subtitles.cbc_stratagems.beacon_land",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:beacon_land",
+        "attenuation_distance": 96
+      }
+    ],
+    "replace": true
+  },
+  "strike_denied": {
+    "subtitle": "subtitles.cbc_stratagems.strike_denied",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:strike_denied",
+        "attenuation_distance": 64
+      }
+    ],
+    "replace": true
+  },
+  "strike_start": {
+    "subtitle": "subtitles.cbc_stratagems.strike_start",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:strike_start",
+        "attenuation_distance": 96
+      }
+    ],
+    "replace": true
+  },
+  "eagle_flyby": {
+    "subtitle": "subtitles.cbc_stratagems.eagle_flyby",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:eagle_flyby",
+        "attenuation_distance": 640
+      },
+      {
+        "name": "cbc_stratagems:eagle_flyby_2",
+        "attenuation_distance": 640
+      },
+      {
+        "name": "cbc_stratagems:eagle_flyby_3",
+        "attenuation_distance": 640
+      }
+    ],
+    "replace": true
+  },
+  "orbital_fire": {
+    "subtitle": "subtitles.cbc_stratagems.orbital_fire",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:orbital_fire",
+        "attenuation_distance": 640
+      },
+      {
+        "name": "cbc_stratagems:orbital_fire_2",
+        "attenuation_distance": 640
+      },
+      {
+        "name": "cbc_stratagems:orbital_fire_3",
+        "attenuation_distance": 640
+      },
+      {
+        "name": "cbc_stratagems:orbital_fire_4",
+        "attenuation_distance": 640
+      },
+      {
+        "name": "cbc_stratagems:orbital_fire_5",
+        "attenuation_distance": 640
+      }
+    ],
+    "replace": true
+  },
+  "railcannon_lock": {
+    "subtitle": "subtitles.cbc_stratagems.railcannon_lock",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:railcannon_lock",
+        "attenuation_distance": 128
+      },
+      {
+        "name": "cbc_stratagems:railcannon_lock_2",
+        "attenuation_distance": 128
+      },
+      {
+        "name": "cbc_stratagems:railcannon_lock_3",
+        "attenuation_distance": 128
+      },
+      {
+        "name": "cbc_stratagems:railcannon_lock_4",
+        "attenuation_distance": 128
+      }
+    ],
+    "replace": true
+  },
+  "railcannon_charge": {
+    "subtitle": "subtitles.cbc_stratagems.railcannon_charge",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:railcannon_lock",
+        "attenuation_distance": 128
+      },
+      {
+        "name": "cbc_stratagems:railcannon_lock_2",
+        "attenuation_distance": 128
+      },
+      {
+        "name": "cbc_stratagems:railcannon_lock_3",
+        "attenuation_distance": 128
+      },
+      {
+        "name": "cbc_stratagems:railcannon_lock_4",
+        "attenuation_distance": 128
+      }
+    ],
+    "replace": true
+  },
+  "railcannon_fire": {
+    "subtitle": "subtitles.cbc_stratagems.railcannon_fire",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:orbital_fire",
+        "attenuation_distance": 640
+      },
+      {
+        "name": "cbc_stratagems:orbital_fire_2",
+        "attenuation_distance": 640
+      },
+      {
+        "name": "cbc_stratagems:orbital_fire_3",
+        "attenuation_distance": 640
+      },
+      {
+        "name": "cbc_stratagems:orbital_fire_4",
+        "attenuation_distance": 640
+      },
+      {
+        "name": "cbc_stratagems:orbital_fire_5",
+        "attenuation_distance": 640
+      }
+    ],
+    "replace": true
+  },
+  "impact_super_heavy": {
+    "subtitle": "subtitles.cbc_stratagems.impact_super_heavy",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:impact_super_heavy",
+        "attenuation_distance": 512,
+        "preload": true
+      }
+    ],
+    "replace": true
+  },
+  "impact_cluster": {
+    "subtitle": "subtitles.cbc_stratagems.impact_cluster",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:impact_cluster",
+        "attenuation_distance": 384,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_cluster_2",
+        "attenuation_distance": 384,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_cluster_3",
+        "attenuation_distance": 384,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_cluster_4",
+        "attenuation_distance": 384,
+        "preload": true
+      }
+    ],
+    "replace": true
+  },
+  "impact_cluster_bomblet": {
+    "subtitle": "subtitles.cbc_stratagems.impact_cluster_bomblet",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:impact_cluster_bomblet",
+        "attenuation_distance": 320,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_cluster_bomblet_2",
+        "attenuation_distance": 320,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_cluster_bomblet_3",
+        "attenuation_distance": 320,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_cluster_bomblet_4",
+        "attenuation_distance": 320,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_cluster_bomblet_5",
+        "attenuation_distance": 320,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_cluster_bomblet_6",
+        "attenuation_distance": 320,
+        "preload": true
+      }
+    ],
+    "replace": true
+  },
+  "impact_airburst": {
+    "subtitle": "subtitles.cbc_stratagems.impact_airburst",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:impact_airburst",
+        "attenuation_distance": 384,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_airburst_2",
+        "attenuation_distance": 384,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_airburst_3",
+        "attenuation_distance": 384,
+        "preload": true
+      }
+    ],
+    "replace": true
+  },
+  "impact_railcannon": {
+    "subtitle": "subtitles.cbc_stratagems.impact_railcannon",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:impact_railcannon",
+        "attenuation_distance": 448,
+        "preload": true
+      }
+    ],
+    "replace": true
+  },
+  "impact_heavy": {
+    "subtitle": "subtitles.cbc_stratagems.impact_heavy",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:impact_heavy",
+        "attenuation_distance": 512,
+        "preload": true
+      }
+    ],
+    "replace": true
+  },
+  "impact_fission": {
+    "subtitle": "subtitles.cbc_stratagems.impact_fission",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:impact_fission",
+        "attenuation_distance": 640,
+        "preload": true
+      }
+    ],
+    "replace": true
+  },
+  "impact_fusion": {
+    "subtitle": "subtitles.cbc_stratagems.impact_fusion",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:impact_fusion",
+        "attenuation_distance": 640,
+        "preload": true
+      }
+    ],
+    "replace": true
+  },
+  "impact_fusion_plasma": {
+    "subtitle": "subtitles.cbc_stratagems.impact_fusion_plasma",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:impact_fusion_plasma",
+        "attenuation_distance": 448,
+        "preload": true
+      }
+    ],
+    "replace": true
+  },
+  "eagle_engine": {
+    "subtitle": "subtitles.cbc_stratagems.eagle_engine",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:eagle_engine",
+        "attenuation_distance": 640
+      },
+      {
+        "name": "cbc_stratagems:eagle_engine_2",
+        "attenuation_distance": 640
+      },
+      {
+        "name": "cbc_stratagems:eagle_engine_3",
+        "attenuation_distance": 640
+      }
+    ],
+    "replace": true
+  },
+  "eagle_strafe": {
+    "subtitle": "subtitles.cbc_stratagems.eagle_strafe",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:eagle_strafe",
+        "attenuation_distance": 640
+      },
+      {
+        "name": "cbc_stratagems:eagle_strafe_2",
+        "attenuation_distance": 640
+      },
+      {
+        "name": "cbc_stratagems:eagle_strafe_3",
+        "attenuation_distance": 640
+      },
+      {
+        "name": "cbc_stratagems:eagle_strafe_4",
+        "attenuation_distance": 640
+      }
+    ],
+    "replace": true
+  },
+  "eagle_smoke_impact": {
+    "subtitle": "subtitles.cbc_stratagems.eagle_smoke_impact",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:eagle_smoke_impact",
+        "attenuation_distance": 320
+      },
+      {
+        "name": "cbc_stratagems:eagle_smoke_impact_2",
+        "attenuation_distance": 320
+      },
+      {
+        "name": "cbc_stratagems:eagle_smoke_impact_3",
+        "attenuation_distance": 320
+      },
+      {
+        "name": "cbc_stratagems:eagle_smoke_impact_4",
+        "attenuation_distance": 320
+      }
+    ],
+    "replace": true
+  },
+  "eagle_gas_impact": {
+    "subtitle": "subtitles.cbc_stratagems.eagle_gas_impact",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:eagle_gas_impact",
+        "attenuation_distance": 320
+      },
+      {
+        "name": "cbc_stratagems:eagle_gas_impact_2",
+        "attenuation_distance": 320
+      },
+      {
+        "name": "cbc_stratagems:eagle_gas_impact_3",
+        "attenuation_distance": 320
+      },
+      {
+        "name": "cbc_stratagems:eagle_gas_impact_4",
+        "attenuation_distance": 320
+      }
+    ],
+    "replace": true
+  },
+  "hellpod_impact": {
+    "subtitle": "subtitles.cbc_stratagems.hellpod_impact",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:hellpod_impact",
+        "attenuation_distance": 320
+      },
+      {
+        "name": "cbc_stratagems:hellpod_impact_2",
+        "attenuation_distance": 320
+      },
+      {
+        "name": "cbc_stratagems:hellpod_impact_3",
+        "attenuation_distance": 320
+      },
+      {
+        "name": "cbc_stratagems:hellpod_impact_4",
+        "attenuation_distance": 320
+      },
+      {
+        "name": "cbc_stratagems:hellpod_impact_5",
+        "attenuation_distance": 320
+      },
+      {
+        "name": "cbc_stratagems:hellpod_impact_6",
+        "attenuation_distance": 320
+      },
+      {
+        "name": "cbc_stratagems:hellpod_impact_7",
+        "attenuation_distance": 320
+      },
+      {
+        "name": "cbc_stratagems:hellpod_impact_8",
+        "attenuation_distance": 320
+      },
+      {
+        "name": "cbc_stratagems:hellpod_impact_9",
+        "attenuation_distance": 320
+      },
+      {
+        "name": "cbc_stratagems:hellpod_impact_10",
+        "attenuation_distance": 320
+      }
+    ],
+    "replace": true
+  },
+  "hellbomb_impact": {
+    "subtitle": "subtitles.cbc_stratagems.hellbomb_impact",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:hellbomb_impact",
+        "attenuation_distance": 320
+      }
+    ],
+    "replace": true
+  },
+  "eagle_500kg_fuse": {
+    "subtitle": "subtitles.cbc_stratagems.eagle_500kg_fuse",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:eagle_500kg_fuse",
+        "attenuation_distance": 320
+      }
+    ],
+    "replace": true
+  },
+  "eagle_500kg_impact": {
+    "subtitle": "subtitles.cbc_stratagems.eagle_500kg_impact",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:eagle_500kg_impact",
+        "attenuation_distance": 320
+      },
+      {
+        "name": "cbc_stratagems:eagle_500kg_impact_2",
+        "attenuation_distance": 320
+      },
+      {
+        "name": "cbc_stratagems:eagle_500kg_impact_3",
+        "attenuation_distance": 320
+      },
+      {
+        "name": "cbc_stratagems:eagle_500kg_impact_4",
+        "attenuation_distance": 320
+      }
+    ],
+    "replace": true
+  },
+  "stratagem_ready": {
+    "subtitle": "subtitles.cbc_stratagems.stratagem_ready",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:stratagem_ready",
+        "attenuation_distance": 64,
+        "volume": 0.05623413251903491
+      },
+      {
+        "name": "cbc_stratagems:stratagem_ready_2",
+        "attenuation_distance": 64,
+        "volume": 0.05623413251903491
+      },
+      {
+        "name": "cbc_stratagems:stratagem_ready_3",
+        "attenuation_distance": 64,
+        "volume": 0.05623413251903491
+      }
+    ],
+    "replace": true
+  },
+  "stratagem_inbound_3": {
+    "subtitle": "subtitles.cbc_stratagems.stratagem_inbound_3",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:stratagem_inbound_3",
+        "attenuation_distance": 96,
+        "volume": 0.06309573444801933
+      }
+    ],
+    "replace": true
+  },
+  "stratagem_inbound_2": {
+    "subtitle": "subtitles.cbc_stratagems.stratagem_inbound_2",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:stratagem_inbound_2",
+        "attenuation_distance": 96,
+        "volume": 0.06309573444801933
+      }
+    ],
+    "replace": true
+  },
+  "stratagem_inbound_1": {
+    "subtitle": "subtitles.cbc_stratagems.stratagem_inbound_1",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:stratagem_inbound_1",
+        "attenuation_distance": 96,
+        "volume": 0.12589254117941673
+      },
+      {
+        "name": "cbc_stratagems:stratagem_inbound_1_2",
+        "attenuation_distance": 96,
+        "volume": 0.12589254117941673
+      },
+      {
+        "name": "cbc_stratagems:stratagem_inbound_1_3",
+        "attenuation_distance": 96,
+        "volume": 0.12589254117941673
+      }
+    ],
+    "replace": true
+  },
+  "stratagem_cooldown_3": {
+    "subtitle": "subtitles.cbc_stratagems.stratagem_cooldown_3",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:stratagem_cooldown_3",
+        "attenuation_distance": 64,
+        "volume": 0.05623413251903491
+      }
+    ],
+    "replace": true
+  },
+  "stratagem_cooldown_2": {
+    "subtitle": "subtitles.cbc_stratagems.stratagem_cooldown_2",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:stratagem_cooldown_2",
+        "attenuation_distance": 64,
+        "volume": 0.05623413251903491
+      }
+    ],
+    "replace": true
+  },
+  "stratagem_cooldown_1": {
+    "subtitle": "subtitles.cbc_stratagems.stratagem_cooldown_1",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:stratagem_cooldown_1",
+        "attenuation_distance": 64,
+        "volume": 0.05623413251903491
+      }
+    ],
+    "replace": true
+  },
+  "input_1": {
+    "subtitle": "subtitles.cbc_stratagems.input_1",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:input",
+        "attenuation_distance": 64
+      }
+    ],
+    "replace": true
+  },
+  "input_2": {
+    "subtitle": "subtitles.cbc_stratagems.input_2",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:input_2",
+        "attenuation_distance": 64
+      }
+    ],
+    "replace": true
+  },
+  "input_3": {
+    "subtitle": "subtitles.cbc_stratagems.input_3",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:input_3",
+        "attenuation_distance": 64
+      }
+    ],
+    "replace": true
+  },
+  "input_4": {
+    "subtitle": "subtitles.cbc_stratagems.input_4",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:input_4",
+        "attenuation_distance": 64
+      }
+    ],
+    "replace": true
+  },
+  "input_5": {
+    "subtitle": "subtitles.cbc_stratagems.input_5",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:input_5",
+        "attenuation_distance": 64
+      }
+    ],
+    "replace": true
+  },
+  "input_6": {
+    "subtitle": "subtitles.cbc_stratagems.input_6",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:input_6",
+        "attenuation_distance": 64
+      }
+    ],
+    "replace": true
+  },
+  "input_7": {
+    "subtitle": "subtitles.cbc_stratagems.input_7",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:input_7",
+        "attenuation_distance": 64
+      }
+    ],
+    "replace": true
+  },
+  "input_8": {
+    "subtitle": "subtitles.cbc_stratagems.input_8",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:input_8",
+        "attenuation_distance": 64
+      }
+    ],
+    "replace": true
+  },
+  "orbital_ems_impact": {
+    "subtitle": "subtitles.cbc_stratagems.orbital_ems_impact",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:orbital_ems_impact",
+        "attenuation_distance": 320
+      },
+      {
+        "name": "cbc_stratagems:orbital_ems_impact_2",
+        "attenuation_distance": 320
+      },
+      {
+        "name": "cbc_stratagems:orbital_ems_impact_3",
+        "attenuation_distance": 320
+      }
+    ],
+    "replace": true
+  },
+  "orbital_incoming": {
+    "subtitle": "subtitles.cbc_stratagems.orbital_incoming",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:orbital_incoming",
+        "attenuation_distance": 384
+      },
+      {
+        "name": "cbc_stratagems:orbital_incoming_2",
+        "attenuation_distance": 384
+      },
+      {
+        "name": "cbc_stratagems:orbital_incoming_3",
+        "attenuation_distance": 384
+      },
+      {
+        "name": "cbc_stratagems:orbital_incoming_4",
+        "attenuation_distance": 384
+      },
+      {
+        "name": "cbc_stratagems:orbital_incoming_5",
+        "attenuation_distance": 384
+      }
+    ],
+    "replace": true
+  },
+  "impact_strafe": {
+    "subtitle": "subtitles.cbc_stratagems.impact_strafe",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:impact_strafe",
+        "attenuation_distance": 288,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_strafe_2",
+        "attenuation_distance": 288,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_strafe_3",
+        "attenuation_distance": 288,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_strafe_4",
+        "attenuation_distance": 288,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_strafe_5",
+        "attenuation_distance": 288,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_strafe_6",
+        "attenuation_distance": 288,
+        "preload": true
+      }
+    ],
+    "replace": true
+  }
+}

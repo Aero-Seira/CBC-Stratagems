@@ -4,6 +4,8 @@ import com.aeroseira.cbcstratagems.CBCStratagems;
 import com.aeroseira.cbcstratagems.entity.StratagemMarkerEntity;
 import com.aeroseira.cbcstratagems.registry.ModEntityTypes;
 import com.aeroseira.cbcstratagems.stratagem.StratagemCommand;
+import com.aeroseira.cbcstratagems.stratagem.StratagemEnvironment;
+import com.aeroseira.cbcstratagems.stratagem.StratagemTrajectoryMode;
 import com.aeroseira.cbcstratagems.stratagem.StratagemDefinition;
 import com.aeroseira.cbcstratagems.stratagem.StratagemFireEntry;
 import com.aeroseira.cbcstratagems.stratagem.StratagemFirePlan;
@@ -24,6 +26,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
@@ -37,7 +40,9 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.PlayLevelSoundEvent;
+import com.aeroseira.cbcstratagems.AudioObserver;
+import com.aeroseira.cbcstratagems.network.ClientboundStratagemWorldSoundPacket;
+import com.aeroseira.cbcstratagems.stratagem.WorldSoundCurve;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -63,6 +68,382 @@ public final class VolleyGameTests {
         var id = CBCStratagems.id("debug_test");
         return new StratagemDefinition(id, Component.literal("Test"), id, List.of(StratagemCommand.UP),
                 0, 0, new StratagemFirePlan(List.of(volley)));
+    }
+
+    @GameTest(template = EMPTY, batch = "trajectory_boundary")
+    public static void trajectoryChunkBoundary(GameTestHelper test) {
+        var level = test.getLevel();
+        var source = level.getChunkSource();
+        var anchor = test.absolutePos(BlockPos.ZERO);
+        int cx = anchor.getX() >> 4, cz = anchor.getZ() >> 4;
+        while (source.getChunkNow(cx, cz - 1) != null) cz--;
+        var target = new Vec3(cx * 16 + 8.5, level.getMaxBuildHeight() - 40, cz * 16 + 1.5);
+
+        var fixed = boundaryVolley(StratagemTrajectoryMode.FIXED, 1, 6);
+        var plan = definition(fixed).firePlan();
+        var result = StratagemEnvironment.validateObstructions(level, target, plan, 0);
+        test.assertTrue(!result.clear() && !result.terrainLoaded(), "fixed path crosses missing northern chunk");
+        test.assertTrue(source.getChunkNow(cx, cz - 1) == null, "preflight kept neighbor absent");
+
+        var auto = boundaryVolley(StratagemTrajectoryMode.AUTO, 2, 6);
+        var path = StratagemEnvironment.resolveFirePath(level, target, auto, 0);
+        test.assertTrue(path.terrainLoaded() && path.horizontalOffset().z > 5, "auto selects loaded southern path");
+        int south = cz + 1;
+        while (source.getChunkNow(cx, south) != null) south++;
+        double radius = (south - cz + 1) * 16.0;
+        var bothMissing = definition(boundaryVolley(StratagemTrajectoryMode.AUTO, 2, radius)).firePlan();
+        result = StratagemEnvironment.validateObstructions(level, target, bothMissing, 0);
+        test.assertTrue(!result.clear() && !result.terrainLoaded(), "no loaded auto candidate");
+        test.assertTrue(source.getChunkNow(cx, cz - 1) == null && source.getChunkNow(cx, south) == null,
+                "auto kept both neighbors absent");
+
+        var vertical = definition(boundaryVolley(StratagemTrajectoryMode.FIXED, 1, 0)).firePlan();
+        var wall = BlockPos.containing(target).above(3);
+        var previous = level.getBlockState(wall);
+        level.setBlock(wall, Blocks.STONE.defaultBlockState(), 18);
+        result = StratagemEnvironment.validateObstructions(level, target, vertical, 0);
+        test.assertTrue(!result.clear() && result.terrainLoaded() && result.obstructionBlocks() == 1,
+                "known wall rejected by obstruction limit");
+        level.setBlock(wall, previous, 18);
+
+        for (boolean prechecked : List.of(false, true)) {
+            var marker = new StratagemMarkerEntity(ModEntityTypes.STRATAGEM_MARKER.get(), level);
+            marker.configure(definition(fixed).id(), null, target, 0);
+            var saved = marker.saveWithoutId(new CompoundTag());
+            saved.putInt("total_countdown_ticks", 0);
+            saved.putBoolean("environment_checked", prechecked);
+            saved.put("fire_plan_snapshot", StratagemFirePlan.CODEC.encodeStart(NbtOps.INSTANCE, plan).getOrThrow());
+            marker.load(saved);
+            marker.tick();
+            test.assertTrue(marker.isRemoved() != prechecked && marker.saveWithoutId(new CompoundTag()).getBoolean("strike_started") == prechecked,
+                    "preflight denies the strike and a prechecked marker maintains the impact timeline");
+            var spawn = target.add(0, GLIDE.spawnHeight(), -6);
+            test.assertTrue(level.getEntitiesOfClass(AbstractCannonProjectile.class, AABB.ofSize(spawn, 2, 2, 2)).isEmpty(),
+                    "no projectile spawned across the boundary");
+            test.assertTrue(source.getChunkNow(cx, cz - 1) == null, "marker kept neighbor absent");
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY, batch = "impact_eta")
+    public static void impactEtaAndLaunchAudio(GameTestHelper test) {
+        var incoming = ResourceLocation.parse("test:immediate_incoming");
+        var fire = CBCStratagems.id("orbital_fire");
+        var contact = CBCStratagems.id("eagle_500kg_impact");
+        var launch = GLIDE.withLaunchParameters(14, 0, 2, 0)
+                .withSoundOffsets(-4, Optional.of(-35)).withImpactSound(Optional.of(contact)).withIncomingSound(Optional.of(incoming)).withFireSound(Optional.of(fire));
+        var entry = new StratagemFireEntry(ammo("ap_shot"), 0, 1, 0, 1, 0, StratagemTargetingSpec.DEFAULT,
+                boundaryVolley(StratagemTrajectoryMode.FIXED, 1, 0).trajectory(), launch);
+        var level = test.getLevel();
+        var surface = test.absolutePos(BlockPos.ZERO).above(30);
+        Vec3 target = Vec3.atBottomCenterOf(surface).add(0, .95, 0);
+        var previous = level.getBlockState(surface);
+        level.setBlockAndUpdate(surface, Blocks.BEDROCK.defaultBlockState());
+        for (int configured : List.of(40, 0)) {
+            var marker = new StratagemMarkerEntity(ModEntityTypes.STRATAGEM_MARKER.get(), level);
+            marker.configure(definition(entry).id(), null, target, 0);
+            var saved = marker.saveWithoutId(new CompoundTag());
+            saved.putInt("total_countdown_ticks", configured);
+            saved.put("fire_plan_snapshot", StratagemFirePlan.CODEC.encodeStart(NbtOps.INSTANCE, definition(entry).firePlan()).getOrThrow());
+            marker.load(saved);
+            var voices = new ArrayList<ResourceLocation>();
+            var shots = new ArrayList<AbstractCannonProjectile>();
+            Consumer<ClientboundStratagemWorldSoundPacket> sound = event -> {
+                var id = event.sound();
+                if (id.equals(fire)) {
+                    test.assertTrue(event.profile() == WorldSoundCurve.FIRE && event.profile().radius == 640,
+                            "orbital fire uses its fixed 640-block range");
+                }
+                if (id.equals(incoming)) {
+                    test.assertTrue(event.profile() == WorldSoundCurve.INCOMING && event.profile().radius == 384,
+                            "custom incoming sound reaches 384 blocks");
+                }
+                if (id.equals(fire) || id.equals(incoming) || id.equals(contact)) voices.add(id);
+            };
+            Consumer<EntityJoinLevelEvent> join = event -> {
+                if (event.getEntity() instanceof AbstractCannonProjectile shell) shots.add(shell);
+            };
+            NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, join);
+            var observer = new AudioObserver(level, target, sound);
+            int countdown = Math.max(configured, 7);
+            int eta = countdown + (configured == 0 ? 0 : 20);
+            try {
+                for (int t = 0; t <= eta; t++) {
+                    voices.clear();
+                    if (!shots.isEmpty()) shots.getFirst().tick();
+                    if (t == eta - 3) {
+                        var restored = new StratagemMarkerEntity(ModEntityTypes.STRATAGEM_MARKER.get(), level);
+                        restored.load(marker.saveWithoutId(new CompoundTag()));
+                        marker = restored;
+                    }
+                    marker.tick();
+                    test.assertTrue(marker.remainingTicks() == Math.max(0, countdown - t), "HUD ETA at " + t);
+                    int arrival = t >= countdown && t < eta ? t - countdown + 1 : 0;
+                    test.assertTrue(marker.arrivalTicks() == arrival, "arrival phase at " + t);
+                    test.assertTrue(voices.contains(incoming) == (t == Math.max(6, eta - 35)), "incoming at " + t);
+                    test.assertTrue(voices.contains(fire) == (t == Math.max(0, eta - 41)), "fire at " + t);
+                    test.assertTrue(voices.contains(contact) == (t == eta), "bedrock contact at " + t);
+                    test.assertTrue(shots.size() == (t >= eta - 7 ? 1 : 0), "launch count at " + t);
+                    test.assertTrue(marker.isRemoved() == (t == eta), "beam deadline at " + t);
+                }
+            } finally {
+                observer.close();
+                NeoForge.EVENT_BUS.unregister(join);
+                shots.forEach(Entity::discard);
+            }
+        }
+        level.setBlockAndUpdate(surface, previous);
+        checkShortCountdown(test);
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY, batch = "orbital_audio", skyAccess = true)
+    public static void orbitalCueArrivalOrder(GameTestHelper test) {
+        var level = test.getLevel();
+        var target = test.absolutePos(BlockPos.ZERO).atY(72).getCenter();
+        // Load the random-area scatter and all candidate sky origins, even at the edge of a test batch.
+        var chunk = new net.minecraft.world.level.ChunkPos(BlockPos.containing(target));
+        for (int dx = -6; dx <= 6; dx++) {
+            for (int dz = -6; dz <= 6; dz++) level.getChunk(chunk.x + dx, chunk.z + dz);
+        }
+        for (String name : List.of("orbital_380mm_he_barrage", "orbital_airburst_strike",
+                "orbital_railcannon_strike", "high_altitude")) {
+            boolean custom = name.equals("high_altitude");
+            var id = CBCStratagems.id(custom ? "orbital_airburst_strike" : name);
+            var marker = new StratagemMarkerEntity(ModEntityTypes.STRATAGEM_MARKER.get(), level);
+            marker.configure(id, null, target, 0);
+            if (custom) {
+                var base = boundaryVolley(StratagemTrajectoryMode.FIXED, 1, 180);
+                var spec = GLIDE.withLaunchParameters(220, 0, 16, 0)
+                        .withFireSound(Optional.of(CBCStratagems.id("orbital_fire")))
+                        .withIncomingSound(Optional.of(CBCStratagems.id("orbital_incoming")))
+                        .withSoundOffsets(0, Optional.of(-28));
+                var entry = new StratagemFireEntry(base.projectileStack(), 0, 1, 0, 1, 0, base.targeting(), base.trajectory(), spec);
+                var state = marker.saveWithoutId(new CompoundTag());
+                state.put("fire_plan_snapshot", StratagemFirePlan.CODEC.encodeStart(NbtOps.INSTANCE,
+                        new StratagemFirePlan(List.of(entry))).getOrThrow());
+                marker.load(state);
+                for (int z = 0; z <= 192; z += 16)
+                    level.getChunk(BlockPos.containing(target.add(0, 0, -z)));
+            }
+            var heard = new ArrayList<ClientboundStratagemWorldSoundPacket>();
+            var shots = new ArrayList<AbstractCannonProjectile>();
+            Consumer<EntityJoinLevelEvent> join = event -> {
+                if (event.getEntity() instanceof AbstractCannonProjectile shot) shots.add(shot);
+            };
+            NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, join);
+            int fire = -1, incoming = -1;
+            Vec3 origin = null;
+            try (var observer = new AudioObserver(level, target, heard::add)) {
+                for (int elapsed = 0; elapsed <= 100 && (shots.isEmpty() || incoming < 0); elapsed++) {
+                    marker.tick();
+                    for (var cue : heard) {
+                        if (cue.profile() == WorldSoundCurve.FIRE && fire < 0) {
+                            fire = elapsed;
+                            origin = cue.pos();
+                        }
+                        if (cue.profile() == WorldSoundCurve.INCOMING && incoming < 0) incoming = elapsed;
+                    }
+                    heard.clear();
+                }
+                test.assertTrue(fire >= 0 && incoming >= 0 && !shots.isEmpty(), name + " fire=" + fire + " incoming=" + incoming + " launched=" + shots.size());
+                test.assertTrue(origin.equals(shots.getFirst().position()), name + " early fire uses actual origin");
+                if (custom) test.assertTrue(Math.abs(origin.distanceTo(target) - Math.hypot(220, 180)) < .01, "custom distance");
+                for (int d = 0; d <= 640; d++)
+                    test.assertTrue(incoming - (fire + WorldSoundCurve.FIRE.delay(d)) >= 4, name + " causal lead at " + d);
+                CBCStratagems.LOGGER.info("Audio timing {} fire={} latestArrival={} incoming={}", name, fire, fire + 2, incoming);
+            } finally {
+                marker.discard();
+                shots.forEach(Entity::discard);
+                NeoForge.EVENT_BUS.unregister(join);
+            }
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY, batch = "impact_order")
+    public static void laterImpactCanLaunchFirst(GameTestHelper test) {
+        var level = test.getLevel();
+        var target = Vec3.atCenterOf(test.absolutePos(BlockPos.ZERO).above(25));
+        var base = boundaryVolley(StratagemTrajectoryMode.FIXED, 1, 0);
+        var slow = new StratagemFireEntry(base.projectileStack(), 3, 1, 0, 1, 0, base.targeting(),
+                base.trajectory(), GLIDE.withLaunchParameters(24, 0, 2, 0));
+        var fast = new StratagemFireEntry(base.projectileStack(), 0, 1, 0, 1, 0, base.targeting(),
+                base.trajectory(), GLIDE.withLaunchParameters(6, 0, 2, 0));
+        var plan = new StratagemFirePlan(List.of(fast, slow));
+        var marker = new StratagemMarkerEntity(ModEntityTypes.STRATAGEM_MARKER.get(), level);
+        marker.configure(definition(base).id(), null, target, 0);
+        var saved = marker.saveWithoutId(new CompoundTag());
+        saved.putInt("total_countdown_ticks", 0);
+        saved.put("fire_plan_snapshot", StratagemFirePlan.CODEC.encodeStart(NbtOps.INSTANCE, plan).getOrThrow());
+        marker.load(saved);
+        var heights = new ArrayList<Double>();
+        Consumer<EntityJoinLevelEvent> join = event -> {
+            if (event.getEntity() instanceof AbstractCannonProjectile shell) heights.add(shell.getY() - target.y);
+        };
+        NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, join);
+        try {
+            for (int elapsed = 0; elapsed <= 12; elapsed++) {
+                if (elapsed == 1) {
+                    var restored = new StratagemMarkerEntity(ModEntityTypes.STRATAGEM_MARKER.get(), level);
+                    restored.load(marker.saveWithoutId(new CompoundTag()));
+                    marker = restored;
+                }
+                marker.tick();
+                test.assertTrue(heights.equals(elapsed < 6 ? List.of(24.0) : List.of(24.0, 6.0)), "launch order at " + elapsed);
+                test.assertTrue(marker.remainingTicks() == Math.max(0, 9 - elapsed), "first impact ETA");
+                test.assertTrue(marker.activeRemainingTicks() == (elapsed < 9 ? 0 : 12 - elapsed), "sustained ETA");
+                test.assertTrue(marker.isRemoved() == (elapsed == 12), "last impact ends beam");
+            }
+        } finally {
+            NeoForge.EVENT_BUS.unregister(join);
+            level.getEntitiesOfClass(AbstractCannonProjectile.class, AABB.ofSize(target.add(0, 15, 0), 1, 25, 1))
+                    .forEach(Entity::discard);
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY, batch = "flight_estimates")
+    public static void estimatesUseCbcForcesAndProximity(GameTestHelper test) {
+        var level = test.getLevel();
+        Vec3 target = test.absolutePos(BlockPos.ZERO).above(25).getCenter();
+        Vec3 origin = target.add(9, 56, 0);
+        var ballistic = new StratagemLaunchSpec(56, 0, 1.5f, 0);
+        int estimated = CbcProjectileLauncher.estimateTravelTicks(level, ammo("ap_shot"), ballistic, origin, target);
+        var projectile = launch(test, "ap_shot", origin, target.subtract(origin), ballistic);
+        try {
+            int ticks = 0;
+            while (projectile.getY() > target.y && ticks < 100) {
+                projectile.tick();
+                ticks++;
+            }
+            test.assertTrue(estimated == ticks, "CBC trajectory crossed target plane after " + ticks + ", estimated " + estimated);
+        } finally {
+            projectile.discard();
+        }
+        var proximity = new StratagemProjectileStackSpec.FuzeSpec(ResourceLocation.parse("createbigcannons:proximity_fuze"),
+                Optional.empty(), Optional.of(8));
+        var shell = new StratagemProjectileStackSpec(CBCStratagems.id("cluster_bomb"), 1, Optional.of(proximity),
+                Optional.empty(), Optional.empty());
+        var glide = GLIDE.withLaunchParameters(24, 0, 4, 0);
+        test.assertTrue(CbcProjectileLauncher.estimateTravelTicks(level, shell, glide, target.add(0,24,0), target) == 4,
+                "eight blocks of proximity lead remove two glide ticks");
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY, batch = "eagle_approach")
+    public static void eagleApproachOncePerRound(GameTestHelper test) {
+        var level = test.getLevel();
+        var flyby = CBCStratagems.id("eagle_flyby");
+        var engine = CBCStratagems.id("eagle_engine");
+        var entry = boundaryVolley(StratagemTrajectoryMode.FIXED, 1, 0);
+        test.assertTrue(GLIDE.withIncomingSound(Optional.of(engine)).resolvedIncomingOffsetTicks() == -80
+                && GLIDE.withIncomingSound(Optional.of(CBCStratagems.id("orbital_incoming"))).resolvedIncomingOffsetTicks() == -28,
+                "automatic engine and generic leads");
+        var launch = GLIDE.withIncomingSound(Optional.of(flyby)).withFireSound(Optional.of(engine)).withSoundOffsets(-16, Optional.empty());
+        var plan = new StratagemFirePlan(List.of(new StratagemFireEntry(entry.projectileStack(), 0, 2, 2, 1, 0,
+                entry.targeting(), entry.trajectory(), launch)));
+        var target = test.absolutePos(BlockPos.ZERO).above(35).getCenter();
+        var marker = new StratagemMarkerEntity(ModEntityTypes.STRATAGEM_MARKER.get(), level);
+        marker.configure(definition(entry).id(), null, target, 0);
+        var saved = marker.saveWithoutId(new CompoundTag());
+        saved.putInt("total_countdown_ticks", 25);
+        saved.put("fire_plan_snapshot", StratagemFirePlan.CODEC.encodeStart(NbtOps.INSTANCE, plan).getOrThrow());
+        marker.load(saved);
+        var heard = new ArrayList<ResourceLocation>();
+        Consumer<ClientboundStratagemWorldSoundPacket> listener = event -> {
+            var id = event.sound();
+            if (id.equals(flyby) || id.equals(engine)) heard.add(id);
+        };
+        var observer = new AudioObserver(level, target, listener);
+        try {
+            for (int elapsed = 0; elapsed <= 47; elapsed++) {
+                heard.clear();
+                marker.tick();
+                test.assertTrue(heard.equals(elapsed == 15 ? List.of(engine) : elapsed == 21 ? List.of(flyby) : List.of()), "one engine and one flyby per round at " + elapsed);
+            }
+        } finally {
+            observer.close();
+            level.getEntitiesOfClass(AbstractCannonProjectile.class, AABB.ofSize(target.add(0, 16, 0), 1, 1, 1))
+                    .forEach(Entity::discard);
+        }
+        test.succeed();
+    }
+
+    private static void checkShortCountdown(GameTestHelper test) {
+        var level = test.getLevel();
+        var target = test.absolutePos(BlockPos.ZERO).above(30).getCenter();
+        var base = boundaryVolley(StratagemTrajectoryMode.FIXED, 1, 0);
+        var launch = GLIDE.withLaunchParameters(60, 0, 2, 0);
+        var volley = new StratagemFireEntry(base.projectileStack(), 0, 2, 4, 1, 0, base.targeting(), base.trajectory(), launch);
+        var marker = new StratagemMarkerEntity(ModEntityTypes.STRATAGEM_MARKER.get(), level);
+        marker.configure(definition(base).id(), null, target, 0);
+        var state = marker.saveWithoutId(new CompoundTag());
+        state.putInt("total_countdown_ticks", 1);
+        state.put("fire_plan_snapshot", StratagemFirePlan.CODEC.encodeStart(NbtOps.INSTANCE, definition(volley).firePlan()).getOrThrow());
+        marker.load(state);
+        for (int tick = 0; tick <= 25; tick++) {
+            marker.tick();
+            test.assertTrue(marker.remainingTicks() == (tick == 0 ? 1 : 0), "configured countdown at " + tick);
+            test.assertTrue(marker.arrivalTicks() == (tick >= 1 && tick <= 20 ? tick : 0), "arrival at " + tick);
+            test.assertTrue(marker.activeRemainingTicks() == (tick >= 21 ? 25 - tick : 0), "active at " + tick);
+            test.assertTrue(marker.isRemoved() == (tick == 25), "final impact retires beam at " + tick);
+        }
+        var shots = level.getEntitiesOfClass(AbstractCannonProjectile.class, AABB.ofSize(target.add(0, 60, 0), 1, 1, 1));
+        test.assertTrue(shots.size() == 2, "both long-flight launches clamp to deployment");
+        shots.forEach(Entity::discard);
+    }
+
+    @GameTest(template = EMPTY, batch = "post_impact_audio")
+    public static void positiveOffsetsSurviveMarkerRemoval(GameTestHelper test) {
+        var level = test.getLevel();
+        var point = test.absolutePos(BlockPos.ZERO).above(30).getCenter();
+        var entry = boundaryVolley(StratagemTrajectoryMode.FIXED, 1, 0);
+        var fire = ResourceLocation.parse("test:late_fire");
+        var incoming = ResourceLocation.parse("test:late_incoming");
+        var launch = GLIDE.withFireSound(Optional.of(fire)).withIncomingSound(Optional.of(incoming))
+                .withSoundOffsets(12, Optional.of(7));
+        var plan = new StratagemFirePlan(List.of(new StratagemFireEntry(entry.projectileStack(), 0, 1, 0, 1, 0, entry.targeting(), entry.trajectory(), launch)));
+        var marker = new StratagemMarkerEntity(ModEntityTypes.STRATAGEM_MARKER.get(), level);
+        marker.configure(definition(entry).id(), null, point, 0);
+        var saved = marker.saveWithoutId(new CompoundTag());
+        saved.putInt("total_countdown_ticks", 0);
+        saved.put("fire_plan_snapshot", StratagemFirePlan.CODEC.encodeStart(NbtOps.INSTANCE, plan).getOrThrow());
+        marker.load(saved);
+        var heard = new ArrayList<String>();
+        long now = level.getGameTime();
+        Consumer<ClientboundStratagemWorldSoundPacket> listener = event -> {
+            var id = event.sound();
+            if (id.equals(fire)) {
+                test.assertTrue(event.pos().equals(point.add(0, launch.spawnHeight(), 0)),
+                        "queued fire sound retains the sky launch position");
+                test.assertTrue(event.profile() == WorldSoundCurve.FIRE && event.profile().radius == 640,
+                        "queued custom fire sound reaches 640 blocks");
+            }
+            if (id.equals(incoming)) {
+                test.assertTrue(event.profile() == WorldSoundCurve.INCOMING && event.profile().radius == 384,
+                        "custom incoming sound reaches 384 blocks");
+            }
+            if (id.equals(fire) || id.equals(incoming)) heard.add(id.getPath() + "@" + (level.getGameTime() - now));
+        };
+        var observer = new AudioObserver(level, point, listener);
+        marker.tick();
+        var restored = new StratagemMarkerEntity(ModEntityTypes.STRATAGEM_MARKER.get(), level);
+        restored.load(marker.saveWithoutId(new CompoundTag()));
+        marker.discard();
+        for (int t = 1; t <= 8; t++) restored.tick();
+        test.assertTrue(restored.isRemoved(), "marker retires at impact");
+        test.runAfterDelay(9, () -> {
+            observer.close();
+            test.assertTrue(heard.equals(List.of("late_fire@4", "late_incoming@7")), "post-impact cues " + heard);
+            test.succeed();
+        });
+    }
+
+    private static StratagemFireEntry boundaryVolley(StratagemTrajectoryMode mode, int bearings, double distance) {
+        var trajectory = new StratagemTrajectorySpec(mode, 0, 0, distance, distance, 0.1, bearings, 1, false);
+        return new StratagemFireEntry(ammo("ap_autocannon_round"), 0, 1, 0, 1, 0,
+                StratagemTargetingSpec.DEFAULT, trajectory, GLIDE);
     }
 
     @GameTest(template = EMPTY)
@@ -95,7 +476,7 @@ public final class VolleyGameTests {
             var origin = Vec3.atCenterOf(test.absolutePos(BlockPos.ZERO).above(30));
             marker.configure(definition(volley).id(), null, origin, 0);
             var saved = marker.saveWithoutId(new CompoundTag());
-            saved.putInt("remaining_ticks", 0);
+            saved.putInt("total_countdown_ticks", 0);
             saved.put("fire_plan_snapshot", StratagemFirePlan.CODEC.encodeStart(NbtOps.INSTANCE, definition(volley).firePlan()).getOrThrow());
             marker.load(saved);
             marker.tick();
@@ -249,8 +630,13 @@ public final class VolleyGameTests {
         var level = test.getLevel();
         var markerPos = Vec3.atCenterOf(test.absolutePos(BlockPos.ZERO).above(30));
         var cbc = ResourceLocation.parse("createbigcannons:fire_big_cannon");
+        for (String name : List.of("fire_big_cannon", "fire_autocannon", "fire_machine_gun", "fire_drop_mortar")) {
+            var id = ResourceLocation.fromNamespaceAndPath("createbigcannons", name);
+            var sound = BuiltInRegistries.SOUND_EVENT.getOptional(id).orElseThrow();
+            test.assertTrue(sound.getRange(24F) == 384F, id + " reaches 384 blocks");
+        }
         var custom = ResourceLocation.parse("testpack:cannon/overhead");
-        var volley = lockedVolley(StratagemOriginLock.VOLLEY, 16, 0, Optional.of(cbc));
+        var volley = lockedVolley(StratagemOriginLock.VOLLEY, 512, 0, Optional.of(cbc));
         var strike = lockedVolley(StratagemOriginLock.STRIKE, 512, 0, Optional.of(custom));
         var other = lockedVolley(StratagemOriginLock.STRIKE, 8, 0, Optional.of(custom));
         var scattered = lockedVolley(StratagemOriginLock.STRIKE, 8, 2, Optional.empty());
@@ -258,7 +644,7 @@ public final class VolleyGameTests {
         var marker = new StratagemMarkerEntity(ModEntityTypes.STRATAGEM_MARKER.get(), level);
         marker.configure(definition(volley).id(), null, markerPos, 0);
         var state = marker.saveWithoutId(new CompoundTag());
-        state.putInt("remaining_ticks", 0);
+        state.putInt("total_countdown_ticks", 0);
         state.put("fire_plan_snapshot", StratagemFirePlan.CODEC.encodeStart(NbtOps.INSTANCE, plan).getOrThrow());
         marker.load(state);
         var bases = checkBurst(test, marker, cbc, custom);
@@ -285,17 +671,17 @@ public final class VolleyGameTests {
 
     private static List<Vec3> checkBurst(GameTestHelper test, StratagemMarkerEntity marker, ResourceLocation cbc, ResourceLocation custom) {
         var shots = new ArrayList<AbstractCannonProjectile>();
-        var sounds = new ArrayList<PlayLevelSoundEvent.AtPosition>();
+        var sounds = new ArrayList<ClientboundStratagemWorldSoundPacket>();
         Consumer<EntityJoinLevelEvent> join = event -> {
             if (event.getEntity() instanceof AbstractCannonProjectile shot) shots.add(shot);
         };
-        Consumer<PlayLevelSoundEvent.AtPosition> sound = event -> {
-            if (event.getSound() != null && List.of(cbc, custom).contains(event.getSound().value().getLocation())) sounds.add(event);
+        Consumer<ClientboundStratagemWorldSoundPacket> sound = event -> {
+            if (List.of(cbc, custom).contains(event.sound())) sounds.add(event);
         };
         NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, join);
-        NeoForge.EVENT_BUS.addListener(PlayLevelSoundEvent.AtPosition.class, sound);
+        var observer = new AudioObserver(test.getLevel(), marker.position(), sound);
         try {
-            boolean first = marker.activeRemainingTicks() == 0;
+            boolean first = marker.saveWithoutId(new CompoundTag()).getInt("next_scheduled_shot_index") == 0;
             marker.tick();
             test.assertTrue(shots.size() == 20, "five interleaved four-shot bursts");
             var bases = List.of(shots.get(0).position(), shots.get(1).position(), shots.get(2).position());
@@ -326,16 +712,17 @@ public final class VolleyGameTests {
             for (int i = 0; i < 2; i++) {
                 var event = sounds.get(i);
                 var id = i == 0 ? cbc : custom;
-                test.assertTrue(event.getSound().value().getLocation().equals(id) && event.getPosition().equals(bases.get(i * 2)),
+                test.assertTrue(event.sound().equals(id) && event.pos().equals(bases.get(i * 2)),
                         "sound originates at the successful shot " + id);
-                test.assertTrue(event.getSound().unwrapKey().isPresent() == (i == 0), "registered and direct sound holders");
-                test.assertTrue(event.getOriginalVolume() == 10 && event.getOriginalPitch() >= 0.94F
-                        && event.getOriginalPitch() <= 1.06F, "long-range directional launch sound");
+                test.assertTrue(event.profile() == WorldSoundCurve.FIRE && event.profile().radius == 640,
+                        "immediate fire sound reaches 640 blocks: " + id);
+                test.assertTrue(event.pitch() >= 0.94F && event.pitch() <= 1.06F,
+                        "directional launch sound pitch");
             }
             return bases;
         } finally {
             NeoForge.EVENT_BUS.unregister(join);
-            NeoForge.EVENT_BUS.unregister(sound);
+            observer.close();
             shots.forEach(Entity::discard);
         }
     }

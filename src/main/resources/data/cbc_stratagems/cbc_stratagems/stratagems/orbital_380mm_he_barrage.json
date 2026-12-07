@@ -39,6 +39,11 @@
           "mode": "auto"
         },
         "launch": {
+          "incoming_sound_offset_ticks": -28,
+          "incoming_sound": "cbc_stratagems:orbital_incoming",
+          "explosion_sound": "cbc_stratagems:impact_heavy",
+          "fire_sound_offset_ticks": -4,
+          "fire_sound": "cbc_stratagems:orbital_fire",
           "origin_lock": "strike",
           "spawn_height": 96,
           "power": 16.0

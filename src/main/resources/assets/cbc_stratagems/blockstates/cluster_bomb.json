@@ -1,0 +1,34 @@
+{
+  "variants": {
+    "in_flight=true": {
+      "model": "cbc_stratagems:block/cluster_bomb/flight",
+      "x": 90
+    },
+    "facing=up,in_flight=false": {
+      "model": "cbc_stratagems:block/cluster_bomb"
+    },
+    "facing=down,in_flight=false": {
+      "model": "cbc_stratagems:block/cluster_bomb",
+      "x": 180
+    },
+    "facing=north,in_flight=false": {
+      "model": "cbc_stratagems:block/cluster_bomb",
+      "x": 90
+    },
+    "facing=east,in_flight=false": {
+      "model": "cbc_stratagems:block/cluster_bomb",
+      "x": 90,
+      "y": 90
+    },
+    "facing=south,in_flight=false": {
+      "model": "cbc_stratagems:block/cluster_bomb",
+      "x": 90,
+      "y": 180
+    },
+    "facing=west,in_flight=false": {
+      "model": "cbc_stratagems:block/cluster_bomb",
+      "x": 90,
+      "y": 270
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "countdown_ticks": 40,
+  "fire_plan": {
+    "volleys": [
+      {
+        "targeting": {
+          "relative_to_thrower": true,
+          "end_offset_z": -32.0,
+          "type": "vector_path"
+        },
+        "trajectory": {
+          "relative_to_thrower": true,
+          "mode": "fixed",
+          "spawn_bearing_degrees": 180.0,
+          "spawn_distance": 64.0
+        },
+        "launch": {
+          "origin_lock": "volley",
+          "smoke_trail": false,
+          "no_ricochet": true,
+          "power": 64.0,
+          "spread": 0.5,
+          "fire_sound": "cbc_stratagems:eagle_flyby"
+        },
+        "projectile_stack": {
+          "tracer": {
+            "id": "createbigcannons:tracer_tip"
+          },
+          "id": "cbc_stratagems:strafe_autocannon_round"
+        },
+        "shots": 30,
+        "shot_interval_ticks": 0.5
+      }
+    ]
+  },
+  "name": {
+    "translate": "stratagem.cbc_stratagems.eagle_strafing_run"
+  },
+  "icon": "cbc_stratagems:textures/icon/eagle_strafing_run.png",
+  "command": [
+    "up",
+    "right",
+    "right"
+  ],
+  "cooldown_ticks": 500
+}

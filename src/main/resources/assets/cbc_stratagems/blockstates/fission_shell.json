@@ -8,7 +8,7 @@
       "model": "cbc_stratagems:block/fission_shell"
     },
     "facing=down,in_flight=false": {
-      "model": "cbc_stratagems:block/fission_shell",
+      "model": "cbc_stratagems:block/fission_shell/down",
       "x": 180
     },
     "facing=north,in_flight=false": {

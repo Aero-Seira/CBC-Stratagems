@@ -195,11 +195,22 @@
 
 本地依赖 JAR 的 `javap -c -l` 行号表显示，`CreateBigCannons.java:85–104` 先发 Start，再设置单次地形权限，随后调用原版 explode、finalizeExplosion 并广播 CBC 包。CBC 的 `mixin/ExplosionMixin.java:36–38` 在获取射线阻力前调用可破坏地形实例的 `editBlock`；`munitions/ShellExplosion.java:68–73` 在配置允许时直接转换并写入方块。仅清 Detonate 列表无法阻止该早期写入。打过补丁的 `net/minecraft/world/level/Explosion.java:263–272` 在收集方块与实体后发布 Detonate。旧版战备适配层曾在原版 explode 入口关闭已标记实例的 CBC 射线改块权限，并在 Detonate 接管两个列表。
 
+### 常规弹坑的 CBC 命中转化（5.11.6+mc.1.21.1）
+
+以下路径相对于 `rbasamoyai/createbigcannons/`。签名和源码行号来自本地发布 JAR 的 `javap -c -l`。
+
+- `munitions/ShellExplosion.java:68–73` 的 `public void editBlock(Level, BlockPos, BlockState, FluidState, float)` 检查 `noEffects`、服务端配置与本次爆炸的 `changedBlocks`。通过检查后调用转化函数、写入结果并登记坐标。
+- `config/CBCConfigs.java:39` 的 `public static CBCCfgServer server()` 返回服务端配置。`config/CBCCfgMunitions.java:17` 注册默认开启的 `ConfigBase.ConfigBool projectilesChangeSurroundings`。CBC 的读取路径为 `CBCConfigs.server().munitions.projectilesChangeSurroundings.get()`。
+- `block_hit_effects/BlockImpactTransformationHandler.java:57,60–61` 的 `public static BlockState transformBlock(BlockState)` 查询方块与标签规则，找不到规则时返回原状态。`block_hit_effects/BlockTransformation.java:47–59` 按概率及权重取结果。常规弹坑只复用这个状态函数，实际写入走 `BlastBlocks.replace`。
+- JAR 中 `data/*/block_impact_transforms/**/*.json` 共 84 个规则文件。`data/minecraft/block_impact_transforms/stone.json` 以 50% 概率生成圆石，`stone_bricks.json` 以 80% 概率按 4∶2∶1 生成裂纹石砖、石头或圆石。测试资源添加磨制玄武岩→沙砾→黏土的确定性规则链，验证一次起爆只执行第一步，并验证沙砾回落。
+
 ## 专用炮弹接入（5.11.6+mc.1.21.1 发布 JAR）
 
 以下路径相对于 `rbasamoyai/createbigcannons/`，源码行号取自 `javap -c -l -p` 的行号表。
 
 - `cannon_control/contraption/MountedBigCannonContraption.java:368,422` 使用方块的结构列表工厂。 `munitions/big_cannon/FuzedProjectileBlock.java:54–67,100–105` 在结构快照、手装物品和实体间迁移引信与曳光。`ProjectileBlock.java:124,138–142` 依据炮轴判定装填并记录朝向。
+- CBC 5.11.6 JAR 的 `javap -c -l` 显示 `munitions/big_cannon/ProjectileBlock.java:93` 的公开 `getShape` 按 FACING 选框，可在子类重写。第 124 行的 `canBeLoaded` 只比较朝向轴与炮轴。原版有碰撞的方块在 `BlockBehaviour#getCollisionShape` 中使用该状态的选框。
+- NeoForge 21.1.225 的 `client/model/geometry/BlockGeometryBakingContext.java:99–103` 优先取当前模型的根变换，未声明时递归取父模型。`client/model/CompositeModel.java:72–82` 将外层根变换合入模型状态，再烘焙各子模型。因此三格弹的复合物品在外层覆盖为单位变换。
 - `munitions/big_cannon/FuzedProjectileBlock.java:238` 的 ticker 比较 CBC 自有方块实体类型。专用类型需使用自身的类型检查并调用同一个 tick 函数。`FuzedBigCannonProjectile.java:32–60,82–83` 处理计时、飞行路径、碰撞与移除。
 - `munitions/big_cannon/he_shell/HEShellProjectile.java:31–40,46–68` 使用通用炮弹属性，渲染状态朝北，起爆回调不负责丢弃实体。`index/CBCEntityTypes.java:165–172,214–218` 绑定属性处理器及精确运动标签，配置 0.8 方格碰撞体、逐 tick 更新和 16 区块追踪。
 - JAR 中 `assets/createbigcannons/blockstates/he_shell.json` 的模型原型朝上，朝北旋转 X 轴 90°。物品模型使用 `createbigcannons:fuze_state` 区分头部和底部引信。`CBCClientCommon.java:122–127` 的通用属性读取实际引信组件和方块属性。CBC 的 HE 弹出现在 `createbigcannons:big_cannon_projectiles` 物品标签、`ritchiesprojectilelib:precise_motion` 实体标签及两种原版采掘工具标签中。
@@ -212,9 +223,57 @@
 - `munitions/big_cannon/ProjectileBlock.java:107–115` 提供实体工厂。 `munitions/AbstractCannonProjectile.java:189–190,219–345,457–460` 分别合成飞行力、处理碰撞后向追踪者发送命中包、定义实体同步数据。
 - `munitions/big_cannon/AbstractBigCannonProjectile.java:63–101,156–243` 和 `munitions/autocannon/AbstractAutocannonProjectile.java:68–142,166–226` 分别在 tick 中发射烟迹，在方块穿透判定中读取 `projectilesCanBounce`。
 - `network/ClientboundPlayBlockHitEffectPacket.java:22–37` 记录方块、实体类型、方向与位置。`network/CBCClientHandlers.java:137–162` 读取材质与弹种的命中配置，缺少材质配置时调用 `block_hit_effects/BackupBlockHitEffects.java:23–31`。`block_hit_effects/BlockHitEffect.java:31–38` 按弹种调整粒子并播放材质音效。铁块使用 `assets/createbigcannons/block_hit_effects/block/tags/spark_effect_on_impact.json`。 `CBCClientCommon.java:95–100` 注册粒子工厂。
+- `munitions/big_cannon/AbstractBigCannonProjectile.java:159–164,198–211` 在引信判定前触发方块回调。STOP 分支对速度加受力后取反，服务端遍历装甲提供器的 `containedBlockStates(..., true)`，每个状态入队一个非偏转、强制显示的命中包。
+- NeoForge 21.1.225 的 `net/minecraft/server/level/ChunkMap.java:1326–1344` 按实体当前位置的水平距离及区块订阅更新追踪者。`net/neoforged/neoforge/network/PacketDistributor.java:113–118` 可向已收到指定区块的所有玩家发一次包。CBC 的 `multiloader/NetworkPlatform.sendToClientTracking` 在 NeoForge 上使用 `CBCNeoForgePacket` 封装。
 - `crafting/munition_assembly/TracerApplicationRecipe.java:24–44` 直接匹配 `CBCItems.TRACER_TIP`。该版本的 `CBCTags.CBCItemTags` 未定义曳光物品标签。
 
 ### 每发弹道属性（同版本发布 JAR）
 
 - `munitions/AbstractCannonProjectile.java:80–83,419–435,502–553` 构造时从具体弹种的抽象 getter 取得初始耐久质量，实体命中时按初始质量计算损耗比例，NBT 的 `ProjectileMass` 保存当前剩余质量。
 - `munitions/big_cannon/AbstractBigCannonProjectile.java:156–243` 与 `munitions/autocannon/AbstractAutocannonProjectile.java:166–226` 各自在方块命中时调用弹种 getter。大炮弹可连续穿透。机炮弹以动量对方块累计伤害，在非跳弹命中后移除。两类均按初始耐久质量计算损耗比例，显式零质量需处理分母、方块伤害与跳弹。
+
+## CBC 5.11.6 首面碰撞与撞击引信
+
+使用本机 Gradle 缓存的 `createbigcannons-5.11.6+mc.1.21.1.jar`，以 `javap -p -c -l` 核对以下方法及其 LineNumberTable。
+
+- `munitions/AbstractCannonProjectile.java:218–345` 的 `clipAndDamage` 调用虚方法 `calculateBlockPenetration`（字节码偏移 618），由返回值选择继续穿透、停止或跳弹，随后处理移除。
+- `munitions/big_cannon/AbstractBigCannonProjectile.java:156–195,241–243` 根据动量、装甲及地形许可选择结果。穿透值参与硬度差，零值仍允许穿过软方块。质量损失以初始耐久质量为分母。原有 `CannonProjectileMixin` 只将显式覆盖的零质量标为禁穿，`ProjectileFlightMixin` 在此路径禁止方块伤害、跳弹并保护分母。
+- `munitions/fuzes/ImpactFuzeItem.java:34–36` 跳过底引信、碎裂和跳弹。其 `onCommonImpact` 在碰撞时扣除引信耐久，剩余耐久为正时抽取引爆概率，降到零时返回 false。此版本服务端默认耐久为 3、概率为 0.67。
+- `munitions/big_cannon/FuzedBigCannonProjectile.java:54–60` 的 `onImpact` 确认引信后以碰撞点起爆。`canDetonate` 检查服务端、区块、实体与已装引信。专用弹对有效零穿透或零质量直接返回 STOP，借用这一检查仅对 CBC 标准撞击引信保证首面触发。正穿透、正质量进入 CBC 原方法。
+
+## 原生流体弹药水组件（Create 6.0.10-280、CBC 5.11.6）
+
+以下行号来自 Gradle 缓存中 NeoForge 1.21.1 发布 JAR 的 `javap -p -c -l` 行号表。
+
+- Create 的 `content/fluids/potion/PotionFluid.java:30–46,58–66` 提供源和流动变体。其 `of` 使用 `AllFluids.POTION.get().getSource()`，写入 `DataComponents.POTION_CONTENTS` 和 `AllDataComponents.POTION_FLUID_BOTTLE_TYPE`。`PotionFluidHandler.java:66–83,102–104` 还对普通清水瓶做原版水转换，并在装瓶时使用缺省瓶型 `REGULAR`。
+- CBC 的 `munitions/big_cannon/fluid_shell/AbstractFluidShellBlockEntity.java:43–44` 从流体弹实体当前的弹药属性读取容量。JAR 内 `data/createbigcannons/munition_properties/projectiles/fluid_shell.json` 配置容量 2,000 mB、每滴 500 mB、每格效果半径 125 mB、散布 1。
+- 同包 `EndFluidStack.java:40–52` 将补丁存为 `FluidData`，在注册表上下文中编解码。`FluidShellBlock.java:83–88` 读取物品的 `FLUID_CONTENT`，`FluidShellProjectile.java:35–37,49–66` 保存流体并在起爆时将带组件的副本交给 `FluidBlobBurst`。
+- `DefaultFluidCompat.java:53–55,73–79,92–94,172–183` 注册药水流体的原生回调。液滴命中生物时复制各药水效果，命中方块时在命中面的相邻格生成 CBC 的 `GasCloudEntity`，等待 10 tick、持续 300 tick。两条路径均读取药水内容，均未按瓶型分支。
+
+## 轨道弹直接命中（CBC 5.11.6）
+
+本地发布 JAR 的行号表与字节码显示，`AbstractCannonProjectile.java:270–293` 在当前射线段与实体包围盒相交后，先遍历 `ProjectileContext.hitEntities()` 并调用 `onHitEntity(Entity, ProjectileContext)`，再处理该段的方块接触。`AbstractCannonProjectile.java:419–435` 的默认实体回调按剩余质量决定原生命中效果。专用轨道弹覆写该回调，使用被命中实体的实时包围盒中心并返回消耗标记。同一段可枚举多个实体，故打击回调按弹体去重。方块首面路径也共用此去重。
+
+## R11 预计抵达时间（CBC 5.11.6 发布 JAR）
+
+以本机对应版本的 `javap -p -c -l` 核对 `munitions/AbstractCannonProjectile.java:149–152` 的自由飞行更新。位置步长为当前速度加半步合力，速度增加一整步合力。`getForces`（189–190 行）调度实际弹种的重力与阻力。609–624 行的维度倍率、流体与线性／二次阻力使用实体当前速度和位置。兼容层通过注册物品工厂创建不入世界的弹体，设置位置、速度和装药，在已加载区块内调用虚方法估时。
+
+近炸引信的默认探测距离为 1 格。`munitions/fuzes/ProximityFuzeItem.java:65` 从引信栈读取 `DETONATION_DISTANCE`，缺省取 1，并将显式值限制为至少 1。
+
+## R10 接触与延迟引信声音（CBC 5.11.6 发布 JAR）
+
+依据本机发布 JAR 的 `javap -c -p -l` 核对。源路径均相对于 CBC 的 `src/main/java/rbasamoyai/createbigcannons/munitions/`。
+
+- `fuzes/DelayedImpactFuzeItem.java:72–75,95–103,116–121,152` 在可接受的接触上按耐久与配置几率设置 ACTIVATED，成功后逐 tick 递减 FUZE_TIMER。默认 500 kg 保留撞击引信；延迟触发沿用 CBC 自身的激活判断。
+- `AbstractCannonProjectile.java:284,294` 的 `clipAndDamage` 在字节码偏移 537、618 分别分派实体和方块接触。在虚方法分派前记录接触可覆盖子类自定义碰撞。
+- `big_cannon/FuzedBigCannonProjectile.java:36,46,57,90` 的 `tick/onClip/onImpact/detonate()` 在字节码偏移 66、44、39、5 调用带 Position 的虚方法。`autocannon/flak/FlakAutocannonProjectile.java:37,45,53,64` 的 `tick/expireProjectile/onImpact/onClip` 分别在偏移 22、37、28、33 调用 `detonate(Position)`。原生音效接在该分派处，战备弹主爆走自己的客户端效果包。
+
+### 战术接触火花（R16）
+
+核对 5.11.6+mc.1.21.1 发行 JAR 的字节码与源码行号表。以下路径均位于 `effects/particles/impacts/`。原生 `SparkParticleData.java:31` 接受三个 RGB 浮点数，第 41 行返回粒子工厂。`SparkBurstParticle.java:48–60` 使用带强制显示标志的 `ClientLevel.addParticle` 传递每枚火花的位置和速度。`SparkParticle.java:32–41,123–127` 由工厂创建粒子、设置速度、颜色和寿命。R16 的客户端兼容桥只提供颜色与初速度，物理及绘制由 CBC 执行。
+
+### 扫射机炮弹头（CBC 5.11.6，1.21.1）
+
+- `munitions/autocannon/flak/FlakAutocannonProjectile.java:35–68` 通过 tick、寿命、实体或方块接触以及路径回调触发引信。路径起爆点取自 `ProjectileContext.getDetonationPositionForClip()`。扫射弹将上述回调接入自身的实体范围伤害。
+- `munitions/autocannon/AbstractAutocannonProjectile.java:166–226` 的默认穿透处理包含累计方块损伤。扫射弹独立处理 STOP，以 `CBCMunitionPropertiesHandlers.INERT_AUTOCANNON_PROJECTILE` 读取机炮弹道、直接伤害与弹药筒属性。
+- `munitions/AbstractCannonProjectile.java:419–436` 在直接伤害之后，以目标实体构造 `EntityHitResult` 并调用 `onImpact`。扫射弹在该回调里用飞行线与目标碰撞盒的交点定位爆心。

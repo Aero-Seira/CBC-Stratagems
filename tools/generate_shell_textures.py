@@ -1,151 +1,234 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Paint original 64px strike-shell atlases. Run from any directory with Pillow."""
-from math import hypot
-from pathlib import Path
+"""Paint shell elevations at two texels per model unit and separate slope masks."""
+import argparse
+from math import ceil, radians, sqrt, tan
+from random import Random
 
 from PIL import Image, ImageDraw
 
-OUT = Path(__file__).resolve().parents[1] / "src/main/resources/assets/cbc_stratagems/textures/block"
-# Body, machined edges, painted identification marks.
+from generate_shell_models import ASSETS, MATERIALS, PROFILES, TALL_SHELLS, slope_courses
+
+OUT = ASSETS / "textures/block"
+# In swatch order: foot, casing, collar, nose, edge, fin, fuze, recess.
 PALETTES = {
-    "heavy_he_shell": ("#677047", "#93714e", "#efc34a"),
-    "super_heavy_bomb": ("#414c58", "#515c68", "#eeae27"),
-    "fission_shell": ("#575e62", "#656d72", "#f1b62d"),
-    "fusion_shell": ("#d0d9da", "#9ba8b3", "#deb44b"),
-}
-BRASS = "#ba8150"
-RED = "#a63c48"
-INK = "#272b32"
-GLYPHS = {
-    "0": ("111", "101", "101", "101", "111"), "3": ("111", "001", "011", "001", "111"),
-    "5": ("111", "100", "111", "001", "111"), "8": ("111", "101", "111", "101", "111"),
-    "I": ("111", "010", "010", "010", "111"), "V": ("101", "101", "101", "101", "010"),
+    "cluster_bomb": ("#33393e", "#40454b", "#c3a339", "#b49a39", "#717a7f", "#464d53", "#c39c64", "#202329"),
+    "airburst_shell": ("#bd9654", "#a7aaa6", "#eac341", "#d87228", "#c8ceca", "#796c54", "#cfaa60", "#302c28"),
+    "railcannon_apfsds": ("#434853", "#707980", "#ff4838", "#c1cbd0", "#d3d9d8", "#515965", "#a68f73", "#34373c"),
+    "heavy_he_shell": ("#c29752", "#acafa9", "#6b6960", "#4f5d3b", "#c3c6bb", "#686c61", "#ce9652", "#393b36"),
+    "super_heavy_bomb": ("#383e44", "#41464c", "#51565c", "#393e45", "#60676d", "#44494e", "#b99466", "#292e33"),
+    "fission_shell": ("#62676b", "#40454a", "#f1c82f", "#959c9c", "#b5baba", "#33383e", "#d6aa53", "#292d32"),
+    "fusion_shell": ("#495158", "#606970", "#41484e", "#dce0dd", "#b5c0c1", "#667177", "#b89b64", "#31373d"),
 }
 
 
-def tint(color, amount):
-    return tuple(max(0, min(255, int(color[i:i + 2], 16) + amount)) for i in (1, 3, 5))
+def tint(color, shift):
+    return tuple(max(0, min(255, int(color[i:i+2], 16) + shift)) for i in (1, 3, 5))
 
 
-def stencil(pen, x, y, label, color):
-    for letter in label:
-        for row, bits in enumerate(GLYPHS[letter]):
-            for col, bit in enumerate(bits):
-                if bit == "1":
-                    pen.point((x + col, y + row), fill=color)
-        x += 4
+def stamp(pen, x, y, rows, ink):
+    for j, row in enumerate(rows):
+        for i, mark in enumerate(row):
+            if mark == "#":
+                pen.point((x+i, y+j), fill=ink)
 
 
-def paint(shell, body, edge, yellow):
-    image = Image.new("RGBA", (64, 64))
-    pen = ImageDraw.Draw(image)
-    # Two adjacent 16x64 facet panels. Each model unit in height is two texels.
-    def band(low, high, color, striped=False):
-        top, end = 64 - round(high * 2), 64 - round(low * 2)
-        for y in range(top, end):
-            for x in range(32):
-                base = INK if striped and (x + y) % 12 < 5 else color
-                shine = 16 if y == top else -15 if y == end - 1 else 0
-                pen.point((x, y), fill=tint(base, shine + (x % 16) // 4 - 2))
+def groove(pen, y, shadow, lip):
+    pen.line((0, y, 31, y), fill=shadow)
+    pen.line((0, y+1, 31, y+1), fill=lip)
 
-    for y in range(64):
-        for x in range(32):
-            u = x % 16
-            mill = (x * 3 + y * 7 + (x * y) % 5) % 7 - 3
-            value = (8 - abs(u - 6)) + mill - (9 if u == 15 else 0)
-            pen.point((x, y), fill=tint(body, value))
-    if shell == "heavy_he_shell":
-        for low, high in [(0, 1), (2, 3.5), (4, 5.5)]:
-            band(low, high, BRASS)
-        band(12.5, 14.5, yellow)
-        band(15, 15.75, yellow)
-        band(21.5, 24, "#697079")
-        stencil(pen, 2, 41, "380", "#e0d7aa")
-        pen.line((19, 42, 27, 42), fill="#c1bd93")
-        pen.line((19, 44, 23, 44), fill="#b0ac87")
-    elif shell == "super_heavy_bomb":
-        band(5.5, 6.5, "#79828a")
-        band(13, 16, yellow, True)
-        band(21.5, 23.5, RED)
-        band(29, 31, "#939797")
-        stencil(pen, 2, 42, "500", "#b9c4bd")
-    elif shell == "fission_shell":
-        band(1.5, 3, "#80878a")
-        band(5, 7.5, yellow, True)
-        band(17.5, 20, yellow, True)
-        band(10, 14, INK)
-        for x in range(1, 32, 4):
-            pen.rectangle((x, 38, x + 1, 41), fill="#df6c22")
-            pen.line((x, 39, x, 40), fill="#ffdf77")
-        band(21, 22.5, "#81898c")
-        for y in (19, 59):
-            for x in (3, 12, 19, 28):
-                pen.rectangle((x, y, x + 1, y + 1), fill="#373b40")
-                pen.point((x, y), fill="#bec1b3")
-    else:
-        band(0, 4, INK)
-        band(5, 6.5, yellow)
-        band(11.5, 12.5, "#455665")
-        band(14, 16, yellow, True)
-        for low in (17.5, 21):
-            band(low, low + 1.5, "#277998")
-            pen.line((0, 63 - round(2 * low) - 1, 31, 63 - round(2 * low) - 1), fill="#91f5ff")
-        band(29, 31, RED)
-        band(31, 32, "#333946")
-        stencil(pen, 3, 43, "IV", "#435565")
-        pen.line((19, 43, 26, 43), fill="#6d7f8a")
-        pen.line((19, 45, 23, 45), fill="#6d7f8a")
 
-    # Octagonal shoulder lid and annular underside. The bore exposes the
-    # recessed socket/nozzle behind the perimeter when viewed from below.
-    for ox, oy, size, bore in [(32, 0, 32, False), (32, 48, 16, True)]:
-        for v in range(size):
-            for u in range(size):
-                dx, dz = (2 * (i + .5) / size - 1 for i in (u, v))
-                if abs(dx) + abs(dz) > 2 ** .5 or (bore and max(abs(dx), abs(dz)) < .49):
-                    continue
-                rim = max(abs(dx), abs(dz), (abs(dx) + abs(dz)) / 2 ** .5)
-                spin = (int(hypot(dx, dz) * 32) % 3 - 1) * 2
-                pen.point((ox + u, oy + v), fill=tint(body if not bore else edge,
-                          spin + (12 if rim > .91 else -5) - round(4 * dz)))
+def heavy(image, pen):
+    # A few discontinuous mill marks follow the horizontal grain.
+    rng = Random(380)
+    for _ in range(22):
+        x, y = rng.randrange(6, 26), rng.randrange(36, 55)
+        pen.line((x, y, x+rng.choice((1, 2, 3)), y), fill=tint("#acafa9", rng.choice((-13, -8, 9, 14))))
+    for x in range(0, 32, 3):
+        pen.point((x, 33), fill="#9f9c8f")
+        pen.point((x+1, 34), fill="#484941")
+    groove(pen, 60, "#a78243", "#e2bd76")
+    # Separate front elevation carries the cartridge label and the small case notch.
+    image.paste(image.crop((0, 35, 32, 64)), (32, 35))
+    pen.rectangle((43, 56, 52, 59), fill="#e7e3d5")
+    stamp(pen, 44, 56, (".#.", "###", "#.#"), "#73634f")
+    pen.line((48, 57, 51, 57), fill="#9c9381")
+    pen.line((48, 58, 50, 58), fill="#9c9381")
+    pen.rectangle((52, 52, 54, 53), fill="#51554f")
+    pen.line((52, 54, 54, 54), fill="#bdbdb1")
 
-    # 16px equipment tiles: fin/rail steel, terminal face, dark recess, fuze metal.
-    for x in range(16):
-        for y in range(16):
-            bevel = (13 if x in (1, 2) else -13 if x in (0, 14, 15) else 0)
-            pen.point((32 + x, 32 + y), fill=tint(edge, bevel + (x + 3 * y) % 5))
-            pen.point((48 + x, 32 + y), fill=tint("#383e44", bevel))
-            if x < 8:
-                pen.point((48 + x, 48 + y), fill=tint("#323a40", (x + y) % 4 - 2))
+
+def eagle(image, pen):
+    for y in (21, 24, 58, 61, 73, 80, 86):
+        groove(pen, y, "#292d33", "#555b61")
+    image.paste(image.crop((0, 19, 32, 81)), (32, 19))
+    # Winged skull stencil, cut through with the underlying gunmetal.
+    stamp(pen, 42, 35, ("....#####....", "...#######...", "#.#########.#", "###..###..###",
+                          ".##..###..##.", "...###.###...", "....#####....", "....#.#.#...."), "#e1e1d9")
+
+
+def hellbomb(image, pen):
+    # A single elevation wraps all four chamber walls. Rivets bracket inset panels.
+    for x in (15, 21, 27, 32):
+        pen.line((x, 25, x, 48), fill="#252b30")
+        pen.line((x+1, 26, x+1, 47), fill="#656c70")
+    for x in (18, 24, 30):
+        for y in (26, 46):
+            pen.point((x, y+1), fill="#252b30")
+            pen.point((x, y), fill="#979b93")
+    # One 15-texel facet. Three full stripe periods meet at every octagon edge.
+    for x in range(15):
+        for y in range(24):
+            if y == 0:
+                ink = "#30383c"
+            elif y < 4:
+                ink = "#f4c631" if (x+y) % 5 < 3 else "#303439"
+            elif y in (4, 23) or x in (0, 7, 14):
+                ink = "#686e70" if y == 4 or x == 0 else "#292f33"
+            elif x in (1, 8):
+                ink = "#5c6468"
             else:
-                pen.point((48 + x, 48 + y), fill=tint("#c79350", bevel + (y % 4) * 5))
-    # Edge flashes and discrete fasteners stay legible on the fin webs and rails.
-    pen.line((34, 34, 44, 34), fill=tint(edge, 24))
-    pen.line((34, 45, 44, 45), fill=tint(edge, -24))
-    for x, y in [(34, 33), (44, 33), (34, 46), (44, 46)]:
-        pen.point((x, y), fill="#b9c0ba")
-    pen.rectangle((50, 34, 61, 40), fill="#141d26")
-    pen.rectangle((51, 35, 60, 39), fill="#24515c")
-    pen.line((52, 38, 54, 36, 56, 38, 59, 36), fill="#89ffef")
-    for x in (51, 54, 57):
-        pen.rectangle((x, 43, x + 1, 44), fill="#efaf4e")
-    if shell in ("super_heavy_bomb", "fusion_shell"):
-        # A triangular web with a separately modelled sloping metal edge.
-        for y in range(16):
-            for x in range(16):
-                color = edge
-                if x >= 12:
-                    color = yellow if shell == "super_heavy_bomb" else RED
-                if y == x or x == 1:
-                    color = tint(color, 32)
-                pen.point((48 + x, 32 + y), fill=color if x <= y else (0, 0, 0, 0))
-    pen.line((57, 52, 62, 52), fill="#ecd096")
-    pen.line((59, 56, 60, 56), fill="#80512e")
+                ink = tint("#41494d", (x//2+y//3)%4)
+            pen.point((16+x, y), fill=ink)
+    for x in (19, 27):
+        for y in (7, 20):
+            pen.point((x,y+1), fill="#292d31")
+            pen.point((x,y), fill="#9b9f99")
+
+    groove(pen, 52, "#c09928", "#ffd950")
+    groove(pen, 59, "#666e70", "#a5aaab")
+
+    # Both sides of each flap use this 14x37 tile. The last six model units
+    # retreat toward the root. The narrow outer face ends at the bevel joint.
+    clear = (0, 0, 0, 0)
+    for row in range(37):
+        y = (36.5-row)/2
+        edge = min(14, 9 + 2*(y-.25)*tan(radians(22.5)))
+        for col in range(14):
+            color = "#42484d"
+            if col+1 > edge:
+                color = clear
+            elif col+1 >= edge-1:
+                color = "#ffcf31"
+            elif col+1 >= edge-2:
+                color = "#af8a26"
+            elif col in (1, 2):
+                color = ("#262c30", "#596066")[col-1]
+            elif row in (1, 2, 31) or (row == 15 and 3 <= col <= 9):
+                color = "#646b6d" if row in (2, 31) else "#2e3439"
+            elif row in (4, 13, 17, 29) and col in (3, 9):
+                color = "#969a90"
+            elif row in (0, 36):
+                color = "#d9b131"
+            pen.point((64+col, 34+row), fill=color)
+        pen.line((80, 34+row, 82, 34+row), fill="#f4c52c" if y >= 6 else clear)
+    # End grain for the two possible UV orientations on the underside.
+    for col in range(14):
+        color = "#e8b82d" if col < 9 else clear
+        pen.line((64+col, 73, 64+col, 75), fill=color)
+        pen.line((85, 48+col, 87, 48+col), fill=color)
+
+
+def shredder(image, pen):
+    for y in (40, 45, 60, 76, 86):
+        groove(pen, y, "#434b51", "#788288")
+    pen.line((11, 35, 20, 35), fill="#c6ceca")
+    pen.line((10, 57, 13, 57), fill="#beaa68")
+    pen.line((18, 57, 21, 57), fill="#beaa68")
+    stamp(pen, 12, 48, (".##..##.", ".##..##.", "..#..#..", "...##...",
+                          "...##...", "..####..", ".######."), "#baa663")
+
+
+def paint(shell):
+    colors = dict(zip(MATERIALS, PALETTES[shell]))
+    size = 64 if shell == "heavy_he_shell" else 128
+    baseline = 96 if shell in TALL_SHELLS else 64
+    image = Image.new("RGBA", (size, size), colors["recess"])
+    pen = ImageDraw.Draw(image)
+    for i, color in enumerate(PALETTES[shell]):
+        tile = size//8
+        u, v = size//2+(i % 4)*tile, (i // 4)*tile
+        for y in range(tile):
+            for x in range(tile):
+                pen.point((u+x, v+y), fill=tint(color, (x*8//tile//3)*2-y*8//tile//3))
+    for y in range(baseline):
+        level = (baseline-.5-y)/2
+        course = next((c for c in PROFILES[shell] if level < c[1]), PROFILES[shell][-1])
+        _, top, width, material = course
+        for x in range(48 if shell == "fission_shell" else 32):
+            # Broad facets of light, sparse grain and a single edge glint.
+            # Keep the contrast below the contrast of seams and insignia.
+            u = (x+.5-(24 if shell == "fission_shell" else 16)+width)/(2*width)
+            shine = 9 if .12 < u < .28 else -7 if u > .78 else 0
+            grain = ((x//3 + y*5 + x*y//7) % 5)-2
+            lip = 7 if 0 < top-level < .5 else 0
+            pen.point((x, y), fill=tint(colors[material], shine+grain+lip))
+    painters = {"heavy_he_shell": heavy, "super_heavy_bomb": eagle,
+                "fission_shell": hellbomb, "fusion_shell": shredder}
+    if shell == "cluster_bomb":
+        # Two long dispenser doors, with a recessed join and a single latch each.
+        pen.line((10, 45, 10, 32, 12, 30, 20, 30, 21, 31, 21, 45), fill="#31363b")
+        pen.line((15, 31, 15, 45), fill="#30353b")
+        for x in (12, 18):
+            pen.point((x, 43), fill="#89908b")
+        groove(pen, 49, "#30353b", "#4c5256")
+    elif shell == "airburst_shell":
+        rng = Random(110)
+        for _ in range(35):
+            x, y = rng.randrange(8, 24), rng.randrange(36, 55)
+            pen.line((x, y, x+rng.randrange(1, 5), y), fill=tint("#a7aaa6", rng.choice((-11, 8, 12))))
+        pen.line((8, 43, 24, 43), fill="#626660")
+        stamp(pen, 10, 45, ("#.##.##", "#.#.#.#", "#.##.##"), "#575c58")
+        groove(pen, 60, "#957140", "#dfba74")
+        for x in range(0, 32, 3):
+            pen.point((x, 33), fill="#b5a180")
+            pen.point((x+1, 34), fill="#494a44")
+    elif shell == "railcannon_apfsds":
+        pen.line((14, 13, 14, 26), fill="#d4dddd")
+        pen.line((14, 36, 14, 59), fill="#98a2aa")
+    else:
+        painters[shell](image, pen)
+    return image
+
+
+def paint_slopes(shell):
+    size = 128 if shell == "fission_shell" else 64
+    image = Image.new("RGBA", (size, size))
+    if shell == "fission_shell":
+        # True trapezoids carry their own outline. UVs select opaque steel on each facet.
+        pen = ImageDraw.Draw(image)
+        for y in range(23):
+            for x in range(18):
+                pen.point((x,y), fill=tint("#62696c", (x//2+y//2)%5 + (8 if y in (2,19) else 0)))
+        for y in range(29,127):
+            for x in range(15,113):
+                dx, dz = abs(x+.5-64), abs(y+.5-78)
+                depth = 48-max(dx,dz,(dx+dz)/sqrt(2))
+                shade = 15 if int(depth) in (0,3,12) else -18 if int(depth) in (1,4,13) else (x//3+y//2)%5
+                pen.point((x,y), fill=tint("#63696c", shade))
+        return image
+    color = PALETTES[shell][MATERIALS.index("nose")]
+    for _, _, _, width, top, length, (u, v, U, V) in slope_courses(shell):
+        for y in range(v, ceil(V)):
+            # Keep every texel touched by the mathematical face, including both ridges.
+            bottom = min(1, (y+1-v)/(V-v))
+            inset = (U-u)*(1-top/width)*(1-bottom)/2
+            for x in range(u, ceil(U)):
+                if x+1 <= u+inset or x >= U-inset:
+                    continue
+                across = (x+.5-u)/(U-u)
+                i, j = int(across*width*2), int((y+.5-v)/(V-v)*length*2)
+                grain = ((i//2+j*3+i*j//5) % 5)-2
+                shine = 5 if .2 < across < .36 else -5 if across > .76 else 0
+                image.putpixel((x, y), (*tint(color, grain+shine), 255))
     return image
 
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, palette in PALETTES.items():
-        paint(name, *palette).save(OUT / f"{name}.png")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--shell", choices=PROFILES)
+    only = parser.parse_args().shell
+    for name in ([only] if only else PROFILES):
+        paint(name).save(OUT / f"{name}.png")
+        paint_slopes(name).save(OUT / f"{name}_slope.png")

@@ -17,6 +17,9 @@ import com.aeroseira.cbcstratagems.stratagem.StratagemTerminalAction;
 import com.aeroseira.cbcstratagems.stratagem.StratagemTerminalEntry;
 import com.aeroseira.cbcstratagems.stratagem.StratagemTrajectoryMode;
 import com.aeroseira.cbcstratagems.stratagem.StratagemTrajectorySpec;
+import com.aeroseira.cbcstratagems.stratagem.StratagemTransfer;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -49,15 +52,24 @@ public final class StratagemTerminalScreen extends StratagemScreen {
     private final List<StratagemTerminalEntry> entries;
     private final boolean canCustomize;
     private final EnumMap<StratagemTerminalAction, Button> actionButtons = new EnumMap<>(StratagemTerminalAction.class);
+    private Button exportButton;
+    private int separatorY;
+    private Component banner;
+    private boolean bannerError;
     private ResourceLocation selectedId;
     private int listScroll;
     private int detailScroll;
 
     public StratagemTerminalScreen(List<StratagemTerminalEntry> entries, boolean canCustomize) {
+        this(entries, canCustomize, lastSelectedId, null);
+    }
+
+    StratagemTerminalScreen(List<StratagemTerminalEntry> entries, boolean canCustomize, ResourceLocation selection, Component banner) {
         super(Component.translatable("screen.cbc_stratagems.terminal.title"));
         this.entries = List.copyOf(entries);
         this.canCustomize = canCustomize;
-        this.selectedId = lastSelectedId;
+        this.selectedId = selection;
+        this.banner = banner;
         if (selectedEntry() == null && !this.entries.isEmpty()) {
             this.selectedId = this.entries.getFirst().id();
         }
@@ -68,15 +80,65 @@ public final class StratagemTerminalScreen extends StratagemScreen {
         clearWidgets();
         actionButtons.clear();
         Layout layout = layout();
-        int y = layout.top() + 8;
+        if (selectedEntry() != null) {
+            int row = entries.indexOf(selectedEntry()) * ROW_HEIGHT;
+            int visible = layout.bottom() - layout.top() - 24;
+            listScroll = Mth.clamp(listScroll, Math.max(0, row + ROW_HEIGHT - visible), row);
+            lastSelectedId = selectedId;
+        }
+        int y = layout.top() + 4;
+        int step = Math.min(ACTION_HEIGHT + ACTION_GAP, (layout.bottom() - y - 8) / 9);
+        int buttonHeight = Math.min(ACTION_HEIGHT, step - 2);
         for (StratagemTerminalAction action : StratagemTerminalAction.values()) {
             Button button = Button.builder(actionLabel(action), pressed -> handleAction(action))
-                    .bounds(layout.actionX(), y, ACTION_WIDTH, ACTION_HEIGHT)
+                    .bounds(layout.actionX(), y, ACTION_WIDTH, buttonHeight)
                     .build();
             actionButtons.put(action, addRenderableWidget(button));
-            y += ACTION_HEIGHT + ACTION_GAP;
+            y += step;
         }
+        separatorY = y + 1;
+        y += 5;
+        exportButton = transferButton("export", y, buttonHeight, () -> export(false));
+        transferButton("export_all", y + step, buttonHeight, () -> export(true)).active =
+                entries.stream().anyMatch(StratagemTerminalEntry::custom);
+        transferButton("import", y + step * 2, buttonHeight, () -> minecraft.setScreen(new StratagemImportScreen())).active = canCustomize;
+        transferButton("open_folder", y + step * 3, buttonHeight, () -> {
+            try {
+                StratagemImportScreen.openFolder();
+            } catch (IOException | RuntimeException exception) {
+                fileError(exception);
+            }
+        });
         updateButtonStates();
+    }
+
+    private Button transferButton(String key, int y, int height, Runnable action) {
+        return addRenderableWidget(Button.builder(Component.translatable("screen.cbc_stratagems.terminal." + key), b -> action.run())
+                .bounds(layout().actionX(), y, ACTION_WIDTH, height).build());
+    }
+
+    private void export(boolean all) {
+        try {
+            Path directory = StratagemImportScreen.directory();
+            if (all) {
+                int count = StratagemTransfer.exportAllCustom(directory, entries).size();
+                banner = Component.translatable("screen.cbc_stratagems.terminal.exported_all", count);
+            } else {
+                var definition = selectedEntry().definition().definition();
+                var file = StratagemTransfer.exportDefinition(directory, definition);
+                minecraft.keyboardHandler.setClipboard(StratagemTransfer.encode(definition));
+                banner = Component.translatable("screen.cbc_stratagems.terminal.exported", StratagemTransfer.relativeName(directory, file));
+            }
+            bannerError = false;
+        } catch (IOException | RuntimeException exception) {
+            fileError(exception);
+        }
+    }
+
+    private void fileError(Exception exception) {
+        CBCStratagems.LOGGER.warn("Stratagem export directory operation failed", exception);
+        banner = Component.translatable("message.cbc_stratagems.import.io", exception.toString());
+        bannerError = true;
     }
 
     @Override
@@ -89,8 +151,17 @@ public final class StratagemTerminalScreen extends StratagemScreen {
         graphics.fill(layout.detailX(), layout.top(), layout.detailX() + layout.detailWidth(), layout.bottom(), theme.panel());
         graphics.fill(layout.actionX() - 6, layout.top(), this.width - MARGIN, layout.bottom(), theme.panel());
 
+        graphics.fill(layout.actionX(), separatorY, layout.actionX() + ACTION_WIDTH, separatorY + 1, theme.muted());
         renderList(graphics, layout, theme, mouseX, mouseY);
         renderDetails(graphics, layout, theme);
+        if (banner != null) {
+            int x = layout.detailX(), y = layout.bottom() - 18;
+            graphics.fill(x, y, x + layout.detailWidth(), layout.bottom(), theme.selected());
+            drawClipped(graphics, banner, x + 4, y + 5, layout.detailWidth() - 8, bannerError ? theme.danger() : theme.text());
+            if (mouseX >= x && mouseX < x + layout.detailWidth() && mouseY >= y && mouseY < layout.bottom()) {
+                graphics.renderTooltip(font, font.split(banner, Math.min(300, width - 30)), mouseX, mouseY);
+            }
+        }
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 
@@ -127,7 +198,7 @@ public final class StratagemTerminalScreen extends StratagemScreen {
         }
         if (mouseX >= layout.detailX() && mouseX < layout.detailX() + layout.detailWidth() && mouseY >= layout.top() + 60 && mouseY < layout.bottom()) {
             List<DetailLine> lines = detailLines(selectedEntry());
-            int contentHeight = layout.bottom() - (layout.top() + 60) - 8;
+            int contentHeight = layout.bottom() - (layout.top() + 60) - (banner == null ? 8 : 20);
             detailScroll = Mth.clamp(detailScroll - (int)(scrollY * LINE_HEIGHT * 2), 0, Math.max(0, lines.size() * LINE_HEIGHT - contentHeight));
             return true;
         }
@@ -198,7 +269,7 @@ public final class StratagemTerminalScreen extends StratagemScreen {
 
         List<DetailLine> lines = detailLines(entry);
         int contentTop = y + 60;
-        int contentBottom = layout.bottom() - 8;
+        int contentBottom = layout.bottom() - (banner == null ? 8 : 20);
         detailScroll = Mth.clamp(detailScroll, 0, Math.max(0, lines.size() * LINE_HEIGHT - (contentBottom - contentTop)));
 
         graphics.enableScissor(x, contentTop, x + width, contentBottom);
@@ -259,7 +330,13 @@ public final class StratagemTerminalScreen extends StratagemScreen {
         lines.add(new DetailLine(Component.translatable("screen.cbc_stratagems.fire_plan.projectile", projectile.id().toString(), projectile.count()), 16, theme.text()));
         projectile.fuze().ifPresent(fuze -> lines.add(new DetailLine(Component.translatable("screen.cbc_stratagems.fire_plan.fuze", fuze.id().toString()), 24, theme.muted())));
         projectile.tracer().ifPresent(tracer -> lines.add(new DetailLine(Component.translatable("screen.cbc_stratagems.fire_plan.tracer", tracer.id().toString()), 24, theme.muted())));
-        projectile.fluid().ifPresent(fluid -> lines.add(new DetailLine(Component.translatable("screen.cbc_stratagems.fire_plan.fluid", fluid.id().toString(), fluid.amount()), 24, theme.muted())));
+        projectile.fluid().ifPresent(fluid -> {
+            lines.add(new DetailLine(Component.translatable("screen.cbc_stratagems.fire_plan.fluid", fluid.id().toString(), fluid.amount()), 24, theme.muted()));
+            if (fluid.potion().isPresent() || fluid.bottleType().isPresent()) {
+                lines.add(new DetailLine(Component.translatable("screen.cbc_stratagems.fire_plan.potion",
+                        PotionLabels.name(fluid.potion().orElse(null)), PotionLabels.bottle(fluid.bottleType().orElse(null))), 32, theme.muted()));
+            }
+        });
     }
 
     private void addTargeting(List<DetailLine> lines, StratagemTargetingSpec targeting, ScreenTheme theme) {
@@ -349,6 +426,14 @@ public final class StratagemTerminalScreen extends StratagemScreen {
             }
             return;
         }
+        if (action == StratagemTerminalAction.DISABLE && selectedEntry().disabled()) {
+            var conflict = StratagemEditorScreen.commandConflictId(selectedId, selectedEntry().definition().command());
+            if (conflict != null) {
+                banner = Component.translatable("screen.cbc_stratagems.editor.command_conflict_with", conflict.toString());
+                bannerError = true;
+                return;
+            }
+        }
         sendAction(action);
     }
 
@@ -366,6 +451,7 @@ public final class StratagemTerminalScreen extends StratagemScreen {
     }
 
     private void updateButtonStates() {
+        exportButton.active = selectedEntry() != null;
         actionButtons.forEach((action, button) -> {
             button.active = actionEnabled(action);
             button.setMessage(actionLabel(action));
@@ -427,10 +513,10 @@ public final class StratagemTerminalScreen extends StratagemScreen {
     private Layout layout() {
         int top = 30;
         int bottom = this.height - MARGIN;
-        int listWidth = Math.min(LIST_WIDTH, Math.max(150, this.width / 4));
+        int listWidth = Math.min(LIST_WIDTH, Math.max(78, this.width / 4));
         int actionX = this.width - MARGIN - ACTION_WIDTH - 8;
         int detailX = MARGIN + listWidth + 8;
-        int detailWidth = Math.max(120, actionX - detailX - 8);
+        int detailWidth = Math.max(30, actionX - detailX - 8);
         return new Layout(top, bottom, listWidth, detailX, detailWidth, actionX);
     }
 

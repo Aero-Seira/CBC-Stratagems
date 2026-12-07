@@ -9,5 +9,8 @@
     "fuze": {
       "parent": "cbc_stratagems:block/fusion_shell/head_fuze"
     }
+  },
+  "transform": {
+    "translation": [0, 0, 0]
   }
 }

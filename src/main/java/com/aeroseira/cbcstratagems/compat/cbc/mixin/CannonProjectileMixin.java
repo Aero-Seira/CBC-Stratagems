@@ -1,5 +1,6 @@
 package com.aeroseira.cbcstratagems.compat.cbc.mixin;
 
+import com.aeroseira.cbcstratagems.stratagem.ProjectileAudio;
 import com.aeroseira.cbcstratagems.compat.cbc.CbcBlockImpactPacket;
 import com.aeroseira.cbcstratagems.compat.cbc.CbcLaunchModifiers;
 import com.aeroseira.cbcstratagems.stratagem.StratagemImpactEffect;
@@ -7,14 +8,17 @@ import com.aeroseira.cbcstratagems.stratagem.StratagemLaunchSpec;
 import com.aeroseira.cbcstratagems.stratagem.StratagemMotionMode;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.phys.Vec3;
@@ -29,6 +33,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import rbasamoyai.createbigcannons.munitions.AbstractCannonProjectile;
 import rbasamoyai.createbigcannons.munitions.config.components.BallisticPropertiesComponent;
+import rbasamoyai.createbigcannons.network.CBCNeoForgePacket;
 import rbasamoyai.createbigcannons.network.ClientboundPlayBlockHitEffectPacket;
 import rbasamoyai.createbigcannons.network.RootPacket;
 
@@ -42,6 +47,12 @@ abstract class CannonProjectileMixin extends Projectile implements CbcLaunchModi
     @Unique private static final String cbcStratagems$ballisticsTag = "cbc_stratagems:ballistics";
     @Shadow public abstract void setProjectileMass(float mass);
     @Shadow public abstract float getProjectileMass();
+    @Shadow protected abstract Vec3 getForces(Vec3 position, Vec3 velocity);
+
+    @Override
+    public Vec3 cbcStratagems$forces(Vec3 position, Vec3 velocity) {
+        return getForces(position, velocity);
+    }
 
     @Unique private static final String cbcStratagems$tag = "cbc_stratagems:launch_flags";
     @Unique private static final int GLIDE = 1, HIDE_SMOKE = 2, NO_RICOCHET = 4, SPARKS = 8, NO_EFFECT = 16;
@@ -58,6 +69,7 @@ abstract class CannonProjectileMixin extends Projectile implements CbcLaunchModi
 
     @Override
     public void cbcStratagems$apply(StratagemLaunchSpec launch) {
+        ProjectileAudio.configure(this, launch);
         int flags = switch (launch.impactEffect()) {
             case DEFAULT -> 0;
             case NONE -> NO_EFFECT;
@@ -151,13 +163,30 @@ abstract class CannonProjectileMixin extends Projectile implements CbcLaunchModi
         if (cbcStratagems$glides()) cir.setReturnValue(Vec3.ZERO);
     }
 
+    @org.spongepowered.asm.mixin.injection.ModifyArg(method = "clipAndDamage", index = 2, at = @At(value = "INVOKE",
+            target = "Lrbasamoyai/createbigcannons/munitions/AbstractCannonProjectile;calculateBlockPenetration(Lrbasamoyai/createbigcannons/munitions/ProjectileContext;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/phys/BlockHitResult;)Lrbasamoyai/createbigcannons/munitions/AbstractCannonProjectile$ImpactResult;"))
+    private net.minecraft.world.phys.BlockHitResult cbcStratagems$contactBlock(net.minecraft.world.phys.BlockHitResult hit) {
+        ProjectileAudio.contact(this, hit.getLocation());
+        return hit;
+    }
+
+    @org.spongepowered.asm.mixin.injection.ModifyArg(method = "clipAndDamage", index = 0, at = @At(value = "INVOKE",
+            target = "Lrbasamoyai/createbigcannons/munitions/AbstractCannonProjectile;onHitEntity(Lnet/minecraft/world/entity/Entity;Lrbasamoyai/createbigcannons/munitions/ProjectileContext;)Z"))
+    private Entity cbcStratagems$contactEntity(Entity target) {
+        ProjectileAudio.contact(this, target.getBoundingBox().getCenter());
+        return target;
+    }
+
     @WrapWithCondition(method = "clipAndDamage", at = @At(value = "INVOKE",
             target = "Lrbasamoyai/createbigcannons/multiloader/NetworkPlatform;sendToClientTracking(Lrbasamoyai/createbigcannons/network/RootPacket;Lnet/minecraft/world/entity/Entity;)V"))
     private boolean cbcStratagems$sendImpact(RootPacket packet, Entity tracked) {
+        if (!(packet instanceof ClientboundPlayBlockHitEffectPacket hit)
+                || hit.blockState().getBlock() instanceof LiquidBlock || !(tracked.level() instanceof ServerLevel level)) return true;
+        // clipAndDamage sends before the entity moves. The hit can already be in another player's view.
+        var chunk = new ChunkPos(BlockPos.containing(hit.x(), hit.y(), hit.z()));
         var effect = cbcStratagems$impactEffect();
-        if (effect == StratagemImpactEffect.DEFAULT || !(packet instanceof ClientboundPlayBlockHitEffectPacket hit)
-                || hit.blockState().getBlock() instanceof LiquidBlock) return true;
-        PacketDistributor.sendToPlayersTrackingEntity(tracked, new CbcBlockImpactPacket(hit, effect));
+        PacketDistributor.sendToPlayersTrackingChunk(level, chunk, effect == StratagemImpactEffect.DEFAULT
+                ? new CBCNeoForgePacket(hit) : new CbcBlockImpactPacket(hit, effect));
         return false;
     }
 }

@@ -1,5 +1,6 @@
 package com.aeroseira.cbcstratagems.destruction;
 
+import com.aeroseira.cbcstratagems.registry.ModConfigs;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import javax.annotation.Nullable;
 import net.minecraft.world.damagesource.DamageSource;
@@ -15,16 +16,18 @@ final class BlastExposure {
     private final DamageSource damage;
     private final BlastSight sight;
     @Nullable private final Entity direct;
-    private final double outerRadius, peak;
+    private final double outerRadius, coreRadius;
+    private final ModConfigs.DamageCurve curve;
     private final IntOpenHashSet hit = new IntOpenHashSet();
 
-    BlastExposure(BlastBlocks blocks, Vec3 center, double outerRadius, double peak,
+    BlastExposure(BlastBlocks blocks, Vec3 center, double outerRadius, double coreRadius, ModConfigs.DamageCurve curve,
             @Nullable Entity direct, @Nullable Entity owner) {
         this.blocks = blocks;
         this.center = center;
         this.sight = new BlastSight(blocks, center);
         this.outerRadius = outerRadius;
-        this.peak = peak;
+        this.coreRadius = coreRadius;
+        this.curve = curve;
         this.direct = direct;
         this.damage = blocks.level.damageSources().explosion(direct, owner);
     }
@@ -41,7 +44,7 @@ final class BlastExposure {
             hit.add(entity.getId());
             double falloff = 1 - distance / outerRadius;
             double exposure = .3 + .7 * sight.blastExposure(box);
-            entity.hurt(damage, (float) (peak * falloff * falloff * exposure * blocks.powerMultiplier));
+            entity.hurt(damage, (float) (curve.at(distance, outerRadius, coreRadius) * exposure * blocks.powerMultiplier));
             if (entity instanceof Player player && player.getAbilities().flying && player.getAbilities().instabuild) continue;
             Vec3 away = new Vec3(offset.x, 0, offset.z).normalize();
             double impulse = falloff * exposure * blocks.powerMultiplier;

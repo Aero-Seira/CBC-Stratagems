@@ -1,7 +1,9 @@
 {
   "replace": false,
   "values": [
+    "cbc_stratagems:railcannon",
     "cbc_stratagems:strike_emp",
-    "cbc_stratagems:strike_shock"
+    "cbc_stratagems:strike_shock",
+    "cbc_stratagems:strafe"
   ]
 }

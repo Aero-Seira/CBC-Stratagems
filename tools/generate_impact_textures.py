@@ -85,6 +85,9 @@ def optics(name, size):
     }[name]
     for y in range(size):
         for x in range(size):
+            if name == 'glare_warm' and x in (size//2-1, size//2) and y in (size//2-1, size//2):
+                yield (255, 255, 255, 255)
+                continue
             u,v = (2*x+1)/size-1, (2*y+1)/size-1
             r = math.hypot(u,v)
             bloom = math.exp(-5.8*r*r)

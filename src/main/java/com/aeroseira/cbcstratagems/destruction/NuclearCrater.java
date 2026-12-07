@@ -202,7 +202,7 @@ final class NuclearCrater {
             }
             int x = active.x + (cursor & 3), z = active.z + (cursor >> 2);
             var chunk = view.chunk(x, z);
-            if (chunk == null || !blocks.hasLoadedNeighbors(x, z)) {
+            if (chunk == null || blocks.protectedChunk(x, z) || !blocks.hasLoadedNeighbors(x, z)) {
                 nextColumn();
                 continue;
             }

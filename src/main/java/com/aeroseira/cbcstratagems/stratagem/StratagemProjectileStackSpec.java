@@ -3,6 +3,7 @@ package com.aeroseira.cbcstratagems.stratagem;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.netty.buffer.ByteBuf;
+import java.util.List;
 import java.util.Optional;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -75,10 +76,19 @@ public record StratagemProjectileStackSpec(
         );
     }
 
-    public record FluidSpec(ResourceLocation id, int amount) {
+    public record FluidSpec(ResourceLocation id, int amount, Optional<ResourceLocation> potion, Optional<String> bottleType) {
+        public static final String DEFAULT_BOTTLE_TYPE = "regular";
+        public static final List<String> BOTTLE_TYPES = List.of(DEFAULT_BOTTLE_TYPE, "splash", "lingering");
+
+        public FluidSpec(ResourceLocation id, int amount) {
+            this(id, amount, Optional.empty(), Optional.empty());
+        }
+
         public static final Codec<FluidSpec> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 ResourceLocation.CODEC.fieldOf("id").forGetter(FluidSpec::id),
-                Codec.INT.fieldOf("amount").forGetter(FluidSpec::amount)
+                Codec.INT.fieldOf("amount").forGetter(FluidSpec::amount),
+                ResourceLocation.CODEC.optionalFieldOf("potion").forGetter(FluidSpec::potion),
+                Codec.STRING.optionalFieldOf("bottle_type").forGetter(FluidSpec::bottleType)
         ).apply(instance, FluidSpec::new));
 
         public static final StreamCodec<RegistryFriendlyByteBuf, FluidSpec> STREAM_CODEC = StreamCodec.composite(
@@ -86,6 +96,10 @@ public record StratagemProjectileStackSpec(
                 FluidSpec::id,
                 ByteBufCodecs.VAR_INT,
                 FluidSpec::amount,
+                ByteBufCodecs.optional(ResourceLocation.STREAM_CODEC),
+                FluidSpec::potion,
+                ByteBufCodecs.optional(ByteBufCodecs.STRING_UTF8),
+                FluidSpec::bottleType,
                 FluidSpec::new
         );
     }

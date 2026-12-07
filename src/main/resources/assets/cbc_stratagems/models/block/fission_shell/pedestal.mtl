@@ -1,0 +1,6 @@
+newmtl casing
+Kd 1 1 1
+map_Kd cbc_stratagems:block/fission_shell
+newmtl steel
+Kd 1 1 1
+map_Kd cbc_stratagems:block/fission_shell_slope

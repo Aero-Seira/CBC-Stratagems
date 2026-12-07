@@ -35,7 +35,7 @@ public final class SurfaceWave {
 
     private final BlastBlocks blocks;
     private final Vec3 center;
-    private final double radius, inner, outer;
+    private final double radius, waveOuter, inner, outer;
     private final int lastZ;
     private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
     private int z, x, lastX, y, bottom;
@@ -45,13 +45,14 @@ public final class SurfaceWave {
     private boolean scanning, done;
     private double horizontalSqr;
 
-    SurfaceWave(CanopySweep canopy, Vec3 center, double radius, double inner, double outer, long seed) {
+    SurfaceWave(CanopySweep canopy, Vec3 center, double radius, double waveOuter, double inner, double outer, long seed) {
         this.ignition = canopy.terrain;
         this.canopy = canopy;
         this.seed = seed;
         this.blocks = ignition.blocks;
         this.center = center;
         this.radius = radius;
+        this.waveOuter = waveOuter;
         this.inner = inner;
         this.outer = outer;
         this.z = Mth.ceil(center.z - .5 - outer);
@@ -138,7 +139,8 @@ public final class SurfaceWave {
         BlockState state = chunk.getBlockState(pos);
         if (state.isAir()) return false;
         if (naturalTerrain(state)) {
-            bottom = Math.max(bottom, y - 2);
+            // A CBC-weathered roof can now be stone. Only original ground bounds the lower cap.
+            if (naturalTerrain(ignition.getBlockState(pos))) bottom = Math.max(bottom, y - 2);
             return false;
         }
         double dy = y + .5 - center.y;
@@ -163,13 +165,15 @@ public final class SurfaceWave {
     }
 
     private boolean conventionalContact(BlockState state, double distance, float resistance, boolean foliage) {
-        double u = (foliage ? Math.sqrt(horizontalSqr) : distance) / radius;
+        double dist = foliage ? Math.sqrt(horizontalSqr) : distance;
+        double span = Math.max(1e-6, waveOuter - radius);
+        double band = (dist - radius) / span;
         double chance;
         if (fragile(state)) {
-            double t = Mth.clamp((u - 1.25) / .75, 0, 1);
+            double t = Mth.clamp((band - .65) / .35, 0, 1);
             chance = 1 - t * t * (3 - 2 * t);
-        } else if (u < 1.45 && weakStructure(state, resistance)) {
-            chance = .9 * (1.45 - u) / .45;
+        } else if (band < .65 && weakStructure(state, resistance)) {
+            chance = .9 * (1 - band / .65);
         } else return false;
         if (!foliage) return blocks.random.nextDouble() < chance;
         long hash = Mth.getSeed(x >> 2, 0, z >> 2) ^ seed;

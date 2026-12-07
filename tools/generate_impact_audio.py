@@ -1,14 +1,20 @@
 """Synthesize the impact voices on a mono timeline. SPDX-License-Identifier: MIT"""
 from array import array
 import math
+import os
+import subprocess
 from pathlib import Path
 import random
+import shutil
 import tempfile
+import argparse
 
+from audio_foley import Foley, RATE
+from build_audio_override_pack import ASSETS as PACK_ASSETS, ROOT, TEMPLATE, convert, ffmpeg, peak_db
 from impact_vorbis import write, read_master, fourier_transform
 
-RATE = 44100
-ASSETS = Path(__file__).resolve().parents[1] / 'src/main/resources/assets/cbc_stratagems/sounds'
+ASSETS = ROOT / "src/main/resources" / PACK_ASSETS / "sounds"
+PACK_SOUNDS = TEMPLATE / PACK_ASSETS / "sounds"
 
 
 def decay(t, tau):
@@ -87,20 +93,6 @@ def heavy(t):
     mid = .88 * boom + .55 * snap + .34 * tail
     high = .46 * boom + .95 * snap + .16 * tail
     air = .18 * boom + 1.00 * snap + .06 * tail
-    return low, body, mid, high, air
-
-
-def super_heavy(t):
-    # Massive 500kg thermobaric strike: violent detonation -> roaring fire-blast -> rolling shock tail.
-    snap = swell(t, .002, .15)
-    strike = 1.38 * swell(t, .0035, .52)
-    fuel = .76 * swell(t, .04, 1.38)
-    rumble = .42 * swell(t, .14, 2.55)
-    low = strike + .80 * fuel + rumble
-    body = strike + .35 * snap + .92 * fuel + .80 * rumble
-    mid = .95 * strike + .72 * snap + .88 * fuel + .50 * rumble
-    high = .72 * strike + 1.08 * snap + .82 * fuel + .32 * rumble
-    air = .44 * strike + 1.18 * snap + .66 * fuel + .18 * rumble
     return low, body, mid, high, air
 
 
@@ -319,15 +311,12 @@ def check_thunder(name, pcm):
 
 
 def export(stage,name,pcm,db,limits=None):
-    compression = {'heavy': 2.1, 'super_heavy': 2.55}.get(name)
-    if compression:
-        # Warm bus saturation keeps chest-thumping low-end dense while letting high-end crackle cut through.
-        drive = compression/max(map(abs,pcm))
-        pcm = array('f',(math.tanh(drive*v) for v in pcm))
-    nuclear = name in ('fission', 'fusion')
+    if name == 'heavy':
+        drive = 2.1 / max(map(abs, pcm))
+        pcm = array('f', (math.tanh(drive * v) for v in pcm))
+    nuclear = name == 'fusion'
     if nuclear:
-        front, release, drive = (.14, 4., .96) if name == 'fission' else (.18, 4.5, 1.)
-        pcm = master_thunder(pcm, front, release, drive)
+        pcm = master_thunder(pcm, .18, 4.5, 1.)
     reference_peak = true_peak(pcm) if nuclear else max(map(abs, pcm))
     gain = 10**(db/20) / reference_peak
     for i in range(len(pcm)):
@@ -367,26 +356,200 @@ def export(stage,name,pcm,db,limits=None):
     return energy[-2:]
 
 
-if __name__ == '__main__':
-    ASSETS.mkdir(exist_ok=True, parents=True)
+def cluster(f):
+    f.metal(0, .85, [(207, .071, .8), (494, .039, .42), (1593, .017, .19)])
+    f.noise(.006, .32, 2180, .62, 1.55, .003, .26)
+    for i in range(6):
+        f.click(.035 + i * .023, .45 - .045 * i, 2020 + 310 * i)
+
+
+def bomblet(f):
+    f.noise(0, .062, 2890, .65, 2.4, .001, .056)
+    f.noise(.003, .21, 510, .68, 2.6, .002, .19)
+    f.sweep(.003, .13, 184, 74, .67, .002, .11)
+    f.noise(.05, .40, 176, .72, .81, .014, .36)
+
+
+def airburst(f):
+    f.noise(0, .18, 3200, .59, 2.1, .001, .16)
+    f.metal(0, .68, [(319, .072, .9), (1573, .028, .56), (4103, .013, .32)])
+    f.noise(.06, .88, 1860, .8, .91, .065, .61, flutter=39)
+    for i in range(5):
+        f.sweep(.08 + .057 * i, .23, 4200 - i * 270, 740 - i * 78, .14, .009, .13)
+
+
+def rail_impact(f):
+    f.sweep(0, .043, 4100, 220, .93, .001, .007)
+    f.noise(.011, .105, 3700, .65, 2.3, .001, .09)
+    f.metal(.026, .88, [(131, .20, .74), (696, .11, .49), (1388, .065, .39)])
+    f.sweep(.045, .66, 104, 43, .85, .012, .51)
+    f.noise(.06, 1.72, 115, .64, 3.9, .030, 1.44)
+
+
+def eagle(f):
+    # Approaching turbine partials cross the listener ahead of the wake.
+    f.sweep(0, 1.28, 2170, 1530, .31, .89, .28)
+    f.sweep(.76, .61, 1540, 630, .43, .26, .25, square=.23)
+    f.noise(0, 1.37, 2030, .80, 1.64, .97, .34)
+    f.noise(.42, 1.35, 730, .68, 2.37, .60, .67)
+    f.noise(.83, 1.37, 204, .66, 3.3, .21, 1.07)
+
+
+def orbital(f):
+    # A muffled direct thump followed by two diffuse atmospheric reflections.
+    for onset, gain in [(0, 1), (.17, .34), (.38, .17)]:
+        f.sweep(onset, .35, 124, 47, .73 * gain, .012, .31)
+        f.noise(onset, .48, 370, .71, 2.6 * gain, .009, .44)
+    f.noise(.08, 1.12, 137, .79, 2.1, .063, .96)
+
+
+def rail_fire(f):
+    f.sweep(0, .094, 2650, 460, .63, .002, .057, square=.65)
+    f.noise(.004, .14, 2350, .75, 1.7, .002, .12)
+    f.sweep(.11, .50, 143, 56, .56, .018, .43)
+    f.noise(.12, .98, 220, .65, 2.9, .038, .84)
+
+
+def export_tactical(stage):
+    for name, score in [
+        ('impact_cluster', cluster), ('impact_cluster_bomblet', bomblet),
+        ('impact_airburst', airburst), ('impact_railcannon', rail_impact),
+        ('eagle_flyby', eagle), ('orbital_fire', orbital), ('railcannon_fire', rail_fire),
+    ]:
+        cue = Foley(name)
+        score(cue)
+        write(stage / f'{name}.ogg', cue.master(-5 if score == bomblet else -3.5), RATE)
+
+
+def decode(path, filters=None, *, rate=RATE):
+    import numpy as np
+    args = ["-af", filters] if filters else []
+    data = subprocess.check_output([
+        os.environ.get("FFMPEG", "ffmpeg"), "-nostdin", "-v", "error", "-xerror",
+        "-i", str(path), *args, "-ac", "1", "-ar", str(rate), "-f", "f32le", "-",
+    ])
+    return np.frombuffer(data, dtype="<f4").astype(float)
+
+
+def nuclear(folder, fusion):
+    import numpy as np
+    roles = ("", "_close", "_low", "_tail", "_echo")
+    if fusion:
+        variants = (4, 3, 2, 4, 2)
+        gains = (1., .49, .66, .46, .29)
+        delays = (0, 0, .14, .68, 1.60)
+        speed, duration, drive = .84, 19.9, 1.62
+        cutoff, fade_in, bed_db = 170, .15, -11
+        name = "fusion"
+    else:
+        variants = (1, 1, 1, 1, 1)
+        gains = (1., .507, .440, .304, .231)
+        delays = (0, 0, .10, .55, 1.30)
+        speed, duration, drive = 1., 15.862653, 1.45
+        cutoff, fade_in, bed_db = 190, .12, -12
+        name = "fission"
+
+    filters = f"aresample={RATE},asetrate={round(RATE * speed)},aresample={RATE}"
+    if fusion:
+        filters += ",highshelf=f=960:g=-2.5,bass=f=100:g=1.2,lowpass=f=6000"
+    mix = np.zeros(round(duration * RATE))
+    for role, variant, gain, delay in zip(roles, variants, gains, delays):
+        prefix = "sfx_hellbomb_pack_blast" + role
+        matches = list((folder / "blast" / prefix).glob(f"{prefix}_{variant}_*.ogg"))
+        if len(matches) != 1:
+            raise ValueError(f"Expected one {prefix} variant {variant} under {folder / 'blast'}")
+        start = round(delay * RATE)
+        layer = decode(matches[0], filters)[:len(mix) - start]
+        mix[start:start + len(layer)] += gain * layer
+    mix /= np.max(abs(mix))
+
+    # Cascade two second-order sections with the Q values of a fourth-order Butterworth filter.
+    bed_filters = (f"aresample={RATE},asetrate={round(.90 * RATE)},aresample={RATE},"
+                   f"lowpass=f={cutoff}:t=q:w=0.541196:p=2,lowpass=f={cutoff}:t=q:w=1.306563:p=2")
+    bed = decode(folder / f"old_impact_{name}.ogg", bed_filters)[:len(mix)]
+    t = np.arange(len(mix)) / RATE
+    bed *= np.minimum(t[:len(bed)] / fade_in, 1)
+    mix[:len(bed)] += bed / np.max(abs(bed)) * 10 ** (bed_db / 20)
+    return np.tanh(drive * mix) * np.clip((duration - t) / .45, 0, 1)
+
+
+def encode_master(stage, name, pcm):
+    wav = stage / "master.wav"
+    subprocess.run([
+        os.environ.get("FFMPEG", "ffmpeg"), "-v", "error", "-y", "-f", "f32le",
+        "-ar", str(RATE), "-ac", "1", "-i", "pipe:0", "-c:a", "pcm_f32le", str(wav),
+    ], input=pcm.astype("<f4").tobytes(), check=True)
+    path = stage / f"impact_{name}.ogg"
+    convert(wav, stage).replace(path)
+    return path
+
+
+def solo_silo(folder, stage):
+    import numpy as np
+    layers = []
+    for role, gain in (("crack", 1.), ("body", 1.45), ("tail", 1.10)):
+        stem = f"sfx_solo_silo_impact_{role}"
+        matches = list((folder / stem).glob(f"{stem}_1_*.ogg"))
+        if len(matches) != 1:
+            raise ValueError(f"Expected one first {role} stem in {folder / stem}")
+        layers.append(gain * decode(matches[0]))
+
+    bed = decode(folder / "head_impact_super_heavy.ogg",
+                 f"aresample={RATE},asetrate={round(.92 * RATE)},aresample={RATE},"
+                 "lowpass=f=210:t=q:w=0.541196:p=2,lowpass=f=210:t=q:w=1.306563:p=2,afade=d=0.075")
+    mix = np.zeros(max(len(bed), *(len(layer) for layer in layers)))
+    for layer in layers:
+        mix[:len(layer)] += layer
+    mix /= max(np.max(abs(mix)), 1e-12)
+    mix[:len(bed)] += bed * (10 ** (-9 / 20) / max(np.max(abs(bed)), 1e-12))
+    # More drive at the pressure front keeps the initial crack audible over the rolling tail.
+    t = np.arange(len(mix)) / RATE
+    return encode_master(stage, "super_heavy", np.tanh(2.30 * (1 + .60 * np.exp(-t / .38)) * mix))
+
+
+def soften_heavy(source, stage):
+    filtered = stage / "heavy-eq.wav"
+    ffmpeg(["-i", source, "-af", "highshelf=f=1400:g=-4,lowpass=f=3900:p=2",
+            "-c:a", "pcm_f32le", filtered])
+    return convert(filtered, stage)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Render the softened 380 mm master or export source mixes for comparison.")
+    parser.add_argument("--output-dir", type=Path, help="separate output directory (required for source mixes)")
+    parser.add_argument("--solo-silo-sources", type=Path, help="export the three Solo Silo stems over head_impact_super_heavy.ogg")
+    parser.add_argument("--hellbomb-sources", type=Path, help="export the two nuclear mixes from blast/ and the old masters")
+    args = parser.parse_args()
+    external = args.solo_silo_sources or args.hellbomb_sources
+    if external and (not args.output_dir or args.output_dir.resolve() in (ASSETS.resolve(), PACK_SOUNDS.resolve())):
+        parser.error("Source mixes require a separate --output-dir.")
+    destinations = (args.output_dir,) if args.output_dir else (ASSETS, PACK_SOUNDS)
     with tempfile.TemporaryDirectory() as tmp:
         stage = Path(tmp)
-        print('Decoded mono masters / <80, 80–250, 250–1k, 1–4k, >4k Hz',flush=True)
-        print('LUFS for the plasma cue includes silence to complete one 400 ms block.')
-        previous_highs = (0., 0.)
-        for name,shape,seconds,seed,shares,peak,limits in (
-                ('heavy',heavy,3.60,380,(46,32,12.0,9.0,1.0),-2.0,((4.5,8.5),(0.4,1.8))),
-                ('super_heavy',super_heavy,7.10,500,(38,26,14.0,19.0,3.0),-2.5,((9.5,14.5),(2.0,4.5))),
-                ('fission',thunder_envelope,15.0,1947,(43,31,12,48,7),-1.82,((14.6,21.9),(4.6,8.0))),
-                ('fusion',thunder_envelope,20.0,32749,(42,29,11,64,10),-1.70,((22.0,29.5),(8.1,13.5)))):
-            pcm = impact(seconds, shape, seed, shares, turbulence=name not in ('fission', 'fusion'))
-            highs = export(stage,name,pcm,peak,limits)
-            if any(current <= previous for current, previous in zip(highs, previous_highs)):
-                raise ValueError(f'{name}: total high-band energy must increase in both bands')
-            previous_highs = highs
-        export(stage,'fusion_plasma',array('f',plasma()),-11)
-        for path in stage.glob('*.ogg'):
-            target = ASSETS / path.name
-            data = path.read_bytes()
-            if not target.exists() or target.read_bytes() != data:
-                target.write_bytes(data)
+        if external:
+            masters = []
+            if args.solo_silo_sources:
+                masters.append(solo_silo(args.solo_silo_sources, stage))
+            if args.hellbomb_sources:
+                for name in ("fission", "fusion"):
+                    pcm = nuclear(args.hellbomb_sources, name == "fusion")
+                    masters.append(encode_master(stage, name, pcm))
+            for master in masters:
+                peak = peak_db(master)
+                if not -1.65 <= peak <= -1.50:
+                    raise ValueError(f"{master.name}: decoded sample peak {peak:.6f} dBFS")
+            args.output_dir.mkdir(parents=True, exist_ok=True)
+            for master in masters:
+                with master.open("rb") as src, (args.output_dir / master.name).open("xb") as dest:
+                    shutil.copyfileobj(src, dest)
+        else:
+            pcm = impact(3.60, heavy, 380, (46, 32, 12.0, 9.0, 1.0))
+            export(stage, "heavy", pcm, -2.0, ((4.5, 8.5), (0.4, 1.8)))
+            master = soften_heavy(stage / "impact_heavy.ogg", stage)
+            for dest in destinations:
+                dest.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(master, dest / "impact_heavy.ogg")
+
+
+if __name__ == "__main__":
+    main()

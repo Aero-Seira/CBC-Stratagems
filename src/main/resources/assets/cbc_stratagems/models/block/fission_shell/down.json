@@ -1,0 +1,6 @@
+{
+  "parent": "cbc_stratagems:block/fission_shell",
+  "transform": {
+    "translation": [0, -0.5, 0]
+  }
+}

@@ -19,6 +19,7 @@ final class ImpactPlume {
 
     private final Minecraft client;
     private final ClientLevel level;
+    final java.util.Optional<net.minecraft.resources.ResourceLocation> explosionSound;
     final Vec3 pos;
     final StrikeImpactVfxPreset preset;
     final float intensity;
@@ -34,7 +35,7 @@ final class ImpactPlume {
     final double shockRange;
     private final double machExcess, sonicTick;
     int arrivalTick;
-    boolean arrivalSoundPlayed;
+    boolean arrivalSoundPlayed, plasmaSoundPlayed;
     private boolean shedShear;
     private int stemRequests, shearRequests;
     private double shearRadius, shearAngle;
@@ -49,7 +50,7 @@ final class ImpactPlume {
     private final int fireballVerticalRadius;
     private final double[] weights = new double[LAYERS.length];
     private final double windX, windZ;
-    private final ImpactTrail[] trails;
+    final ImpactTrail[] trails;
     private final ImpactFireRain fireRain;
     ImpactGeometry.ArcPulse ignitionArcs;
     private final int[] ringSamples = new int[3];
@@ -57,8 +58,10 @@ final class ImpactPlume {
     private int trailRequests, diffuseRequests;
     private double weightSum, remainder;
     int age;
+    int eruptionAge = -1;
 
     ImpactPlume(ClientboundStratagemImpactFxPacket packet, Minecraft mc) {
+        explosionSound = packet.explosionSound();
         client = mc;
         level = mc.level;
         blastId = packet.blastId();
@@ -167,7 +170,7 @@ final class ImpactPlume {
         // A hard initial shove hands off to a long, decelerating ground roll.
         if (preset.nuclear()) return StrikeWaveMath.nuclearDustFront(tick, groundRing, waveTicks());
         if (preset == StrikeImpactVfxPreset.SUPER_HEAVY)
-            return groundRing * (.44 * easeOut(tick / 10) + .56 * easeOut(tick / waveTicks()));
+            return groundRing * (.14 + .36 * easeOut(tick / 10) + .50 * easeOut(tick / waveTicks()));
         return StrikeWaveMath.dustFront(tick, groundRing, waveTicks());
     }
 
@@ -210,11 +213,13 @@ final class ImpactPlume {
             double surface = ground.surfaceHeight(level, pos, Math.cos(angle)*distance, Math.sin(angle)*distance);
             if (Double.isFinite(surface)) return surface;
         }
-        return ground.offset(angle, distance);
+        double floor = ground.offset(angle, distance);
+        // The far end of a nuclear arc can leave the client's loaded chunks.
+        return preset.nuclear() && !Double.isFinite(floor) ? -ground.clearance : floor;
     }
 
     private double superHeavyBaseDecay() {
-        return smooth(((double) age / duration - .32) / .48);
+        return smooth(((double) age / duration - .08) / .50);
     }
 
     double peakTick() {
@@ -223,7 +228,7 @@ final class ImpactPlume {
 
     double rise(double tick) {
         if (preset == StrikeImpactVfxPreset.SUPER_HEAVY) {
-            return .35*easeOut(tick/18) + .65*easeOut(tick/(duration*.64));
+            return .63 + .34 * easeOut(tick / 16) + .03 * easeOut(tick / (duration * .40));
         }
         if (preset.nuclear()) {
             // Regularized thermal rise: displacement starts quadratic and grows like sqrt(time)
@@ -251,9 +256,8 @@ final class ImpactPlume {
         double plumeAge = age / variation.durationScale;
         double afterStrike = smooth((age-6)/13.);
         weights[Layer.FIREBALL.ordinal()] = mushroom ? (9+36*afterStrike)*fire : 24*(1-easeOut(age/(24*variation.burnScale)));
-        if (superHeavy) weights[Layer.FIREBALL.ordinal()] += 28 * (1 - smooth(age / 10.));
-        weights[Layer.SPARKS.ordinal()] = 11*(1-easeOut(age/19.));
-        if (fireRain != null) weights[Layer.SPARKS.ordinal()] += fireRain.weight(this, t);
+        if (superHeavy) weights[Layer.FIREBALL.ordinal()] = 40 * fire;
+        weights[Layer.SPARKS.ordinal()] = fireRain != null ? fireRain.weight(this, t) : 11*(1-easeOut(age/19.));
         double persistence = GroundSmoke.persistence(t);
         double dust = preset.nuclear() ? 12 * persistence : mushroom ? 12*(1-easeOut(age/waveTicks())) : 12*(1-easeOut(plumeAge/35.));
         double onGround = groundDustWeight(age);
@@ -262,10 +266,10 @@ final class ImpactPlume {
         double base = superHeavy ? 4.2*(1-superHeavyBaseDecay()) : 6 * persistence;
         weights[Layer.BASE.ordinal()] = onGround * (heavy ? 3.5*(1-easeOut(plumeAge/30.)) : base*release);
         double column = heavy ? 17*smooth((age-1)/6.)*(1-easeOut(plumeAge/42.))
-                : mushroom ? afterStrike*((superHeavy ? 11 : 7)+10*fire)*release : 0;
+                : superHeavy ? (11 + 19 * fire) * release : mushroom ? afterStrike*(7+10*fire)*release : 0;
         weights[Layer.COLUMN.ordinal()] = column * (preset.nuclear() ? onGround : 1);
         weights[Layer.AIRBORNE_COLUMN.ordinal()] = preset.nuclear() ? column * (1 - fireballCoupling) : 0;
-        weights[Layer.CROWN.ordinal()] = superHeavy ? (5.5+4*fire)*smooth((t-.05)/.11)*(1-smooth((t-.38)/.42))
+        weights[Layer.CROWN.ordinal()] = superHeavy ? (9 + 35 * fire) * (1 - smooth((t-.38)/.42))
                 : preset.nuclear() ? (9.5+5*fire)*smooth((t-.056)/.12)*release : 0;
         weights[Layer.WILSON.ordinal()] = condensationDemand();
         weightSum = 0;
@@ -273,7 +277,8 @@ final class ImpactPlume {
         double distance = pos.distanceTo(eye);
         double lod = Mth.clampedLerp(1, .24, (distance - groundRing - 45) / 135);
         groundRequests = preset.nuclear() ? groundSmoke.quota(age, duration, lod * intensity, qualityDivisor, onGround) : 0;
-        double requested = weightSum * intensity * lod * .59 / qualityDivisor + remainder;
+        double eruption = superHeavy ? 1 + 1.15 * (1 - smooth(age / 4.)) : 1;
+        double requested = weightSum * eruption * intensity * lod * .59 / qualityDivisor + remainder;
         diffuseRequests = (int) requested;
         remainder = requested - diffuseRequests;
         trailRequests = 0;
@@ -373,7 +378,10 @@ final class ImpactPlume {
         // Occasional larger rolls break the silhouette of the plume.
         double scale = .55 + 1.35*Math.pow(random.nextDouble(), 2.1);
         int ticks = preset == StrikeImpactVfxPreset.HEAVY ? life : (int)Math.round(life*between(.65,1.35));
-        return particle(type, angle, radius, y, speed, lift, wind, Math.min(preset.nuclear() ? 38 : 24, size*scale), ticks);
+        var p = particle(type, angle, radius, y, speed, lift, wind, Math.min(preset.nuclear() ? 38 : 24, size*scale), ticks);
+        if (preset == StrikeImpactVfxPreset.SUPER_HEAVY && age <= 3 && type != ModParticleTypes.SPARK.get())
+            p.fastFadeIn(0);
+        return p;
     }
 
     private int gunpowderLife() {
@@ -391,7 +399,7 @@ final class ImpactPlume {
     ImpactParticle particleAt(SimpleParticleType type, double x, double y, double z,
             double vx, double vy, double vz, double size, int life) {
         // The shared ember flipbook bakes orange into its shadows. Fusion uses the
-        // emissive ivory flipbook for every underlit birth, including trails and fire rain.
+        // emissive ivory flipbook for every underlit birth, including fire rain.
         if (preset == StrikeImpactVfxPreset.FUSION && type == ModParticleTypes.UNDERLIT_SMOKE.get())
             type = ModParticleTypes.BRIGHT_CLOUD.get();
         var p = ImpactParticle.create(level, type, x, y, z, vx, vy, vz);
@@ -442,6 +450,7 @@ final class ImpactPlume {
 
     double initialGlareRadius() {
         return radius * switch (preset) {
+            case CLUSTER, AIRBURST, RAILCANNON -> throw new IllegalArgumentException("Tactical impact in plume renderer");
             case HEAVY -> 2.5;
             case SUPER_HEAVY -> 4.9;
             case FISSION, FUSION -> 2.2; // 2.32 times the initial head radius.
@@ -450,6 +459,7 @@ final class ImpactPlume {
 
     double burstTicks() {
         return switch (preset) {
+            case CLUSTER, AIRBURST, RAILCANNON -> throw new IllegalArgumentException("Tactical impact in plume renderer");
             case HEAVY -> 4.0;
             case SUPER_HEAVY -> 6.0;
             case FISSION -> 6.0;
@@ -463,6 +473,7 @@ final class ImpactPlume {
 
     private double haloSurgeTicks() {
         return switch (preset) {
+            case CLUSTER, AIRBURST, RAILCANNON -> throw new IllegalArgumentException("Tactical impact in plume renderer");
             case HEAVY -> 5.5;
             case SUPER_HEAVY -> 9.0;
             case FISSION -> 20.0;
@@ -509,36 +520,37 @@ final class ImpactPlume {
             p.expandFrom(.54f, .90f);
             return;
         }
+        if (preset == StrikeImpactVfxPreset.SUPER_HEAVY) {
+            // A narrow incandescent interior leaves the rolling, underlit outer stem visible.
+            double h = random.nextDouble();
+            double top = height() * rise(age);
+            double y = top * (.035 + .86 * h);
+            double r = radius * (.18 + .16 * (1 - h)) * Math.sqrt(random.nextDouble());
+            var p = puff(flame(), angle, r, y, between(.025, .12), between(.20, .55), .22,
+                    radius * between(.17, .30), 17);
+            p.tilt(variation, y);
+            p.coolFrom(.52 * smooth(age / fireTicks));
+            p.curl(Math.cos(angle), Math.sin(angle), .12 * radius, -.8, 1.8);
+            p.followCrown(this, height() * h * .75, 0);
+            return;
+        }
         double burn = (double) age / fireTicks;
         double shellRadius = radius * (.14 + .86*easeOut(age/32.0));
         double h = between(fireballLowerFactor(), 1);
         double shell = shellRadius * between(.35, 1);
-        double lift = preset.nuclear() ? nuclearCoreHeight(age) : fireballHeight(age);
+        double lift = nuclearCoreHeight(age);
         double y = fireballY(lift, shell, h);
-        if (preset == StrikeImpactVfxPreset.SUPER_HEAVY) {
-            // Keep the core continuous as it narrows into the rising smoke.
-            double level = random.nextDouble();
-            double coreHeight = (.88*rise(age) + .36*(1-easeOut(burn))*smooth((age-6)/14.))*height();
-            y = Mth.lerp(fireballCoupling, y, level * coreHeight);
-            shell = Mth.lerp(fireballCoupling, shell, shellRadius*(.32 + .39*(1-level) + .06*Math.sin(level*3+bearing)));
-        }
-        double size = radius * (preset.nuclear() ? between(.32, .54) : between(.23, .46));
+        double size = radius * between(.32, .54);
         size *= .40 + .60*smooth(age/28.);
         double handoff = smooth((burn-.53)/.47);
         size *= 1-.57*handoff;
-        double punch = preset == StrikeImpactVfxPreset.SUPER_HEAVY ? 1 - smooth(age / 12.) : 0;
-        var type = punch > 0 && random.nextDouble() < .36 ? ModParticleTypes.UNDERLIT_SMOKE.get() : flame();
-        if (punch > 0) shell += punch * radius * between(.16, .34);
-        double verticalSpeed = between(.045, .22)
-                + Mth.lerp(fireballCoupling, h * .018 * radius * (1 - handoff), .88 * punch);
-        var p = puff(type, angle, shell*Math.sqrt(1-h*h), Math.max(.35 - ground.clearance, y + .8 * punch),
-                radius*between(.002, .012) + 1.65 * punch, verticalSpeed, .22, size + radius * .23 * punch,
-                (int)((preset.nuclear() ? 39 : 22)*(1-.28*handoff)));
+        double verticalSpeed = between(.045, .22) + (1 - fireballCoupling) * h * .018 * radius * (1 - handoff);
+        var p = puff(flame(), angle, shell*Math.sqrt(1-h*h), y,
+                radius*between(.002, .012), verticalSpeed, .22, size, (int)(39*(1-.28*handoff)));
         p.tilt(variation, y);
-        if (punch > .4) p.quickMist();
         p.coolFrom(.38*handoff);
         p.curl(Math.cos(angle), Math.sin(angle), size*.57, between(-2.4, -.7), 2.8);
-        if (preset.nuclear()) p.followCrown(this, .78 * height() - fireballHeight(0), 0);
+        p.followCrown(this, .78 * height() - fireballHeight(0), 0);
         variation.tint(p, 1, .98f, .99f);
     }
 
@@ -580,7 +592,7 @@ final class ImpactPlume {
     }
 
     private void sparks(double angle) {
-        if (fireRain != null && fireRain.started(this)) {
+        if (fireRain != null) {
             fireRain.emit(this);
             return;
         }
@@ -764,7 +776,7 @@ final class ImpactPlume {
         }
         double hotCore = (1 - smooth((double)age/fireTicks)) * (superHeavy ? 1 : fireballCoupling);
         boolean burning = r < stemRadius*(superHeavy ? .76 : .71) && random.nextDouble() < hotCore*(superHeavy ? .78 : .72);
-        boolean underlit = superHeavy && !burning && hotCore > .18 && random.nextDouble() < .36 * hotCore;
+        boolean underlit = superHeavy && !burning && hotCore > .18 && random.nextDouble() < .82 * hotCore;
         double whiteThreshold = fusion ? -.42 : -.18;
         boolean sun = preset.nuclear() && Math.cos(angle-bearing) > whiteThreshold && age > fireTicks*.35;
         boolean paleDust = preset.nuclear() && random.nextDouble() < (1 - fireballCoupling) * (1 - h);
@@ -837,24 +849,20 @@ final class ImpactPlume {
             // Broad lobes share a filled center and roll down gently at the shoulders.
             double burst = .34 + .66 * rise;
             double lobe = .65*Math.cos(angle-bearing) + .35*variation.scallop(angle, age);
-            double outer = capRadius * burst * (1 + .12*lobe);
+            double outer = 1.35 * capRadius * burst * (1 + .12*lobe);
             double fraction = Math.pow(random.nextDouble(), .62);
             double r = outer * fraction;
             double y = height() * rise * (.74 + .26*random.nextDouble() - .08*fraction*fraction + .03*lobe);
             double size = radius * between(.24, .44);
-            double hot = 1.0 - smooth((double) age / (fireTicks * 1.45));
-            boolean glowing = random.nextDouble() < .52 * hot;
-            boolean paleAsh = !glowing && random.nextDouble() < .10;
-            var type = glowing ? ModParticleTypes.UNDERLIT_SMOKE
-                    : paleAsh ? ModParticleTypes.DUST : ModParticleTypes.SMOKE;
+            double hot = 1 - smooth((age - 8) / (.78 * fireTicks));
+            boolean flame = random.nextDouble() < hot * (.92 - .55 * fraction);
+            boolean underlit = !flame && random.nextDouble() < .91 * hot;
+            var type = flame ? ModParticleTypes.FIRE : underlit ? ModParticleTypes.UNDERLIT_SMOKE : ModParticleTypes.SMOKE;
             var p = puff(type.get(), angle, r, y, between(.015, .065), between(.025, .09), .52, size,
-                    (int) (preset.tailTicks * .82));
-            if (type == ModParticleTypes.SMOKE) {
-                tintSuperHeavySmoke(p);
-            } else if (glowing) {
-                variation.tint(p, 1f, .82f, .64f);
-            }
+                    flame ? 20 : underlit ? 34 : (int) (preset.tailTicks * .82));
+            if (type == ModParticleTypes.SMOKE) tintSuperHeavySmoke(p);
             p.tilt(variation, y);
+            p.followCrown(this, y / rise, .66 * 1.35 * capRadius * fraction);
             p.curl(Math.cos(angle), Math.sin(angle), size * .45, between(-1.4, 1.8), 1.45);
             return;
         }

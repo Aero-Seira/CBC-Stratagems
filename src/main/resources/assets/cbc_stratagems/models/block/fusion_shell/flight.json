@@ -2,7 +2,7 @@
   "parent": "cbc_stratagems:block/fusion_shell",
   "transform": {
     "origin": "center",
-    "translation": [0, -0.525, 0],
-    "scale": 1.35
+    "translation": [0, 0.0, 0],
+    "scale": 1.1
   }
 }

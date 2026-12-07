@@ -1,0 +1,10 @@
+{
+  "parent": "cbc_stratagems:item/strike_fuze_head",
+  "textures": {
+    "casing": "cbc_stratagems:block/cluster_bomb",
+    "particle": "#casing"
+  },
+  "transform": {
+    "translation": [0, 1.75, 0]
+  }
+}

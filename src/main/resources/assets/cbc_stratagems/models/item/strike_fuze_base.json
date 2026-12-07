@@ -1,5 +1,6 @@
 {
   "parent": "minecraft:block/block",
+  "ambientocclusion": false,
   "render_type": "minecraft:cutout",
   "textures": {
     "casing": "cbc_stratagems:block/heavy_he_shell",
@@ -11,12 +12,12 @@
       "from": [6.6, 0, 6.6],
       "to": [9.4, 0.55, 9.4],
       "faces": {
-        "north": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
-        "east": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
-        "south": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
-        "west": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
-        "up": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"},
-        "down": {"uv": [14.0, 12.0, 16.0, 16.0], "texture": "#casing"}
+        "north": {"uv": [12.3, 2.8625, 13.7, 3.1375], "texture": "#casing"},
+        "east": {"uv": [12.3, 2.8625, 13.7, 3.1375], "texture": "#casing"},
+        "south": {"uv": [12.3, 2.8625, 13.7, 3.1375], "texture": "#casing"},
+        "west": {"uv": [12.3, 2.8625, 13.7, 3.1375], "texture": "#casing"},
+        "up": {"uv": [12.3, 2.3, 13.7, 3.7], "texture": "#casing"},
+        "down": {"uv": [12.3, 2.3, 13.7, 3.7], "texture": "#casing"}
       }
     },
     {
@@ -24,12 +25,12 @@
       "from": [7.1, 0.55, 7.1],
       "to": [8.9, 1.5, 8.9],
       "faces": {
-        "north": {"uv": [12.0, 12.0, 14.0, 16.0], "texture": "#casing"},
-        "east": {"uv": [12.0, 12.0, 14.0, 16.0], "texture": "#casing"},
-        "south": {"uv": [12.0, 12.0, 14.0, 16.0], "texture": "#casing"},
-        "west": {"uv": [12.0, 12.0, 14.0, 16.0], "texture": "#casing"},
-        "up": {"uv": [12.0, 12.0, 14.0, 16.0], "texture": "#casing"},
-        "down": {"uv": [12.0, 12.0, 14.0, 16.0], "texture": "#casing"}
+        "north": {"uv": [14.55, 2.7625, 15.45, 3.2375], "texture": "#casing"},
+        "east": {"uv": [14.55, 2.7625, 15.45, 3.2375], "texture": "#casing"},
+        "south": {"uv": [14.55, 2.7625, 15.45, 3.2375], "texture": "#casing"},
+        "west": {"uv": [14.55, 2.7625, 15.45, 3.2375], "texture": "#casing"},
+        "up": {"uv": [14.55, 2.55, 15.45, 3.45], "texture": "#casing"},
+        "down": {"uv": [14.55, 2.55, 15.45, 3.45], "texture": "#casing"}
       }
     }
   ]

@@ -1,5 +1,6 @@
 package com.aeroseira.cbcstratagems.client;
 
+import com.aeroseira.cbcstratagems.network.ClientboundStratagemImportResultPacket;
 import com.aeroseira.cbcstratagems.network.ClientboundStratagemInputStatePacket;
 import com.aeroseira.cbcstratagems.network.ClientboundStratagemSaveResultPacket;
 import com.aeroseira.cbcstratagems.player.PlayerStratagemCooldown;
@@ -94,6 +95,7 @@ public final class StratagemClientState {
     public static void openTerminal(List<StratagemTerminalEntry> entries, boolean canCustomize) {
         lastTerminalEntries = List.copyOf(entries);
         lastTerminalCanCustomize = canCustomize;
+        if (Minecraft.getInstance().screen instanceof StratagemImportScreen) return;
         Minecraft.getInstance().setScreen(new StratagemTerminalScreen(entries, canCustomize));
     }
 
@@ -103,6 +105,10 @@ public final class StratagemClientState {
 
     public static boolean lastTerminalCanCustomize() {
         return lastTerminalCanCustomize;
+    }
+
+    public static void handleImportResult(ClientboundStratagemImportResultPacket packet) {
+        if (Minecraft.getInstance().screen instanceof StratagemImportScreen screen) screen.onImportResult(packet);
     }
 
     public static void handleSaveResult(ClientboundStratagemSaveResultPacket packet) {
@@ -193,6 +199,8 @@ public final class StratagemClientState {
     public static List<StratagemDefinitionSummary> unlockedDefinitions() {
         return unlockedDefinitions;
     }
+
+    static Map<ResourceLocation, Long> cooldowns() { return cooldowns; }
 
     public static long cooldownEnd(ResourceLocation id) {
         return definitions.containsKey(id) ? cooldowns.getOrDefault(id, 0L) : 0L;

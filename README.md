@@ -69,4 +69,4 @@ Windows 环境将 `./gradlew` 替换为 `gradlew.bat`。
 
 ## 许可证
 
-本项目基于 [MIT License](LICENSE) 开源。
+模组代码与原创音效采用 [MIT License](LICENSE)。声音库包含模组母带及经作者授权的 BAQjun/sbw-helldivers 音频。[上游项目](https://github.com/BAQjun/sbw-helldivers) · [逐事件来源与替换说明](resourcepacks/cbc_stratagems_hd2_audio_override/README.md)

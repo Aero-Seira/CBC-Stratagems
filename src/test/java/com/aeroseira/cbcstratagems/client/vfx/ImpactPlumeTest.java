@@ -27,6 +27,7 @@ import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -35,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.anyInt;
+import static org.mockito.Mockito.anyDouble;
 import static org.mockito.Mockito.atMost;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -73,7 +75,7 @@ class ImpactPlumeTest {
         // Seed 4 draws zero trails for both conventional presets.
         var packet = new ClientboundStratagemImpactFxPacket(0, 64, 0, preset.intensity, preset, 0, 4, 1, 1, grounded ? 0 : Float.POSITIVE_INFINITY);
         var plume = new ImpactPlume(packet, mc);
-        assertEquals(0, plume.variation.trailCount);
+        assertEquals(0, plume.trails.length);
         assertEquals(grounded ? 1 : 0, plume.fireballCoupling);
         // Count real particle births without adding them to the global renderer.
         try (var renderer = mockStatic(StrikeImpactVfx.class)) {
@@ -94,17 +96,188 @@ class ImpactPlumeTest {
     }
 
     @ParameterizedTest
-    @EnumSource(StrikeImpactVfxPreset.class)
+    @EnumSource(value = StrikeImpactVfxPreset.class, names = {"HEAVY", "SUPER_HEAVY", "FISSION", "FUSION"})
     void surfaceAndHighAirburstsAllocateFullAndZeroDebris(StrikeImpactVfxPreset preset) {
         var mc = client();
-        try (var trails = mockConstruction(ImpactTrail.class)) {
-            for (boolean grounded : new boolean[] {false, true}) {
-                var packet = new ClientboundStratagemImpactFxPacket(0, 64, 0, preset.intensity, preset, 0, 0, 1, 1, grounded ? 0 : Float.POSITIVE_INFINITY);
-                var fx = new ImpactPlume(packet, mc);
-                assertTrue(fx.variation.trailCount > 0);
-                assertEquals(grounded ? fx.variation.trailCount : 0, trails.constructed().size());
+        assertEquals(0, atClearance(mc, preset, Float.POSITIVE_INFINITY).trails.length);
+        var fx = atClearance(mc, preset, 0);
+        assertTrue(fx.trails.length > 0);
+        if (preset.nuclear()) {
+            for (fx.age = 0; fx.age < 14; fx.age++) {
+                for (var trail : fx.trails) assertTrue(!trail.active(fx));
+            }
+            fx.age = preset == StrikeImpactVfxPreset.FISSION ? 48 : 56;
+            assertTrue(java.util.Arrays.stream(fx.trails).anyMatch(trail -> trail.lands && trail.active(fx)));
+            assertTrue(java.util.Arrays.stream(fx.trails).anyMatch(trail -> !trail.lands && trail.active(fx)));
+            fx.age = 70;
+            for (var trail : fx.trails) assertTrue(trail.active(fx));
+        }
+    }
+
+    private record Puff(SimpleParticleType type, double y) {}
+
+    private static ImpactPlume recordBirths(Minecraft mc, StrikeImpactVfxPreset preset, int seed, List<Puff> births) {
+        var fx = org.mockito.Mockito.spy(new ImpactPlume(new ClientboundStratagemImpactFxPacket(
+                0, 64, 0, preset.intensity, preset, 0, seed, 1, 1, 0), mc));
+        doAnswer(call -> {
+            births.add(new Puff(call.getArgument(0), call.<Double>getArgument(2) - fx.pos.y));
+            return call.callRealMethod();
+        }).when(fx).particleAt(any(), anyDouble(), anyDouble(), anyDouble(), anyDouble(), anyDouble(),
+                anyDouble(), anyDouble(), anyInt());
+        return fx;
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = StrikeImpactVfxPreset.class, names = {"FISSION", "FUSION"})
+    void loftedWakesClimbFromTheCoreAndBurnOutAboveTheCrown(StrikeImpactVfxPreset preset) {
+        var births = new ArrayList<Puff>();
+        var fx = recordBirths(client(), preset, 19, births);
+        var random = new SplittableRandom(92);
+        var flame = preset == StrikeImpactVfxPreset.FUSION ? ModParticleTypes.FUSION_FIRE.get() : ModParticleTypes.FIRE.get();
+        boolean flameSeen = false, sparkSeen = false;
+        try (var renderer = mockStatic(StrikeImpactVfx.class)) {
+            for (var trail : fx.trails) {
+                if (trail.lands) continue;
+                fx.age = 0;
+                while (fx.age < fx.duration && !trail.active(fx)) fx.age++;
+                double launchHeight = fx.nuclearCoreHeight(fx.age);
+                double previous = launchHeight;
+                for (; fx.age < fx.duration && trail.active(fx); fx.age++) {
+                    births.clear();
+                    for (int pass = 0; pass < trail.steps(fx.age); pass++) trail.shed(fx, random, pass);
+                    double tip = births.stream().mapToDouble(Puff::y).max().orElseThrow();
+                    if (previous == launchHeight) assertTrue(tip < launchHeight + 2);
+                    assertTrue(tip > previous && tip < trail.extent());
+                    previous = tip;
+                    flameSeen |= births.stream().anyMatch(puff -> puff.type == flame);
+                    sparkSeen |= births.stream().anyMatch(puff -> puff.type == ModParticleTypes.SPARK.get());
+                }
+                assertTrue(previous > fx.height());
             }
         }
+        assertTrue(flameSeen && sparkSeen);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = StrikeImpactVfxPreset.class, names = {"FISSION", "FUSION"})
+    void returningWakesDescendToTheTerrainBeyondTheRing(StrikeImpactVfxPreset preset) {
+        var births = new ArrayList<Puff>();
+        var random = new SplittableRandom(15);
+        var mc = client();
+        try (var terrain = mockStatic(StrikeGroundContact.class); var renderer = mockStatic(StrikeImpactVfx.class)) {
+            terrain.when(() -> StrikeGroundContact.surface(any(), anyInt(), anyInt(), anyInt(), any()))
+                    .thenAnswer(call -> Math.hypot(call.<Integer>getArgument(1), call.<Integer>getArgument(2))
+                            > preset.ring ? 59d : 64d);
+            var fx = recordBirths(mc, preset, 19, births);
+            for (var trail : fx.trails) {
+                if (!trail.lands) continue;
+                fx.age = 14;
+                while (fx.age <= 29 && !trail.active(fx)) fx.age++;
+                assertTrue(fx.age <= 29);
+                double top = 0, last = 0, previous = 0, beforePrevious = 0;
+                for (; fx.age < fx.duration && trail.active(fx); fx.age++) {
+                    births.clear();
+                    trail.shed(fx, random, 0);
+                    beforePrevious = previous;
+                    previous = last;
+                    last = births.getFirst().y;
+                    top = Math.max(top, last);
+                }
+                assertTrue(top > 20 && previous > last);
+                // Last wake is above the five-block drop; the next ballistic step crosses it.
+                double next = 3 * last - 3 * previous + beforePrevious;
+                assertTrue(last > -5 && next <= -5 + 1e-8);
+            }
+        }
+    }
+
+    @Test
+    void nuclearLandingArcsCrossUnloadedChunksAtIgnitionGroundHeight() {
+        var mc = client();
+        try (var terrain = mockStatic(StrikeGroundContact.class)) {
+            terrain.when(() -> StrikeGroundContact.surface(any(), anyInt(), anyInt(), anyInt(), any()))
+                    .thenReturn(Double.NaN);
+            var fx = atClearance(mc, StrikeImpactVfxPreset.FISSION, 3);
+            assertEquals(-3, fx.debrisFloor(0, fx.preset.ring * 2));
+            fx.age = 140;
+            assertTrue(java.util.Arrays.stream(fx.trails).anyMatch(trail -> trail.lands && trail.active(fx)));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 4})
+    void simultaneousEruptionsShareTheNormalTickBudget(int divisor) {
+        var mc = client();
+        try (var geometry = mockStatic(ImpactGeometry.class); var feedback = mockStatic(ImpactFeedback.class)) {
+            StrikeImpactVfx.bind(mc.level);
+            try {
+                var births = new ArrayList<Puff>();
+                for (int i = 0; i < 12; i++) {
+                    var fx = recordBirths(mc, StrikeImpactVfxPreset.SUPER_HEAVY, i, births);
+                    StrikeImpactVfx.emitEruption(fx, divisor, fx.pos.add(0, 0, 100));
+                    if (i == 0) {
+                        assertEquals(0, fx.eruptionAge);
+                        assertTrue(births.size() >= 100 / divisor);
+                    }
+                    assertTrue(births.size() <= 180 / divisor);
+                }
+            } finally {
+                StrikeImpactVfx.bind(null);
+            }
+        }
+    }
+
+    @Test
+    void bombAlreadyFillsStemAndCrownAtDetonation() {
+        var mc = client();
+        var births = new ArrayList<Puff>();
+        try (var renderer = mockStatic(StrikeImpactVfx.class)) {
+            for (int seed = 0; seed < 12; seed++) {
+                var fx = recordBirths(mc, StrikeImpactVfxPreset.SUPER_HEAVY, seed, births);
+                for (int age : new int[]{0, 1, 2, 3, 16, 80}) {
+                    births.clear();
+                    fx.age = age;
+                    fx.emit(Math.min(180, fx.demand(1, fx.pos.add(0, 12, -100))));
+                    if (age == 80) {
+                        assertTrue(births.stream().noneMatch(p -> p.type == ModParticleTypes.FIRE.get()));
+                        assertTrue(births.stream().anyMatch(p -> p.type == ModParticleTypes.SMOKE.get()
+                                && p.y > .8 * fx.height()));
+                        continue;
+                    }
+                    double top = fx.height() * fx.rise(age);
+                    assertTrue(top >= (age == 16 ? .96 : .62) * fx.height());
+                    var fire = births.stream().filter(p -> p.type == ModParticleTypes.FIRE.get()).toList();
+                    var underlit = births.stream().filter(p -> p.type == ModParticleTypes.UNDERLIT_SMOKE.get()).toList();
+                    assertTrue(fire.size() >= 12 && underlit.size() >= 4);
+                    assertTrue(fire.stream().anyMatch(p -> p.y < .30 * top));
+                    assertTrue(fire.stream().anyMatch(p -> p.y >= .30 * top && p.y < .70 * top));
+                    assertTrue(fire.stream().anyMatch(p -> p.y >= .78 * top));
+                    assertTrue(underlit.stream().anyMatch(p -> p.y >= .70 * top));
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = StrikeImpactVfxPreset.class, names = {"FISSION", "FUSION"})
+    void nuclearSparksOnlyFallFromTheMatureCap(StrikeImpactVfxPreset preset) {
+        var births = new ArrayList<Puff>();
+        int capSparks = 0;
+        // Isolate the plume layers from the independent ember tips of the lofted trails.
+        try (var trails = mockConstruction(ImpactTrail.class); var renderer = mockStatic(StrikeImpactVfx.class)) {
+            var fx = recordBirths(client(), preset, 19, births);
+            for (int age = 0; age <= fx.duration / 2; age++) {
+                births.clear();
+                fx.age = age;
+                fx.emit(fx.demand(1, fx.pos) - fx.groundRequests);
+                for (var p : births) {
+                    if (p.type != ModParticleTypes.SPARK.get()) continue;
+                    assertTrue(age > .24 * fx.duration);
+                    capSparks++;
+                }
+            }
+        }
+        assertTrue(capSparks > 0);
     }
 
     private static ImpactPlume atClearance(Minecraft mc, StrikeImpactVfxPreset preset, float clearance) {
@@ -113,7 +286,7 @@ class ImpactPlumeTest {
     }
 
     @ParameterizedTest
-    @EnumSource(StrikeImpactVfxPreset.class)
+    @EnumSource(value = StrikeImpactVfxPreset.class, names = {"HEAVY", "SUPER_HEAVY", "FISSION", "FUSION"})
     void ignitionClearanceControlsTheWholePlume(StrikeImpactVfxPreset preset) {
         var mc = client();
         double lastFire = 1, lastDust = 1, lastMach = 1, lastHeight = 0, lastBottom = Double.POSITIVE_INFINITY;
@@ -132,7 +305,14 @@ class ImpactPlumeTest {
                 assertEquals(1 - StrikeWaveMath.smooth(h / dustReach), fx.dustCoupling, 1e-12);
                 assertEquals(preset.nuclear() ? 1 - StrikeWaveMath.smooth(h / fx.shockRange) : 0, fx.machCoupling);
                 assertTrue(fx.fireballCoupling <= lastFire && fx.dustCoupling <= lastDust && fx.machCoupling <= lastMach);
-                assertEquals(Math.round(fx.variation.trailCount * Math.max(0, (fx.fireballCoupling - .05) / .95)), count);
+                int pool = (int) Math.round(fx.variation.trailPoolSize * Math.max(0, (fx.fireballCoupling - .05) / .95));
+                if (preset.nuclear()) {
+                    int min = (pool - (int) Math.round(.26 * pool)) / 3;
+                    int max = (pool - (int) Math.round(.18 * pool) + 2) / 3;
+                    assertTrue(count >= 2 * min && count <= 2 * max);
+                } else {
+                    assertEquals(pool, count);
+                }
                 assertTrue(count <= lastTrails);
                 double height = fx.height(), lift = fx.fireballHeight(0);
                 assertEquals(preset.height * dims.height() * (1.20 - .20 * fx.fireballCoupling), height, 1e-10);
@@ -185,7 +365,7 @@ class ImpactPlumeTest {
         double radius = 20 * dims.width(), ring = 68 * dims.ringScale();
         assertEquals(radius, surface.radius);
         assertEquals(ring, surface.front(surface.duration), 1e-10);
-        assertEquals(58 * dims.height(), surface.height());
+        assertEquals(68 * dims.height(), surface.height());
         assertEquals(18 * dims.width(), surface.crownRadius(1));
 
         // Both smooth falloffs reach half strength halfway to their varied cutoff.
@@ -316,7 +496,6 @@ class ImpactPlumeTest {
         var mc = client();
         var gun = plume(mc, StrikeImpactVfxPreset.HEAVY);
         var bomb = plume(mc, StrikeImpactVfxPreset.SUPER_HEAVY);
-        var slot = new ImpactVariation.TrailSlot(role, 0, 0, 1);
         try (var terrain = mockStatic(StrikeGroundContact.class);
                 var renderer = mockStatic(StrikeImpactVfx.class)) {
             terrain.when(() -> StrikeGroundContact.surface(any(), anyInt(), anyInt(), anyInt(), any())).thenReturn(64d);
@@ -325,7 +504,7 @@ class ImpactPlumeTest {
             List<Birth> reference = null;
             for (var plume : List.of(gun, bomb)) {
                 var rng = new SplittableRandom(822);
-                var trail = new ImpactTrail(0, slot, plume, rng);
+                var trail = new ImpactTrail(0, new ImpactVariation.TrailSlot(role, 0, 0, 1), plume, rng);
                 var flight = new ArrayList<Birth>();
                 for (int t = 0; t <= 60; t++) {
                     plume.age = t;

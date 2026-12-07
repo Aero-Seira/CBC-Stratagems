@@ -41,8 +41,12 @@ final class StrikeShellFuzeRenderer implements BlockEntityRenderer<FuzedBlockEnt
         return base ? models.base() : models.head();
     }
 
-    private static void orient(Direction facing, PoseStack pose) {
-        pose.rotateAround(facing.getRotation(), .5f, .5f, .5f);
+    private static void orient(BlockState state, PoseStack pose) {
+        if (((StrikeShellBlock) state.getBlock()).isRaisedHellbomb(state)) {
+            // Rotate the placed partial around Y=8, then align it to Y'=32-Y.
+            pose.translate(0, 1, 0);
+        }
+        pose.rotateAround(state.getValue(BlockStateProperties.FACING).getRotation(), .5f, .5f, .5f);
     }
 
     @Override
@@ -51,15 +55,20 @@ final class StrikeShellFuzeRenderer implements BlockEntityRenderer<FuzedBlockEnt
         var state = be.getBlockState();
         var model = mount(state, ((StrikeShellBlock) state.getBlock()).isBaseFuze());
         pose.pushPose();
-        orient(state.getValue(BlockStateProperties.FACING), pose);
+        orient(state, pose);
         CachedBuffers.partial(model, state).light(light).overlay(overlay).renderInto(pose, buffers.getBuffer(RenderType.cutout()));
         pose.popPose();
     }
 
     @Override
     public AABB getRenderBoundingBox(FuzedBlockEntity be) {
-        var facing = be.getBlockState().getValue(BlockStateProperties.FACING);
-        return new AABB(be.getBlockPos()).expandTowards(facing.getStepX(), facing.getStepY(), facing.getStepZ());
+        var state = be.getBlockState();
+        var block = (StrikeShellBlock) state.getBlock();
+        var facing = state.getValue(BlockStateProperties.FACING);
+        int reach = block.fuzeRenderExtension();
+        var bounds = new AABB(be.getBlockPos()).expandTowards(facing.getStepX() * reach,
+                facing.getStepY() * reach, facing.getStepZ() * reach);
+        return block.isRaisedHellbomb(state) ? bounds.expandTowards(0, 1, 0) : bounds;
     }
 
     static final class Visual extends FuzedBlockVisual {
@@ -71,7 +80,7 @@ final class StrikeShellFuzeRenderer implements BlockEntityRenderer<FuzedBlockEnt
         protected Instancer<OrientedInstance> fuzeProvider(Direction mountDirection) {
             var facing = blockState.getValue(BlockStateProperties.FACING);
             var model = mount(blockState, mountDirection != facing);
-            return instancerProvider().instancer(InstanceTypes.ORIENTED, Models.partial(model, facing, StrikeShellFuzeRenderer::orient));
+            return instancerProvider().instancer(InstanceTypes.ORIENTED, Models.partial(model, blockState, StrikeShellFuzeRenderer::orient));
         }
     }
 }

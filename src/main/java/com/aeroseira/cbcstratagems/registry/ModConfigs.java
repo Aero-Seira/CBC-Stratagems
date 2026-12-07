@@ -19,7 +19,67 @@ public final class ModConfigs {
     public static final ModConfigSpec.DoubleValue DESTRUCTION_DROP_CHANCE;
     public static final ModConfigSpec.IntValue DESTRUCTION_MAX_BLOCKS_PER_TICK;
     public static final ModConfigSpec.IntValue WORKER_THREADS;
+    public static final DamageCurve HEAVY_DAMAGE, SUPER_HEAVY_DAMAGE;
+    public static final NuclearDamage FISSION_DAMAGE, FUSION_DAMAGE;
+    public static final ModConfigSpec.DoubleValue EMP_DAMAGE;
+    public record TacticalSettings(ModConfigSpec.DoubleValue radius, ModConfigSpec.DoubleValue damage,
+            ModConfigSpec.BooleanValue breakBlocks, ModConfigSpec.DoubleValue resistanceCap) {}
+    public static final TacticalSettings CLUSTER, AIRBURST, RAILCANNON;
+    public static final ModConfigSpec.BooleanValue STRAFE_BREAK_BLOCKS;
+    public static final ModConfigSpec.DoubleValue STRAFE_RADIUS, STRAFE_DAMAGE;
+    public static final ModConfigSpec.IntValue BOMBLET_COUNT;
+    public static final ModConfigSpec.DoubleValue BOMBLET_RADIUS, BURST_LIFT, SCAR_RADIUS, SHOCK_DAMAGE;
     public static final ModConfigSpec SERVER_SPEC;
+
+    public record DamageCurve(ModConfigSpec.DoubleValue baseDamage, ModConfigSpec.DoubleValue falloffExponent,
+            ModConfigSpec.DoubleValue coreBonus, ModConfigSpec.DoubleValue coreRadiusFraction,
+            ModConfigSpec.DoubleValue coreExponent) {
+
+        public double at(double distance, double range, double coreRadius) {
+            double outer = Math.max(0, 1 - distance / range);
+            double spike = Math.max(0, 1 - distance / (coreRadius * coreRadiusFraction.get()));
+            return baseDamage.get() * Math.pow(outer, falloffExponent.get())
+                    + coreBonus.get() * Math.pow(spike, coreExponent.get());
+        }
+    }
+
+    public record NuclearDamage(DamageCurve flash, ModConfigSpec.DoubleValue machDamage,
+            ModConfigSpec.DoubleValue machExponent, ModConfigSpec.DoubleValue sustainedDamage,
+            ModConfigSpec.DoubleValue sustainedExponent) {}
+
+    private static final String DAMAGE_KEY = "cbc_stratagems.configuration.damage.";
+
+    private static ModConfigSpec.DoubleValue value(String name, double initial, double min, double max) {
+        return BUILDER.translation(DAMAGE_KEY + name).defineInRange(name, initial, min, max);
+    }
+
+    private static DamageCurve curve(double base, double falloff, double bonus, double fraction, double exponent) {
+        return new DamageCurve(value("baseDamage", base, 0, 1000000), value("falloffExponent", falloff, .1, 12),
+                value("coreBonus", bonus, 0, 1000000), value("coreRadiusFraction", fraction, .01, 1),
+                value("coreExponent", exponent, .1, 12));
+    }
+
+    private static NuclearDamage nuclear(double base, double bonus, double mach, double sustained) {
+        BUILDER.translation(DAMAGE_KEY + "flash").push("flash");
+        var flash = curve(base, 1, bonus, .20, 2.5);
+        BUILDER.pop();
+        return new NuclearDamage(flash, value("machDamage", mach, 0, 1000000),
+                value("machExponent", 1, .1, 12), value("sustainedDamage", sustained, 0, 1000000),
+                value("sustainedExponent", 1, .1, 12));
+    }
+
+    private static ModConfigSpec.Builder tacticalKey(String name, String description) {
+        return BUILDER.translation("cbc_stratagems.configuration.tactical." + name).comment(description);
+    }
+
+    private static TacticalSettings tactical(String group, double radius, double damage, double cap) {
+        BUILDER.translation("cbc_stratagems.configuration.tactical." + group).push(group);
+        return new TacticalSettings(
+                tacticalKey("radius", "Horizontal footprint or kinetic shock reach in blocks.").defineInRange("radius", radius, 1, 32),
+                tacticalKey("damage", "Damage per exposed target in health points.").defineInRange("damage", damage, 0, 100000),
+                tacticalKey("breakBlocks", "Allow this shell to remove eligible blocks.").define("breakBlocks", true),
+                tacticalKey("resistanceCap", "Maximum resistance of eligible blocks.").defineInRange("resistanceCap", cap, 0, 100));
+    }
 
     static {
         BUILDER.push("terminal");
@@ -40,8 +100,8 @@ public final class ModConfigs {
                 .defineInRange("cooldownMultiplier", 1.0D, 0.0D, 10.0D);
         BUILDER.pop();
         String radii = "Approximate destruction radii at default settings, in blocks.\n"
-                + "380mm (HEAVY) single-stage core 11–13, no outer terrain wave.\n"
-                + "500kg (SUPER_HEAVY) core 26–30, outer wave 52–60.\n"
+                + "380mm (HEAVY) single-stage core 11.385–13.455, no outer terrain wave.\n"
+                + "500kg (SUPER_HEAVY) core 26.91–31.05, outer wave 33.6–38.8.\n"
                 + "FISSION core 56, terrain cut ends at 95, structural falloff 95–146, bare trunks 146–180.\n"
                 + "FUSION core 76, terrain cut ends at 119, structural falloff 119–195, bare trunks 195–245.\n"
                 + "Across the inner 60% of the outer band, stone bricks, planks and logs progressively survive. "
@@ -73,7 +133,38 @@ public final class ModConfigs {
         DESTRUCTION_MAX_BLOCKS_PER_TICK = BUILDER.translation("cbc_stratagems.configuration.maxBlocksPerTick")
                 .comment("Shared per-server block budget for nuclear excavation and scheduled blast waves.")
                 .defineInRange("maxBlocksPerTick", 180000, 250, 250000);
+        CLUSTER = tactical("cluster", 14, 48, 6);
+        BOMBLET_COUNT = tacticalKey("bombletCount", "Bomblets in the five-tick burst window.").defineInRange("bombletCount", 22, 1, 48);
+        BOMBLET_RADIUS = tacticalKey("bombletRadius", "Splash radius of each bomblet in blocks.").defineInRange("bombletRadius", 5.25, 1, 8);
         BUILDER.pop();
+        AIRBURST = tactical("airburst", 18, 80, 6);
+        BURST_LIFT = tacticalKey("burstLift", "Maximum clear-space lift on ground contact in blocks.").defineInRange("burstLift", 8.0, 1, 16);
+        BUILDER.pop();
+        RAILCANNON = tactical("railcannon", 4, 1600, 8);
+        SCAR_RADIUS = tacticalKey("scarRadius", "Kinetic entry scar radius in blocks.").defineInRange("scarRadius", 1.5, .5, 2.5);
+        SHOCK_DAMAGE = tacticalKey("shockDamage", "Off-axis shock damage in health points.").defineInRange("shockDamage", 80.0, 0, 100000);
+        BUILDER.pop();
+        BUILDER.translation("cbc_stratagems.configuration.damage").push("damage");
+        BUILDER.translation(DAMAGE_KEY + "heavy").push("heavy");
+        HEAVY_DAMAGE = curve(60, 2, 740, .50, 1.5);
+        BUILDER.pop();
+        BUILDER.translation(DAMAGE_KEY + "superHeavy").push("superHeavy");
+        SUPER_HEAVY_DAMAGE = curve(240, 1.25, 1460, .55, 1.9);
+        BUILDER.pop();
+        BUILDER.translation(DAMAGE_KEY + "fission").push("fission");
+        FISSION_DAMAGE = nuclear(220, 4800, 800, 1200);
+        BUILDER.pop();
+        BUILDER.translation(DAMAGE_KEY + "fusion").push("fusion");
+        FUSION_DAMAGE = nuclear(360, 11640, 1600, 2400);
+        EMP_DAMAGE = value("empDamage", 4, 0, 1000000);
+        BUILDER.pop(3);
+        BUILDER.translation("cbc_stratagems.configuration.tactical").push("tactical");
+        tacticalKey("strafe", "Strafe autocannon blast.").push("strafe");
+        STRAFE_BREAK_BLOCKS = tacticalKey("strafe.breakBlocks", "Break exposed fragile blocks softer and less blast-resistant than dirt.")
+                .define("breakBlocks", true);
+        STRAFE_RADIUS = tacticalKey("strafe.radius", "Blast radius in blocks.").defineInRange("radius", 5.0, .1, 32);
+        STRAFE_DAMAGE = tacticalKey("strafe.damage", "Peak damage at the center in health points.").defineInRange("damage", 18.0, 0, 100000);
+        BUILDER.pop(2);
         SERVER_SPEC = BUILDER.build();
     }
 

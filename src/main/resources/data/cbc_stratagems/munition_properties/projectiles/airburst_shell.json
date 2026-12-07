@@ -1,0 +1,21 @@
+{
+  "gravity": -0.05,
+  "drag": 0.01,
+  "quadratic_drag": false,
+  "durability_mass": 0,
+  "penetration": 0,
+  "toughness": 1.0,
+  "deflection": 0.7,
+  "minimum_charge_power": 1.0,
+  "added_charge_power": 0.0,
+  "added_recoil": 1.0,
+  "can_squib": true,
+  "base_fuze": false,
+  "entity_damage": 18.0,
+  "knockback": 2.0,
+  "renders_invulnerable": false,
+  "ignores_invulnerability": true,
+  "ignores_entity_armor": true,
+  "block_damaging_explosive_power": 0,
+  "entity_damaging_explosive_power": 0
+}

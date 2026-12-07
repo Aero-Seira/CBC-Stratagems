@@ -2,7 +2,7 @@
   "parent": "cbc_stratagems:block/fission_shell",
   "transform": {
     "origin": "center",
-    "translation": [0, -0.31736641, 0],
-    "scale": 1.15
+    "translation": [0, -0.21484375, 0],
+    "scale": 1.25
   }
 }

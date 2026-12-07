@@ -2,7 +2,7 @@
   "required": true,
   "package": "com.aeroseira.cbcstratagems.compat.cbc.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["CannonProjectileMixin", "ProjectileFlightMixin"],
+  "mixins": ["CannonProjectileMixin", "ProjectileFlightMixin", "FuzeAudioMixin", "FlakAudioMixin"],
   "client": ["BlockHitEffectMixin", "BackupBlockHitEffectMixin"],
   "injectors": { "defaultRequire": 1 }
 }

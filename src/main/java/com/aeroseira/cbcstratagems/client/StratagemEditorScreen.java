@@ -7,6 +7,7 @@ import com.aeroseira.cbcstratagems.compat.cbc.CbcProjectileCatalog;
 import com.aeroseira.cbcstratagems.network.ClientboundStratagemSaveResultPacket;
 import com.aeroseira.cbcstratagems.network.ServerboundSaveCustomStratagemPacket;
 import com.aeroseira.cbcstratagems.stratagem.StratagemCommand;
+import com.aeroseira.cbcstratagems.stratagem.StratagemDefinition;
 import com.aeroseira.cbcstratagems.stratagem.StratagemDefinitionSummary;
 import com.aeroseira.cbcstratagems.stratagem.StratagemFireEntry;
 import com.aeroseira.cbcstratagems.stratagem.StratagemFirePlan;
@@ -15,6 +16,7 @@ import com.aeroseira.cbcstratagems.stratagem.StratagemImpactEffect;
 import com.aeroseira.cbcstratagems.stratagem.StratagemLaunchSpec;
 import com.aeroseira.cbcstratagems.stratagem.StratagemMotionMode;
 import com.aeroseira.cbcstratagems.stratagem.StratagemOriginLock;
+import com.aeroseira.cbcstratagems.stratagem.StratagemProjectileStackSpec.FluidSpec;
 import com.aeroseira.cbcstratagems.stratagem.StratagemProjectileStackSpec;
 import com.aeroseira.cbcstratagems.stratagem.StratagemTargetDistribution;
 import com.aeroseira.cbcstratagems.stratagem.StratagemTargetingSpec;
@@ -22,6 +24,7 @@ import com.aeroseira.cbcstratagems.stratagem.StratagemTargetingType;
 import com.aeroseira.cbcstratagems.stratagem.StratagemTerminalEntry;
 import com.aeroseira.cbcstratagems.stratagem.StratagemTrajectoryMode;
 import com.aeroseira.cbcstratagems.stratagem.StratagemTrajectorySpec;
+import com.aeroseira.cbcstratagems.stratagem.StratagemTransfer;
 import com.aeroseira.cbcstratagems.stratagem.StratagemValidator;
 import java.util.ArrayList;
 import java.util.List;
@@ -64,11 +67,13 @@ public final class StratagemEditorScreen extends StratagemScreen {
     private static final ResourceLocation DEFAULT_FUZE = ResourceLocation.fromNamespaceAndPath("createbigcannons", "impact_fuze");
 
     private static final List<ResourceLocation> FIRE_SOUND_PRESETS = List.of(
+            CBCStratagems.id("eagle_flyby"), CBCStratagems.id("orbital_fire"), CBCStratagems.id("railcannon_fire"),
             ResourceLocation.parse("createbigcannons:fire_big_cannon"), ResourceLocation.parse("createbigcannons:fire_autocannon"),
             ResourceLocation.parse("createbigcannons:fire_machine_gun"), ResourceLocation.parse("createbigcannons:fire_drop_mortar"));
 
     private final ResourceLocation id;
     private final boolean overwrite;
+    private final Component originalName;
     private String nameText;
     private String iconText;
     private String idText;
@@ -99,6 +104,8 @@ public final class StratagemEditorScreen extends StratagemScreen {
     private ResourceLocation fuzeId;
     private ResourceLocation tracerId;
     private ResourceLocation fluidId;
+    private ResourceLocation potionId;
+    private String bottleType;
     private boolean dropdownOpen;
     private DropdownTarget dropdownTarget;
     private final List<DropdownEntry> dropdownAll = new ArrayList<>();
@@ -118,6 +125,8 @@ public final class StratagemEditorScreen extends StratagemScreen {
     private Rect fuzeSelectorRect;
     private Rect tracerSelectorRect;
     private Rect fluidSelectorRect;
+    private Rect potionSelectorRect;
+    private Rect bottleSelectorRect;
     private Button saveButton;
     private Button backButton;
     private Button addVolleyButton;
@@ -133,6 +142,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
         super(Component.translatable("screen.cbc_stratagems.editor.title"));
         this.id = definition.id();
         this.overwrite = overwrite;
+        this.originalName = definition.name();
         this.nameText = definition.name().getString();
         this.iconText = definition.icon().toString();
         this.idText = overwrite && definition.id().getPath().startsWith("custom/")
@@ -150,6 +160,13 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
     public static StratagemEditorScreen create() {
         return new StratagemEditorScreen(defaultDefinition(), true, false);
+    }
+
+    public static StratagemEditorScreen fromImported(StratagemDefinition definition, String idText, boolean disabled) {
+        var screen = new StratagemEditorScreen(definition.summary(), disabled, false);
+        screen.idText = idText;
+        screen.dirty = true;
+        return screen;
     }
 
     public static StratagemEditorScreen edit(StratagemTerminalEntry entry) {
@@ -171,7 +188,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
         padButtons.clear();
         Layout layout = layout();
 
-        nameBox = addBox(layout.leftX() + 8, layout.top() + 20, layout.leftWidth() - 16, 16, 64);
+        nameBox = addBox(layout.leftX() + 8, layout.top() + 20, layout.leftWidth() - 16, 16, Math.max(64, nameText.length()));
         nameBox.setValue(nameText);
         nameBox.setResponder(value -> {
             if (!suppressBoxEvents) {
@@ -192,7 +209,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
             }
         });
 
-        idBox = addBox(layout.leftX() + 8, layout.top() + 92, layout.leftWidth() - 16, 16, 48);
+        idBox = addBox(layout.leftX() + 8, layout.top() + 92, layout.leftWidth() - 16, 16, 32767);
         idBox.setValue(idText);
         idBox.setEditable(!overwrite);
         idBox.setFilter(text -> text.chars().allMatch(StratagemEditorScreen::isValidPathChar));
@@ -219,17 +236,13 @@ public final class StratagemEditorScreen extends StratagemScreen {
             dirty = true;
         });
 
-        int stripBoxY = layout.bottom() - COMPONENT_STRIP_HEIGHT + 24;
-        int stripX = layout.centerX() + 8;
         int stripWidth = (layout.centerWidth() - 24) / 3;
-        fuzeSelectorRect = new Rect(stripX, stripBoxY, stripWidth - 4, 14);
-        fuzeTimerBox = addStripBox(stripX + stripWidth, stripBoxY, stripWidth - 4);
+        int stripX = layout.centerX() + 8;
+        fuzeTimerBox = addStripBox(stripX + stripWidth, 0, stripWidth - 4);
         fuzeTimerBox.setFilter(StratagemEditorScreen::isDigitsOnly);
-        fuzeDistanceBox = addStripBox(stripX + stripWidth * 2, stripBoxY, stripWidth - 4);
+        fuzeDistanceBox = addStripBox(stripX + stripWidth * 2, 0, stripWidth - 4);
         fuzeDistanceBox.setFilter(StratagemEditorScreen::isDigitsOnly);
-        tracerSelectorRect = new Rect(stripX, stripBoxY + 24, stripWidth - 4, 14);
-        fluidSelectorRect = new Rect(stripX + stripWidth, stripBoxY + 24, stripWidth - 4, 14);
-        fluidAmountBox = addStripBox(stripX + stripWidth * 2, stripBoxY + 24, stripWidth - 4);
+        fluidAmountBox = addStripBox(stripX + stripWidth * 2, 0, stripWidth - 4);
         fluidAmountBox.setFilter(StratagemEditorScreen::isDigitsOnly);
 
         dropdownFilterBox = addWidget(new EditBox(font, 0, 0, 224, 14, Component.translatable("screen.cbc_stratagems.editor.dropdown_filter")));
@@ -257,6 +270,25 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
         loadBoxesFromVolley(selectedVolley());
         updateWidgetVisibility();
+    }
+
+    private int componentStripTop(Layout layout) {
+        return layout.bottom() - COMPONENT_STRIP_HEIGHT - (CbcProjectileCatalog.isPotionFluid(fluidId) ? 24 : 0);
+    }
+
+    private void positionComponentStrip() {
+        Layout layout = layout();
+        int x = layout.centerX() + 8;
+        int y = componentStripTop(layout) + 24;
+        int col = (layout.centerWidth() - 24) / 3;
+        fuzeSelectorRect = new Rect(x, y, col - 4, 14);
+        fuzeTimerBox.setY(y);
+        fuzeDistanceBox.setY(y);
+        tracerSelectorRect = new Rect(x, y + 24, col - 4, 14);
+        fluidSelectorRect = new Rect(x + col, y + 24, col - 4, 14);
+        fluidAmountBox.setY(y + 24);
+        potionSelectorRect = new Rect(x, y + 48, 2 * col - 4, 14);
+        bottleSelectorRect = new Rect(x + 2 * col, y + 48, col - 4, 14);
     }
 
     private EditBox addBox(int x, int y, int width, int height, int maxLength) {
@@ -331,6 +363,20 @@ public final class StratagemEditorScreen extends StratagemScreen {
         if (fluidSelectorRect.contains(mouseX, mouseY)) {
             openDropdown(DropdownTarget.FLUID);
             return true;
+        }
+
+        if (CbcProjectileCatalog.isPotionFluid(fluidId)) {
+            if (potionSelectorRect.contains(mouseX, mouseY)) {
+                openDropdown(DropdownTarget.POTION);
+                return true;
+            }
+            if (bottleSelectorRect.contains(mouseX, mouseY)) {
+                int index = FluidSpec.BOTTLE_TYPES.indexOf(bottleType == null ? FluidSpec.DEFAULT_BOTTLE_TYPE : bottleType);
+                bottleType = FluidSpec.BOTTLE_TYPES.get((index + 1) % FluidSpec.BOTTLE_TYPES.size());
+                flushSelectedBoxes();
+                dirty = true;
+                return true;
+            }
         }
 
         for (Row row : leftRows) {
@@ -528,6 +574,17 @@ public final class StratagemEditorScreen extends StratagemScreen {
             if (editingRight) graphics.disableScissor();
         }
 
+        if (!dropdownOpen && !confirmingExit && inlineBox == null && mouseY >= layout.top() + 4 && mouseY < layout.bottom() - 4) {
+            for (Row row : rightRows) {
+                if (mouseX >= row.x && mouseX < row.x + row.width && mouseY + rightScroll >= row.y
+                        && mouseY + rightScroll < row.y + ROW_HEIGHT && row.label.getContents() instanceof
+                        net.minecraft.network.chat.contents.TranslatableContents text && text.getKey().endsWith("_sound_offset_ticks")) {
+                    graphics.renderTooltip(font, Component.translatable(text.getKey() + ".tooltip"), mouseX, mouseY);
+                    break;
+                }
+            }
+        }
+
         if (dropdownOpen) {
             renderDropdown(graphics, theme, mouseX, mouseY, partialTick);
         }
@@ -559,7 +616,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
         graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.command"), x, layout.top() + 128, theme.accent(), false);
         graphics.drawString(this.font, StratagemCommand.arrows(command, ""), x, layout.top() + 140, command.isEmpty() ? theme.disabled() : theme.text(), false);
-        if (commandConflicts()) {
+        if (!disabled && commandConflicts()) {
             graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.command_conflict"), x, layout.top() + 152, theme.danger(), false);
         }
 
@@ -597,7 +654,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
         graphics.fill(plane.x(), plane.y(), plane.x() + plane.width(), plane.y() + plane.height(), theme.panelLight());
         renderPlane(graphics, plane, theme);
 
-        int stripTop = layout.bottom() - COMPONENT_STRIP_HEIGHT;
+        int stripTop = componentStripTop(layout);
         graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.components"), x, stripTop + 2, theme.accent(), false);
         int labelY = stripTop + 14;
         graphics.drawString(this.font, Component.translatable("screen.cbc_stratagems.editor.field.fuze"), fuzeSelectorRect.x(), labelY, theme.muted(), false);
@@ -610,15 +667,23 @@ public final class StratagemEditorScreen extends StratagemScreen {
         renderSelector(graphics, fuzeSelectorRect, fuzeId, theme, mouseX, mouseY);
         renderSelector(graphics, tracerSelectorRect, tracerId, theme, mouseX, mouseY);
         renderSelector(graphics, fluidSelectorRect, fluidId, theme, mouseX, mouseY);
+        if (CbcProjectileCatalog.isPotionFluid(fluidId)) {
+            graphics.drawString(font, Component.translatable("screen.cbc_stratagems.editor.field.potion"), potionSelectorRect.x(), labelY + 48, theme.muted(), false);
+            graphics.drawString(font, Component.translatable("screen.cbc_stratagems.editor.field.bottle_type"), bottleSelectorRect.x(), labelY + 48, theme.muted(), false);
+            renderSelector(graphics, potionSelectorRect, PotionLabels.name(potionId), theme, mouseX, mouseY, potionId == null);
+            renderSelector(graphics, bottleSelectorRect, PotionLabels.bottle(bottleType), theme, mouseX, mouseY, false);
+        }
     }
 
     private void renderSelector(GuiGraphics graphics, Rect rect, ResourceLocation value, ScreenTheme theme, int mouseX, int mouseY) {
+        Component label = value == null ? Component.translatable("screen.cbc_stratagems.editor.select_none") : Component.literal(shortId(value));
+        renderSelector(graphics, rect, label, theme, mouseX, mouseY, value == null);
+    }
+
+    private void renderSelector(GuiGraphics graphics, Rect rect, Component label, ScreenTheme theme, int mouseX, int mouseY, boolean empty) {
         boolean hovered = rect.contains(mouseX, mouseY);
         graphics.fill(rect.x(), rect.y(), rect.x() + rect.width(), rect.y() + rect.height(), hovered ? theme.selected() : theme.panelLight());
-        String text = value == null
-                ? Component.translatable("screen.cbc_stratagems.editor.select_none").getString()
-                : shortId(value);
-        drawClipped(graphics, Component.literal(text), rect.x() + 4, rect.y() + 3, rect.width() - 8, value == null ? theme.disabled() : theme.text());
+        drawClipped(graphics, label, rect.x() + 4, rect.y() + 3, rect.width() - 8, empty ? theme.disabled() : theme.text());
     }
 
     private void renderTimeline(GuiGraphics graphics, Rect timeline, ScreenTheme theme) {
@@ -875,6 +940,26 @@ public final class StratagemEditorScreen extends StratagemScreen {
                 launch.fireSound().map(this::shortId).orElseGet(() -> Component.translatable("screen.cbc_stratagems.editor.select_none").getString()),
                 () -> openDropdown(DropdownTarget.FIRE_SOUND)));
         rowY += ROW_HEIGHT;
+        rightRows.add(Row.numeric(x, rowY, width, "field.fire_sound_offset_ticks",
+                EditorNumericField.integer(StratagemLaunchSpec.MIN_SOUND_OFFSET, StratagemLaunchSpec.MAX_SOUND_OFFSET,
+                        1, launch::fireSoundOffsetTicks, value -> updateLaunch(s -> s.withSoundOffsets(value, s.incomingSoundOffsetTicks())))));
+        rowY += ROW_HEIGHT;
+        rightRows.add(Row.select(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.incoming_sound"),
+                launch.incomingSound().map(this::shortId).orElseGet(() -> Component.translatable("screen.cbc_stratagems.editor.select_none").getString()),
+                () -> openDropdown(DropdownTarget.INCOMING_SOUND)));
+        rowY += ROW_HEIGHT;
+        rightRows.add(Row.numeric(x, rowY, width, "field.incoming_sound_offset_ticks",
+                EditorNumericField.optionalInteger(StratagemLaunchSpec.MIN_SOUND_OFFSET, StratagemLaunchSpec.MAX_SOUND_OFFSET,
+                        launch.resolvedIncomingOffsetTicks(), launch::incomingSoundOffsetTicks, value -> updateLaunch(s -> s.withSoundOffsets(s.fireSoundOffsetTicks(), value)))));
+        rowY += ROW_HEIGHT;
+        rightRows.add(Row.select(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.impact_sound"),
+                launch.impactSound().map(this::shortId).orElseGet(() -> Component.translatable("screen.cbc_stratagems.editor.select_none").getString()),
+                () -> openDropdown(DropdownTarget.IMPACT_SOUND)));
+        rowY += ROW_HEIGHT;
+        rightRows.add(Row.select(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.explosion_sound"),
+                launch.explosionSound().map(this::shortId).orElseGet(() -> Component.translatable("screen.cbc_stratagems.editor.select_none").getString()),
+                () -> openDropdown(DropdownTarget.EXPLOSION_SOUND)));
+        rowY += ROW_HEIGHT;
 
         int contentTop = layout.top() + 4;
         int contentBottom = layout.bottom() - 4;
@@ -1009,7 +1094,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
         }
         errors.addAll(StratagemValidator.validateDefinitionMessages(summary.definition()));
         ResourceLocation conflict = commandConflictId(summary.id(), summary.command());
-        if (conflict != null) {
+        if (!disabled && conflict != null) {
             errors.add(Component.translatable("screen.cbc_stratagems.editor.command_conflict_with", conflict.toString()));
         }
         if (!errors.isEmpty()) {
@@ -1042,7 +1127,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
         ResourceLocation parsedIcon = ResourceLocation.tryParse(iconText);
         return new StratagemDefinitionSummary(
                 requestedId != null ? requestedId : id,
-                nameText.isBlank() ? Component.translatable("stratagem.cbc_stratagems.custom") : Component.literal(nameText),
+                nameText.equals(originalName.getString()) ? originalName : nameText.isBlank() ? Component.translatable("stratagem.cbc_stratagems.custom") : Component.literal(nameText),
                 parsedIcon != null ? parsedIcon : FALLBACK_ICON,
                 List.copyOf(command),
                 cooldownTicks,
@@ -1056,16 +1141,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
      * 规则与 StratagemCustomManager.isCustomPath 一致；非法输入返回 null。
      */
     private ResourceLocation resolveEditorId() {
-        String path = idText == null ? "" : idText.trim();
-        if (path.isEmpty()) {
-            return null;
-        }
-        for (String segment : path.split("/")) {
-            if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) {
-                return null;
-            }
-        }
-        return CBCStratagems.id("custom/" + path);
+        return StratagemTransfer.validPath(idText) ? CBCStratagems.id("custom/" + idText) : null;
     }
 
     private boolean idTaken(ResourceLocation candidate) {
@@ -1077,7 +1153,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
                 .orElse(false);
     }
 
-    private static boolean isValidPathChar(int character) {
+    static boolean isValidPathChar(int character) {
         return character >= 'a' && character <= 'z'
                 || character >= '0' && character <= '9'
                 || character == '_' || character == '-' || character == '.' || character == '/';
@@ -1130,6 +1206,9 @@ public final class StratagemEditorScreen extends StratagemScreen {
         fuzeId = spec.fuze().map(StratagemProjectileStackSpec.FuzeSpec::id).orElse(null);
         tracerId = spec.tracer().map(StratagemProjectileStackSpec.TracerSpec::id).orElse(null);
         fluidId = spec.fluid().map(StratagemProjectileStackSpec.FluidSpec::id).orElse(null);
+        potionId = spec.fluid().flatMap(FluidSpec::potion).orElse(null);
+        bottleType = spec.fluid().flatMap(FluidSpec::bottleType).orElse(null);
+        positionComponentStrip();
         fuzeTimerBox.setValue(spec.fuze().flatMap(StratagemProjectileStackSpec.FuzeSpec::timerTicks).map(String::valueOf).orElse(""));
         fuzeDistanceBox.setValue(spec.fuze().flatMap(StratagemProjectileStackSpec.FuzeSpec::detonationDistance).map(String::valueOf).orElse(""));
         fluidAmountBox.setValue(spec.fluid().map(fluid -> Integer.toString(fluid.amount())).orElse(""));
@@ -1149,7 +1228,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
         Optional<Integer> fluidAmount = parseOptionalInt(fluidAmountBox.getValue());
         Optional<StratagemProjectileStackSpec.FluidSpec> fluid = fluidId == null || fluidAmount.isEmpty()
                 ? Optional.empty()
-                : Optional.of(new StratagemProjectileStackSpec.FluidSpec(fluidId, fluidAmount.get()));
+                : Optional.of(new FluidSpec(fluidId, fluidAmount.get(), Optional.ofNullable(potionId), Optional.ofNullable(bottleType)));
 
         StratagemFireEntry entry = selectedVolley();
         StratagemProjectileStackSpec updated = new StratagemProjectileStackSpec(
@@ -1180,10 +1259,16 @@ public final class StratagemEditorScreen extends StratagemScreen {
             case ICON -> minecraft.getResourceManager().listResources("textures/icon", id -> id.getPath().endsWith(".png"))
                     .keySet().stream().sorted(ResourceLocation::compareNamespaced)
                     .forEach(id -> dropdownAll.add(new DropdownEntry(Optional.empty(), id.toString(), id)));
-            case FIRE_SOUND -> {
+            case FIRE_SOUND, INCOMING_SOUND, IMPACT_SOUND, EXPLOSION_SOUND -> {
                 dropdownAll.add(DropdownEntry.none());
-                FIRE_SOUND_PRESETS.forEach(id -> dropdownAll.add(DropdownEntry.sound(id)));
-                BuiltInRegistries.SOUND_EVENT.keySet().stream().filter(id -> !FIRE_SOUND_PRESETS.contains(id))
+                var presets = switch (target) {
+                    case INCOMING_SOUND -> List.of("orbital_incoming", "eagle_flyby", "eagle_engine").stream().map(CBCStratagems::id).toList();
+                    case IMPACT_SOUND -> List.of("eagle_500kg_impact", "hellbomb_impact", "hellpod_impact", "eagle_smoke_impact", "eagle_gas_impact", "orbital_ems_impact").stream().map(CBCStratagems::id).toList();
+                    case EXPLOSION_SOUND -> List.of("impact_heavy", "impact_super_heavy", "impact_cluster", "impact_airburst", "impact_railcannon", "impact_fission", "impact_fusion").stream().map(CBCStratagems::id).toList();
+                    default -> FIRE_SOUND_PRESETS;
+                };
+                presets.forEach(id -> dropdownAll.add(DropdownEntry.sound(id)));
+                BuiltInRegistries.SOUND_EVENT.keySet().stream().filter(id -> !presets.contains(id))
                         .sorted(ResourceLocation::compareNamespaced).forEach(id -> dropdownAll.add(DropdownEntry.sound(id)));
             }
             case PROJECTILE -> {
@@ -1204,9 +1289,14 @@ public final class StratagemEditorScreen extends StratagemScreen {
             }
             case FLUID -> {
                 dropdownAll.add(DropdownEntry.none());
-                BuiltInRegistries.FLUID.keySet().stream()
-                        .sorted(ResourceLocation::compareNamespaced)
+                CbcProjectileCatalog.fluidIds().stream()
                         .forEach(fluidId -> dropdownAll.add(new DropdownEntry(Optional.empty(), fluidId.toString(), fluidId)));
+            }
+            case POTION -> {
+                dropdownAll.add(DropdownEntry.none());
+                for (var id : CbcProjectileCatalog.potionIds()) {
+                    dropdownAll.add(new DropdownEntry(Optional.empty(), PotionLabels.name(id).getString() + " (" + id + ")", id));
+                }
             }
         }
         dropdownOpen = true;
@@ -1214,8 +1304,8 @@ public final class StratagemEditorScreen extends StratagemScreen {
         dropdownFilterBox.setX(bounds.x() + 8);
         dropdownFilterBox.setY(bounds.y() + 8);
         dropdownFilterBox.visible = true;
-        dropdownFilterBox.setMaxLength(target == DropdownTarget.FIRE_SOUND ? 32767 : 48);
-        dropdownFilterBox.setHint(Component.translatable(target == DropdownTarget.FIRE_SOUND
+        dropdownFilterBox.setMaxLength(target.isSound() ? 32767 : 48);
+        dropdownFilterBox.setHint(Component.translatable(target.isSound()
                 ? "screen.cbc_stratagems.editor.sound_filter" : "screen.cbc_stratagems.editor.dropdown_filter"));
         dropdownFilterBox.setValue("");
         setFocused(dropdownFilterBox);
@@ -1237,7 +1327,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
                 dropdownEntries.add(entry);
             }
         }
-        if (dropdownTarget == DropdownTarget.FIRE_SOUND && !query.isEmpty()) {
+        if (dropdownTarget != null && dropdownTarget.isSound() && !query.isEmpty()) {
             StratagemLaunchSpec.parseFireSoundId(query).result()
                     .filter(id -> dropdownEntries.stream().noneMatch(entry -> id.equals(entry.value())))
                     .ifPresent(id -> {
@@ -1275,15 +1365,25 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
     private void selectDropdownEntry(DropdownEntry entry) {
         switch (dropdownTarget) {
-            case FIRE_SOUND -> {
-                updateLaunch(s -> s.withFireSound(Optional.ofNullable(entry.value())));
+            case FIRE_SOUND, INCOMING_SOUND, IMPACT_SOUND, EXPLOSION_SOUND -> {
+                var value = Optional.ofNullable(entry.value());
+                updateLaunch(s -> switch (dropdownTarget) {
+                    case FIRE_SOUND -> s.withFireSound(value);
+                    case INCOMING_SOUND -> s.withIncomingSound(value);
+                    case IMPACT_SOUND -> s.withImpactSound(value);
+                    case EXPLOSION_SOUND -> s.withExplosionSound(value);
+                    default -> throw new IllegalStateException();
+                });
                 stopSoundPreview();
                 if (entry.value() != null) {
                     var sound = BuiltInRegistries.SOUND_EVENT.getOptional(entry.value())
                             .orElseGet(() -> SoundEvent.createVariableRangeEvent(entry.value()));
                     soundPreview = SimpleSoundInstance.forUI(sound, 1.0F);
                     minecraft.getSoundManager().play(soundPreview);
-                    previewTicks = 20;
+                    // The longest built-in launch cue is the 2.2-second Eagle pass.
+                    boolean builtInLaunch = CBCStratagems.MOD_ID.equals(entry.value().getNamespace())
+                            && FIRE_SOUND_PRESETS.contains(entry.value());
+                    previewTicks = builtInLaunch ? 45 : 20;
                 }
             }
             case ICON -> iconBox.setValue(entry.value().toString());
@@ -1299,7 +1399,23 @@ public final class StratagemEditorScreen extends StratagemScreen {
                 dirty = true;
             }
             case FLUID -> {
+                boolean wasPotion = CbcProjectileCatalog.isPotionFluid(fluidId);
                 fluidId = entry.value();
+                if (!CbcProjectileCatalog.isPotionFluid(fluidId)) {
+                    potionId = null;
+                    bottleType = null;
+                } else if (!wasPotion) {
+                    potionId = ResourceLocation.withDefaultNamespace("poison");
+                    if (fluidAmountBox.getValue().isBlank()) {
+                        fluidAmountBox.setValue(Integer.toString(Math.min(1000, CbcProjectileCatalog.fluidShellCapacity())));
+                    }
+                }
+                positionComponentStrip();
+                flushSelectedBoxes();
+                dirty = true;
+            }
+            case POTION -> {
+                potionId = entry.value();
                 flushSelectedBoxes();
                 dirty = true;
             }
@@ -1587,7 +1703,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
         int x = layout.centerX() + 8;
         int y = layout.top() + 20 + TIMELINE_HEIGHT + 22;
         int width = layout.centerWidth() - 16;
-        int size = Math.min(width, Math.max(80, layout.bottom() - COMPONENT_STRIP_HEIGHT - 8 - y));
+        int size = Math.min(width, componentStripTop(layout) - 8 - y);
         return new Rect(x + (width - size) / 2, y, size, size);
     }
 
@@ -1621,7 +1737,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
         return commandConflictId(selfId != null ? selfId : id, command) != null;
     }
 
-    private ResourceLocation commandConflictId(ResourceLocation selfId, List<StratagemCommand> candidate) {
+    static ResourceLocation commandConflictId(ResourceLocation selfId, List<StratagemCommand> candidate) {
         if (candidate.isEmpty()) {
             return null;
         }
@@ -1629,23 +1745,11 @@ public final class StratagemEditorScreen extends StratagemScreen {
             if (other.id().equals(selfId)) {
                 continue;
             }
-            if (isPrefix(candidate, other.command()) || isPrefix(other.command(), candidate)) {
+            if (StratagemValidator.commandsConflict(candidate, other.command())) {
                 return other.id();
             }
         }
         return null;
-    }
-
-    private static boolean isPrefix(List<StratagemCommand> possiblePrefix, List<StratagemCommand> fullCommand) {
-        if (possiblePrefix.size() > fullCommand.size()) {
-            return false;
-        }
-        for (int i = 0; i < possiblePrefix.size(); i++) {
-            if (possiblePrefix.get(i) != fullCommand.get(i)) {
-                return false;
-            }
-        }
-        return true;
     }
 
     private String enabledText(boolean value) {
@@ -1733,7 +1837,10 @@ public final class StratagemEditorScreen extends StratagemScreen {
         FUZE,
         TRACER,
         FLUID,
-        FIRE_SOUND
+        POTION,
+        FIRE_SOUND, INCOMING_SOUND, IMPACT_SOUND, EXPLOSION_SOUND;
+
+        boolean isSound() { return this == FIRE_SOUND || this == INCOMING_SOUND || this == IMPACT_SOUND || this == EXPLOSION_SOUND; }
     }
 
     private record DropdownEntry(Optional<ItemStack> icon, String label, ResourceLocation value) {

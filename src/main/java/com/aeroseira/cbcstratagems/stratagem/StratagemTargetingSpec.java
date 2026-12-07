@@ -2,7 +2,9 @@ package com.aeroseira.cbcstratagems.stratagem;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import java.util.Optional;
+import java.util.Comparator;
+import java.util.UUID;
+import javax.annotation.Nullable;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -153,7 +155,10 @@ public record StratagemTargetingSpec(
             case PRECISE -> markerPosition;
             case RANDOM_AREA -> markerPosition.add(worldOffset(randomDiscOffset(level, radius), throwerYaw));
             case VECTOR_PATH -> markerPosition.add(worldOffset(vectorPathOffset(shotIndex, shotCount, elapsedVolleyTicks), throwerYaw));
-            case AUTO_LOCK -> autoLockTarget(level, markerPosition, owner).orElse(markerPosition);
+            case AUTO_LOCK -> {
+                var target = lockTarget(level, markerPosition, owner == null ? null : owner.getUUID(), null);
+                yield target == null ? markerPosition : target.getBoundingBox().getCenter();
+            }
         };
     }
 
@@ -190,22 +195,21 @@ public record StratagemTargetingSpec(
         return new Vec3(startOffsetX + dx * progress, 0.0D, startOffsetZ + dz * progress);
     }
 
-    private Optional<Vec3> autoLockTarget(ServerLevel level, Vec3 markerPosition, Entity owner) {
-        if (lockRadius <= 0.0D) {
-            return Optional.empty();
-        }
-
-        AABB searchBox = AABB.ofSize(markerPosition, lockRadius * 2.0D, lockRadius * 2.0D, lockRadius * 2.0D);
-        return level.getEntitiesOfClass(LivingEntity.class, searchBox, entity -> isValidLockTarget(entity, owner))
-                .stream()
-                .min((left, right) -> Double.compare(left.distanceToSqr(markerPosition), right.distanceToSqr(markerPosition)))
-                .map(LivingEntity::position);
+    @Nullable
+    public LivingEntity lockTarget(ServerLevel level, Vec3 marker, @Nullable UUID owner, @Nullable LivingEntity current) {
+        var area = new AABB(marker, marker).inflate(lockRadius);
+        var priority = Comparator.comparingDouble(LivingEntity::getMaxHealth).reversed()
+                .thenComparingDouble(e -> e.distanceToSqr(marker)).thenComparingInt(Entity::getId);
+        var best = level.getEntitiesOfClass(LivingEntity.class, area, e -> validTarget(e, owner)
+                && e.distanceToSqr(marker) <= lockRadius * lockRadius).stream().min(priority).orElse(null);
+        double retention = lockRadius * 1.25;
+        if (current != null && validTarget(current, owner) && current.distanceToSqr(marker) <= retention * retention
+                && (best == null || current.getMaxHealth() >= best.getMaxHealth())) return current;
+        return best;
     }
 
-    private boolean isValidLockTarget(LivingEntity entity, Entity owner) {
-        if (!entity.isAlive() || entity == owner) {
-            return false;
-        }
-        return !hostileOnly || entity instanceof Enemy;
+    private boolean validTarget(LivingEntity entity, @Nullable UUID owner) {
+        return entity.isAlive() && !entity.isSpectator() && !entity.isInvulnerable()
+                && !entity.getUUID().equals(owner) && (!hostileOnly || entity instanceof Enemy);
     }
 }

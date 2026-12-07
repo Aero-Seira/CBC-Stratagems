@@ -1,0 +1,56 @@
+{
+  "name": {
+    "translate": "stratagem.cbc_stratagems.orbital_airburst_strike"
+  },
+  "icon": "cbc_stratagems:textures/icon/orbital_airburst_strike.png",
+  "command": [
+    "right",
+    "right",
+    "right"
+  ],
+  "cooldown_ticks": 1500,
+  "countdown_ticks": 60,
+  "fire_plan": {
+    "volleys": [
+      {
+        "projectile_stack": {
+          "id": "cbc_stratagems:airburst_shell",
+          "count": 1,
+          "fuze": {
+            "id": "createbigcannons:proximity_fuze",
+            "detonation_distance": 8
+          },
+          "tracer": {
+            "id": "createbigcannons:tracer_tip"
+          }
+        },
+        "shots": 1,
+        "targeting": {
+          "type": "random_area",
+          "radius": 5
+        },
+        "trajectory": {
+          "mode": "fixed",
+          "relative_to_thrower": true,
+          "spawn_bearing_degrees": 180.0,
+          "spawn_distance": 42,
+          "max_obstruction_blocks": 16
+        },
+        "launch": {
+          "incoming_sound_offset_ticks": -32,
+          "incoming_sound": "cbc_stratagems:orbital_incoming",
+          "explosion_sound": "cbc_stratagems:impact_airburst",
+          "fire_sound_offset_ticks": -2,
+          "fire_sound": "cbc_stratagems:orbital_fire",
+          "origin_lock": "strike",
+          "spawn_height": 96,
+          "power": 8,
+          "smoke_trail": false,
+          "impact_effect": "none"
+        },
+        "repeat": 4,
+        "repeat_interval_ticks": 70
+      }
+    ]
+  }
+}

@@ -2,7 +2,7 @@
   "parent": "cbc_stratagems:block/super_heavy_bomb",
   "transform": {
     "origin": "center",
-    "translation": [0, -0.50381515, 0],
-    "scale": 1.2
+    "translation": [0, 0.0, 0],
+    "scale": 1.1
   }
 }

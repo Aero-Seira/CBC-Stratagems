@@ -1,5 +1,6 @@
 package com.aeroseira.cbcstratagems.destruction;
 
+import com.aeroseira.cbcstratagems.registry.ModConfigs;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
@@ -35,7 +36,7 @@ final class FusionEmp {
         for (var entity : blocks.level.getEntitiesOfClass(LivingEntity.class, new AABB(center, center).inflate(inner))) {
             if (entity.isSpectator() || entity.ignoreExplosion(blocks.context) || shocked.contains(entity.getId())
                     || entity.getBoundingBox().getCenter().distanceToSqr(center) > inner * inner) continue;
-            if (sight.visibility(entity.getBoundingBox()) > 0 && shocked.add(entity.getId())) entity.hurt(damage, (float) (4 * blocks.powerMultiplier));
+            if (sight.visibility(entity.getBoundingBox()) > 0 && shocked.add(entity.getId())) entity.hurt(damage, (float) (ModConfigs.EMP_DAMAGE.get() * blocks.powerMultiplier));
         }
         int edits = 0;
         int cx = Mth.floor(center.x) >> 4, cz = Mth.floor(center.z) >> 4;

@@ -12,6 +12,21 @@ public final class StratagemFireSchedule {
     private StratagemFireSchedule() {
     }
 
+    public record AudioTicks(int fire, int incoming) {}
+
+    private static final int MIN_FIRE_LEAD_BEFORE_INCOMING = WorldSoundCurve.MAX_FIRE_DELAY + 4;
+
+    public static AudioTicks audioTicks(int start, int launch, int impact, StratagemLaunchSpec spec) {
+        int fire = Math.max(start, launch + spec.fireSoundOffsetTicks());
+        int incoming = Math.max(start, impact + spec.resolvedIncomingOffsetTicks());
+        if (spec.fireSound().isPresent() && spec.incomingSound().isPresent() && spec.fireSoundOffsetTicks() <= 0) {
+            fire = Math.max(start, Math.min(fire, incoming - MIN_FIRE_LEAD_BEFORE_INCOMING));
+            // A marker cannot emit before deployment, even when a custom incoming offset asks for it.
+            incoming = Math.max(incoming, fire + MIN_FIRE_LEAD_BEFORE_INCOMING);
+        }
+        return new AudioTicks(fire, incoming);
+    }
+
     public record ScheduledShot(StratagemFireEntry entry, int volleyIndex, int fireTick, double exactFireTick, int order, int shotIndex, int shotCount) {
         public double elapsedVolleyTicks() {
             return Math.max(0.0D, exactFireTick - entry.startTicks());

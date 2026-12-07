@@ -72,13 +72,14 @@ class VolleyCodecTest {
                     var penetration = (mask & 2) == 0 ? Optional.<Float>empty() : Optional.of(15.75F);
                     var toughness = (mask & 4) == 0 ? Optional.<Float>empty() : Optional.of(128F);
                     var expected = StratagemLaunchSpec.DEFAULT.withBallistics(mass, penetration, toughness)
-                            .withOriginLock(lock).withFireSound(sound);
+                            .withIncomingSound(sound).withImpactSound(sound).withExplosionSound(sound).withOriginLock(lock).withFireSound(sound);
                     JsonObject json = new JsonObject();
                     mass.ifPresent(v -> json.addProperty("durability_mass", v));
                     penetration.ifPresent(v -> json.addProperty("penetration", v));
                     toughness.ifPresent(v -> json.addProperty("toughness", v));
                     if (lock != StratagemOriginLock.NONE) json.addProperty("origin_lock", lock.getSerializedName());
-                    sound.ifPresent(id -> json.addProperty("fire_sound", id.toString()));
+                    for (String field : List.of("fire_sound", "incoming_sound", "impact_sound", "explosion_sound"))
+                        sound.ifPresent(id -> json.addProperty(field, id.toString()));
                     assertEquals(json, StratagemLaunchSpec.CODEC.encodeStart(JsonOps.INSTANCE, expected).getOrThrow());
                     assertEquals(expected, StratagemLaunchSpec.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow());
                     roundTrip(StratagemLaunchSpec.STREAM_CODEC, expected);
@@ -88,11 +89,28 @@ class VolleyCodecTest {
     }
 
     @Test
+    void signedOffsetsAndExplicitZeroRoundTrip() {
+        for (int fire : List.of(-400, -16, 0, 200)) {
+            for (var incoming : List.of(Optional.<Integer>empty(), Optional.of(-400), Optional.of(0), Optional.of(200))) {
+                var launch = StratagemLaunchSpec.DEFAULT.withSoundOffsets(fire, incoming).withFireSound(Optional.empty());
+                var json = StratagemLaunchSpec.CODEC.encodeStart(JsonOps.INSTANCE, launch).getOrThrow().getAsJsonObject();
+                assertEquals(fire != 0, json.has("fire_sound_offset_ticks"));
+                assertEquals(incoming.isPresent(), json.has("incoming_sound_offset_ticks"));
+                assertEquals(launch, StratagemLaunchSpec.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow());
+                roundTrip(StratagemLaunchSpec.STREAM_CODEC, launch);
+            }
+        }
+    }
+
+    @Test
     void invalidSoundIdsFailDecode() {
         for (String invalid : List.of("", ":fire", "pack:", "Bad:fire", "pack:bad sound", "pack:sound:extra")) {
             JsonObject json = new JsonObject();
-            json.addProperty("fire_sound", invalid);
-            assertTrue(StratagemLaunchSpec.CODEC.parse(JsonOps.INSTANCE, json).error().isPresent(), invalid);
+            for (String field : List.of("fire_sound", "incoming_sound", "impact_sound", "explosion_sound")) {
+                json.addProperty(field, invalid);
+                assertTrue(StratagemLaunchSpec.CODEC.parse(JsonOps.INSTANCE, json).error().isPresent(), field);
+                json.remove(field);
+            }
         }
     }
 

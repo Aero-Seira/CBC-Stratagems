@@ -1,5 +1,6 @@
 package com.aeroseira.cbcstratagems.destruction;
 
+import com.aeroseira.cbcstratagems.stratagem.ProjectileAudio;
 import com.aeroseira.cbcstratagems.CBCStratagems;
 import com.aeroseira.cbcstratagems.network.ClientboundStratagemImpactFxPacket;
 import com.aeroseira.cbcstratagems.registry.ModConfigs;
@@ -60,10 +61,18 @@ public final class StrikeDestructionManager {
         schedule.beginTick(level.getServer().getTickCount());
         StrikeDestructionTask task;
         int coreEdits;
-        if (preset.nuclear()) {
+        if (preset.tactical()) {
+            var blast = TacticalDestruction.create(level, center, preset, directSource, owner, true);
+            if (net.neoforged.neoforge.event.EventHooks.onExplosionStart(level, blast.explosion)) return true;
+            NeoForge.EVENT_BUS.post(new StrikeDestructionEvent(level, center, preset,
+                    preset == StrikeImpactVfxPreset.RAILCANNON ? ModConfigs.SCAR_RADIUS.get() : 0, blast.outerRadius(), owner));
+            coreEdits = blast.impact();
+            task = blast;
+        } else if (preset.nuclear()) {
             long emission = level.getGameTime(), seed = level.random.nextLong();
             double scale = ModConfigs.destructionRadiusMultiplier();
             var blast = new NuclearDestruction(level, center, preset, directSource, owner, emission, seed, scale);
+            if (blast.blocks.startCanceled()) return true;
             float clearance = (float) StrikeGroundContact.clearance(level, center, blast.outerRadius);
             NeoForge.EVENT_BUS.post(
                     new StrikeDestructionEvent(level, center, preset, blast.craterRadius, blast.outerRadius, owner));
@@ -77,7 +86,7 @@ public final class StrikeDestructionManager {
                     seed,
                     scale,
                     BlastSurfaces.nextId(),
-                    clearance);
+                    clearance, ProjectileAudio.explosion(directSource));
             blast.surfaces = new BlastSurfaces(level, packet);
             packet.broadcast(level);
             coreEdits = blast.impact(remaining(schedule));
@@ -86,10 +95,11 @@ public final class StrikeDestructionManager {
             // Covers the widest conventional dust ring across client variations.
             float clearance = (float) StrikeGroundContact.clearance(level, center, 2 * preset.ring);
             var blast = new ConventionalDestruction(level, center, preset, directSource, owner);
+            if (blast.blocks.startCanceled()) return true;
             NeoForge.EVENT_BUS.post(
                     new StrikeDestructionEvent(level, center, preset, blast.radius, blast.outerRadius(), owner));
             new ClientboundStratagemImpactFxPacket(center.x, center.y, center.z, preset.intensity, preset,
-                    -1, 0, 1, 0, clearance).broadcast(level);
+                    -1, 0, 1, 0, clearance, ProjectileAudio.explosion(directSource)).broadcast(level);
             coreEdits = blast.impact();
             task = blast;
         }
@@ -97,6 +107,10 @@ public final class StrikeDestructionManager {
         if (task.finished()) task.close();
         else schedule.queue.addLast(new Entry(level, task));
         return true;
+    }
+
+    public static void previewTactical(ServerLevel level, Vec3 center, StrikeImpactVfxPreset preset, Entity projectile) {
+        TacticalDestruction.create(level, center, preset, projectile, null, false).impact();
     }
 
     private static int remaining(Schedule schedule) {

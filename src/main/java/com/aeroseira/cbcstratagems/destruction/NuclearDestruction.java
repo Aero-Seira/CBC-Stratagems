@@ -1,6 +1,7 @@
 package com.aeroseira.cbcstratagems.destruction;
 
 import com.aeroseira.cbcstratagems.CBCStratagems;
+import com.aeroseira.cbcstratagems.registry.ModConfigs;
 import com.aeroseira.cbcstratagems.stratagem.StrikeImpactVfxPreset;
 import com.aeroseira.cbcstratagems.stratagem.StrikeWaveMath;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
@@ -21,13 +22,14 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 final class NuclearDestruction implements StrikeDestructionTask {
-    private final BlastBlocks blocks;
+    final BlastBlocks blocks;
     private final BlastSight sight;
     private final Vec3 center, surfaceOrigin;
     private final IntOpenHashSet hit = new IntOpenHashSet();
     private final IntOpenHashSet sustainedHit = new IntOpenHashSet();
     private final DamageSource shock, heat;
     private final boolean fusion;
+    private final ModConfigs.NuclearDamage damageCurve;
     private final long emission;
     final double craterRadius, outerRadius;
     private final double fragileRange, shockRange, excess, thermalRange, innerHeight;
@@ -56,6 +58,7 @@ final class NuclearDestruction implements StrikeDestructionTask {
         this.center = center;
         this.emission = emission;
         fusion = preset == StrikeImpactVfxPreset.FUSION;
+        damageCurve = fusion ? ModConfigs.FUSION_DAMAGE : ModConfigs.FISSION_DAMAGE;
         var random = new SplittableRandom(seed);
         var dimensions = StrikeWaveMath.Variation.sample(preset, random);
         double groundRing = dimensions.groundRing(preset, scale);
@@ -113,9 +116,10 @@ final class NuclearDestruction implements StrikeDestructionTask {
                 blocks.level.getEntitiesOfClass(LivingEntity.class, new AABB(surfaceOrigin, surfaceOrigin).inflate(thermalRange))) {
             double distance = entity.getBoundingBox().getCenter().distanceTo(surfaceOrigin);
             if (entity.isSpectator() || entity.ignoreExplosion(blocks.context) || distance >= thermalRange) continue;
-            double fluence = profile.surfaceBreakout * (1 - distance / thermalRange) * sight.blastExposure(entity.getBoundingBox());
+            double exposure = profile.surfaceBreakout * sight.blastExposure(entity.getBoundingBox());
+            double fluence = exposure * (1 - distance / thermalRange);
             if (fluence <= 0) continue;
-            entity.hurt(heat, (float) ((fusion ? 64 : 48) * fluence * blocks.powerMultiplier));
+            entity.hurt(heat, (float) (damageCurve.flash().at(distance, thermalRange, thermalRange) * exposure * blocks.powerMultiplier));
             entity.igniteForSeconds((float) (1 + 5 * fluence));
         }
     }
@@ -149,13 +153,14 @@ final class NuclearDestruction implements StrikeDestructionTask {
                     : entity.getBoundingBox().getCenter();
             Vec3 offset = observer.subtract(surfaceOrigin);
             double distance = offset.length();
-            if (distance > outer || distance <= inner || !hit.add(entity.getId())) continue;
+            if (distance > outer || (inner > 0 && distance <= inner) || !hit.add(entity.getId())) continue;
             if (entity instanceof ServerPlayer player && surfaces != null) surfaces.arrival(player, age);
             if (entity == blocks.context.getDirectSourceEntity() || entity.isSpectator() || entity.ignoreExplosion(blocks.context))
                 continue;
-            double strength = profile.surfaceBreakout * (1 - distance / shockRange)
-                    * (.3 + .7 * sight.blastExposure(entity.getBoundingBox())) * blocks.powerMultiplier;
-            entity.hurt(shock, (float) ((fusion ? 180 : 120) * strength));
+            double transmission = profile.surfaceBreakout * (.3 + .7 * sight.blastExposure(entity.getBoundingBox())) * blocks.powerMultiplier;
+            double falloff = 1 - distance / shockRange;
+            double strength = transmission * falloff;
+            entity.hurt(shock, (float) (damageCurve.machDamage().get() * Math.pow(falloff, damageCurve.machExponent().get()) * transmission));
             if (entity instanceof Player player && player.getAbilities().flying && player.getAbilities().instabuild)
                 continue;
             Vec3 impulse = offset.normalize().scale(3.5 * strength);
@@ -185,9 +190,10 @@ final class NuclearDestruction implements StrikeDestructionTask {
             double localPower = StrikeWaveMath.sustainedPower(u);
             if (blocks.entityShielding && !transmission.reaches(net.minecraft.core.BlockPos.containing(entity.getBoundingBox().getCenter()),
                     profile.transmissionAllowance(localPower))) continue;
-            double strength = profile.surfaceBreakout * localPower * sight.blastExposure(entity.getBoundingBox()) * blocks.powerMultiplier;
+            double exposure = profile.surfaceBreakout * sight.blastExposure(entity.getBoundingBox()) * blocks.powerMultiplier;
+            double strength = exposure * localPower;
             if (strength <= 0 || !sustainedHit.add(entity.getId())) continue;
-            entity.hurt(shock, (float) ((fusion ? 112 : 82) * strength));
+            entity.hurt(shock, (float) (damageCurve.sustainedDamage().get() * Math.pow(localPower, damageCurve.sustainedExponent().get()) * exposure));
             if (entity instanceof Player player && player.getAbilities().flying && player.getAbilities().instabuild)
                 continue;
             entity.push(

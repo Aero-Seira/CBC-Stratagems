@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.SplittableRandom;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -23,6 +24,8 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -56,7 +59,10 @@ public class NuclearDestructionGameTests {
     @GameTest(template = ARENA, skyAccess = true, batch = "nuclear_flash")
     public static void intactThermalShadow(GameTestHelper test) {
         var level = test.getLevel();
-        var base = test.absolutePos(new BlockPos(58, 18, 36));
+        var anchor = test.absolutePos(new BlockPos(58, 18, 36));
+        // Nearby batches may leave a roof above the nominal fixture. Both lanes need open sky.
+        int terrain = StrikeDestructionGameTests.highestSurface(level, anchor.offset(-23, 0, -4), anchor.offset(23, 0, 4));
+        var base = new BlockPos(anchor.getX(), Math.max(anchor.getY(), terrain + 1), anchor.getZ());
         fill(level, base.offset(-23, 0, -2), base.offset(23, 0, 2), Blocks.STONE);
         fill(level, base.offset(3, 1, -4), base.offset(5, 5, 4), Blocks.STONE);
         set(level, base.west(16).above().north(), Blocks.OAK_PLANKS);
@@ -115,7 +121,13 @@ public class NuclearDestructionGameTests {
         fill(level, bed.offset(46, -3, -4), bed.offset(57, -1, 4), Blocks.DIRT);
         fill(level, bed.offset(46, 0, -4), bed.offset(57, 0, 4), Blocks.GRASS_BLOCK);
         var rim = bed.east(48);
-        var substrates = List.of(Blocks.STONE, Blocks.DEEPSLATE, Blocks.SANDSTONE, Blocks.TERRACOTTA);
+        var sandstone = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getOptional(
+                net.minecraft.resources.ResourceLocation.parse("biomesoplenty:white_sandstone")).orElse(Blocks.SANDSTONE);
+        var state = sandstone.defaultBlockState();
+        test.assertTrue(NuclearSurface.natural(state) && NuclearSurface.rock(state) && !NuclearSurface.softSoil(state),
+                "sandstone forms a hard bed");
+        test.assertTrue(NuclearSurface.finish(state, rim, 1) == Blocks.TINTED_GLASS, "strong heat vitrifies sandstone");
+        var substrates = List.of(Blocks.STONE, Blocks.DEEPSLATE, sandstone, Blocks.TERRACOTTA);
         for (int i = 0; i < substrates.size(); i++) set(level, rim.south(i + 1).below(), substrates.get(i));
         set(level, rim.north(), Blocks.SANDSTONE);
         var shielded = bed.west(48);
@@ -262,7 +274,10 @@ public class NuclearDestructionGameTests {
     @GameTest(template = ARENA, skyAccess = true, batch = "nuclear_lighting")
     public static void plasmaUpdatesHeightmapsAndLight(GameTestHelper test) {
         var level = test.getLevel();
-        var p = test.absolutePos(new BlockPos(60, 32, 36));
+        var anchor = test.absolutePos(new BlockPos(60, 32, 36));
+        // Keep the full 22-block-deep lighting fixture under open sky in a shared GameTest world.
+        int surface = StrikeDestructionGameTests.highestSurface(level, anchor.offset(-22, 0, -22), anchor.offset(22, 0, 22));
+        var p = anchor.atY(Math.max(anchor.getY(), surface + 22));
         fill(level, p.offset(-22, -22, -22), p.offset(22, 0, 22), Blocks.STONE);
         var lamp = p.below(15);
         set(level, lamp, Blocks.GLOWSTONE);
@@ -276,17 +291,6 @@ public class NuclearDestructionGameTests {
             while (!crater.carved()) crater.advance(500, 512, 2048);
             view.close();
         }
-        var light = level.getChunkSource().getLightEngine();
-        var barriers = new ArrayList<CompletableFuture<?>>();
-        for (int cx = (p.getX() - 22) >> 4; cx <= (p.getX() + 22) >> 4; cx++) {
-            for (int cz = (p.getZ() - 22) >> 4; cz <= (p.getZ() + 22) >> 4; cz++)
-                barriers.add(light.waitForPendingTasks(cx, cz));
-        }
-        var done = CompletableFuture.allOf(barriers.toArray(CompletableFuture[]::new));
-        level.getServer().managedBlock(() -> {
-            light.tryScheduleUpdate();
-            return done.isDone();
-        });
         var floor = p;
         while (level.isEmptyBlock(floor)) floor = floor.below();
         var chunk = level.getChunkAt(floor);
@@ -298,11 +302,51 @@ public class NuclearDestructionGameTests {
             test.assertTrue(
                     chunk.getHeight(map, p.getX(), p.getZ()) == floor.getY(), "updated crater height for " + map);
         }
-        test.assertTrue(
-                level.getBrightness(LightLayer.SKY, floor.above()) == 15
-                        && level.getBrightness(LightLayer.BLOCK, lamp.above()) == 14,
-                "sky at floor " + level.getBrightness(LightLayer.SKY, floor.above()) + " block light "
-                        + level.getBrightness(LightLayer.BLOCK, lamp.above()));
+        var skySample = floor.above();
+        awaitLighting(test, p, 22, () -> level.getBrightness(LightLayer.SKY, skySample) == 15
+                && level.getBrightness(LightLayer.BLOCK, lamp.above()) == 14, "crater floor sky 15 and lamp neighbor 14");
+        test.succeed();
+    }
+
+    private static void awaitLighting(GameTestHelper test, BlockPos center, int radius,
+            BooleanSupplier expected, String description) {
+        var level = test.getLevel();
+        var light = level.getChunkSource().getLightEngine();
+        var barriers = new ArrayList<CompletableFuture<?>>();
+        for (int x = (center.getX() - radius) >> 4; x <= (center.getX() + radius) >> 4; x++)
+            for (int z = (center.getZ() - radius) >> 4; z <= (center.getZ() + radius) >> 4; z++)
+                barriers.add(light.waitForPendingTasks(x, z));
+        var done = CompletableFuture.allOf(barriers.toArray(CompletableFuture[]::new));
+        long deadline = System.nanoTime() + 5_000_000_000L;
+        level.getServer().managedBlock(() -> {
+            light.tryScheduleUpdate();
+            return System.nanoTime() >= deadline || (done.isDone() && !light.hasLightWork() && expected.getAsBoolean());
+        });
+        test.assertTrue(done.isDone() && !done.isCompletedExceptionally() && expected.getAsBoolean(), description);
+    }
+
+    @GameTest(template = ARENA, skyAccess = true, batch = "section_lighting", timeoutTicks = 200)
+    public static void clearedSectionRelights(GameTestHelper test) {
+        var level = test.getLevel();
+        var chunk = level.getChunkAt(test.absolutePos(new BlockPos(60, 32, 36)));
+        var base = new BlockPos(chunk.getPos().getMinBlockX(), 128, chunk.getPos().getMinBlockZ());
+        var end = base.offset(15, 15, 15);
+        var mid = base.offset(8, 8, 8);
+        fill(level, base, end, Blocks.STONE);
+        awaitLighting(test, mid, 0, () -> level.getBrightness(LightLayer.SKY, mid) == 0, "opaque section");
+        var center = mid.getCenter();
+        var context = new Explosion(level, null, center.x, center.y, center.z, 16, false, Explosion.BlockInteraction.DESTROY);
+        var blocks = new BlastBlocks(level, context, new SplittableRandom(301), 0, 0);
+        try (var view = new IgnitionTerrain(blocks, Vec3.atCenterOf(mid), 32)) {
+            var writer = new RockColumns(view);
+            for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++)
+                writer.excavate(chunk, base.getX() + x, base.getZ() + z, base.getY(), end.getY(), false, true);
+            writer.flush();
+        }
+        awaitLighting(test, mid, 0, () -> level.getBrightness(LightLayer.SKY, mid) == 15, "relit section");
+        for (var pos : BlockPos.betweenClosed(base, end))
+            test.assertTrue(level.isEmptyBlock(pos) && level.getBrightness(LightLayer.SKY, pos) == 15
+                    && level.getBrightness(LightLayer.BLOCK, pos) == 0, "cleared section light at " + pos);
         test.succeed();
     }
 
@@ -345,6 +389,16 @@ public class NuclearDestructionGameTests {
         var level = test.getLevel();
         var p = test.absolutePos(new BlockPos(58, 24, 36));
         var center = Vec3.atCenterOf(p);
+        // Other terrain fixtures can build above the template ceiling. Establish the open
+        // sky this surface-scan fixture requires before snapshotting the wall and ice.
+        for (var column : BlockPos.betweenClosed(p.offset(-30, 0, -8), p.offset(30, 0, 8))) {
+            int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE,
+                    column.getX(), column.getZ());
+            for (int y = p.getY() + 1; y < top; y++) {
+                var pos = column.atY(y);
+                if (!level.isEmptyBlock(pos)) level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+            }
+        }
         // Force more targets than fit in the prompt pass, all in the shadow of this wall.
         var wall = p.east(3);
         fill(level, wall.offset(0, -3, -8), wall.offset(2, 3, 8), Blocks.STONE);
@@ -414,8 +468,8 @@ public class NuclearDestructionGameTests {
         var level = test.getLevel();
         var p = test.absolutePos(new BlockPos(56, 24, 38));
         var center = Vec3.atCenterOf(p);
-        var open = cow(level, p.west(46));
-        var covered = cow(level, p.east(46));
+        var open = new DamageRecordingCow(level, p.west(46));
+        var covered = new DamageRecordingCow(level, p.east(46));
         fill(level, p.offset(35, -3, -4), p.offset(38, 5, 4), Blocks.BEDROCK);
         double distance = open.getBoundingBox().getCenter().distanceTo(center);
         var payload = new ArrayList<StrikeDestructionEvent>();
@@ -431,7 +485,7 @@ public class NuclearDestructionGameTests {
             ModConfigs.ENTITY_DAMAGE_SHIELDING.set(previousShielding);
             NeoForge.EVENT_BUS.unregister(listener);
         }
-        float flashed = open.getHealth();
+        float flashed = open.received;
         double range = payload.getFirst().outerRadius() * 145 / 180;
         int cross = 1;
         while (StrikeWaveMath.shockRadius(cross, range, 1) < distance) cross++;
@@ -444,7 +498,7 @@ public class NuclearDestructionGameTests {
                 if (age == arrival) {
                     NeoForge.EVENT_BUS.unregister(this);
                     ModConfigs.DESTRUCTION_MAX_BLOCKS_PER_TICK.set(budget);
-                    double full = flashed - open.getHealth(), reduced = 200 - covered.getHealth();
+                    double full = open.received - flashed, reduced = covered.received;
                     test.assertTrue(
                             full > 0 && Math.abs(reduced / full - .30) < .001,
                             "covered/open shock damage " + reduced + "/" + full);
@@ -453,14 +507,14 @@ public class NuclearDestructionGameTests {
                             "radial shock impulse on crossing tick");
                 } else
                     test.assertTrue(
-                            open.getHealth() == flashed && covered.getHealth() == 200,
+                            open.received == flashed && covered.received == 0,
                             "shock arrived too early at " + age);
             }
         };
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, ServerTickEvent.Post.class, observer);
         test.succeedWhen(() -> test.assertTrue(
                 level.getGameTime() - emission > arrival
-                        && covered.getHealth() < 200
+                        && covered.received > 0
                         && StrikeDestructionManager.activeTasks(level) == 0,
                 "waves completed"));
     }
@@ -501,7 +555,11 @@ public class NuclearDestructionGameTests {
                         StrikeWaveMath.machExcess(preset)), "Mach front leads the widest fast plume");
             }
         }
-        var p = test.absolutePos(new BlockPos(58, 24, 36));
+        var anchor = test.absolutePos(new BlockPos(58, 24, 36));
+        // The tested wall and deck stand in open air above a ten-block sand bed.
+        // Other GameTest batches can leave masonry over the template in the shared world.
+        int surface = StrikeDestructionGameTests.highestSurface(level, anchor.offset(-46, 0, -46), anchor.offset(46, 0, 46));
+        var p = anchor.atY(Math.max(anchor.getY(), surface + 11));
         Vec3 center = Vec3.atCenterOf(p);
         var context =
                 new Explosion(level, null, center.x, center.y, center.z, 1, false, Explosion.BlockInteraction.DESTROY);
@@ -578,8 +636,11 @@ public class NuclearDestructionGameTests {
         var profile = new CraterProfile(preset == FUSION, scale, variation.groundRing(preset, scale), 100, 721);
         double width = profile.timberRange - profile.strongRange;
         int edge = (int) Math.ceil(variation.fragileRange(preset, scale));
-        var base = test.absolutePos(new BlockPos(52, 28, 35));
-        base = base.atY(Math.max(base.getY(), level.getMinBuildHeight() + edge + 8));
+        var anchor = test.absolutePos(new BlockPos(52, 28, 35));
+        // Prior batches can leave a floating stone ceiling above the template. Keep both
+        // the outdoor tree bed and the lower-hemisphere probes above that terrain.
+        int terrain = StrikeDestructionGameTests.highestSurface(level, anchor.offset(-2, 0, -20), anchor.offset(edge + 2, 0, 17));
+        var base = anchor.atY(Math.max(anchor.getY(), terrain + edge + 8));
         var center = Vec3.atBottomCenterOf(base.above());
         var bed = preset == FUSION ? Blocks.SAND : Blocks.STONE;
         fill(level, base.offset(-2, -5, -17), base.offset(edge + 2, 0, 17), bed);
@@ -607,7 +668,11 @@ public class NuclearDestructionGameTests {
             fill(level, root, root.above(5), Blocks.BIRCH_LOG);
             for (int h = 6; h <= edge; h++) leaves(level, root.above(h));
             set(level, root.south(), Blocks.GLASS);
-            set(level, root.south(2), Blocks.DEAD_BUSH);
+            // Neighbor updates from shattered glass must not uproot an otherwise missed bush.
+            var bush = root.south(2);
+            set(level, bush.below(), Blocks.SAND);
+            set(level, bush, Blocks.DEAD_BUSH);
+            test.assertTrue(level.getBlockState(bush).canSurvive(level, bush), "supported fringe bush");
             bareTrees.add(root);
         }
         // An open column beside the raised test bed samples the lower hemisphere at two heights.
@@ -767,7 +832,12 @@ public class NuclearDestructionGameTests {
     @GameTest(template = ARENA, skyAccess = true, batch = "nuclear_fairness", timeoutTicks = 400)
     public static void concurrentNuclearBudget(GameTestHelper test) {
         var level = test.getLevel();
-        var origins = List.of(test.absolutePos(new BlockPos(29, 25, 36)), test.absolutePos(new BlockPos(92, 25, 36)));
+        var first = test.absolutePos(new BlockPos(29, 25, 36));
+        var second = test.absolutePos(new BlockPos(92, 25, 36));
+        // Both glass rings need the same open approach above any terrain left by earlier batches.
+        int surface = StrikeDestructionGameTests.highestSurface(level, first.offset(-24, 0, -24), second.offset(24, 0, 24));
+        int y = Math.max(first.getY(), surface + 25);
+        var origins = List.of(first.atY(y), second.atY(y));
         var rings = new ArrayList<List<BlockPos>>();
         for (var origin : origins) {
             var glass = new ArrayList<BlockPos>();
@@ -850,7 +920,7 @@ public class NuclearDestructionGameTests {
                 }
             }
             test.assertTrue(
-                    ModPackets.PROTOCOL_VERSION.equals("18")
+                    ModPackets.PROTOCOL_VERSION.equals("27")
                             && Float.isNaN(preview.groundClearance())
                             && preview.emissionTick() == -1
                             && preview.radiusScale() == 1,
@@ -1295,14 +1365,14 @@ public class NuclearDestructionGameTests {
         var blast = new NuclearDestruction(level, center, FUSION, null, null, level.getGameTime() - 500, 880, 1);
         try {
             blast.impact(4096);
-            var target = cow(level, sea.offset(-7, 1, -7)); // After the thermal flash and fast shell.
+            var target = new DamageRecordingCow(level, sea.offset(-7, 1, -7)); // After the thermal flash and fast shell.
             try {
                 double range = StrikeWaveMath.Variation.sample(FUSION, new SplittableRandom(880))
                         .groundRing(FUSION, 1) * CraterProfile.RANGE_PER_RING;
                 double expected = StrikeWaveMath.sustainedPower(target.getBoundingBox().getCenter().distanceTo(center) / range);
                 while (blast.ready(500)) blast.advance(4096, 16384);
-                test.assertTrue(blast.finished() && Math.abs(target.getHealth() - (200 - 112 * expected)) < .01,
-                        "85-block sustained damage at the sea surface: " + target.getHealth());
+                test.assertTrue(blast.finished() && Math.abs(target.received - 2400 * expected) < .01,
+                        "85-block sustained damage at the sea surface: " + target.received);
             } finally {
                 target.discard();
             }
@@ -1354,15 +1424,7 @@ public class NuclearDestructionGameTests {
         var sync = new BlastSurfaces(level, fx);
         sync.commit(p.getX(), p.getZ(), p.getY(), 80);
         sync.commit(p.getX(), p.getZ(), p.getY(), 170);
-        var player = new StrikeDestructionGameTests.ParticleObserver(level);
-        player.moveTo(Vec3.atCenterOf(p));
-        var sent = new net.neoforged.neoforge.event.level.ChunkWatchEvent.Sent(player, level.getChunkAt(p), level);
-        BlastSurfaces.sent(sent);
-        var payloads = player.packets.stream()
-                .filter(net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket.class::isInstance)
-                .map(net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket.class::cast)
-                .map(net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket::payload)
-                .toList();
+        var payloads = replayImpactAt(level, p);
         test.assertTrue(payloads.contains(fx), "late tracking client received original emission");
         test.assertTrue(
                 payloads.stream()
@@ -1373,6 +1435,18 @@ public class NuclearDestructionGameTests {
                                 && packet.anchors().getFirst().progress() == 170),
                 "late replay contained latest revision and half-slab contact");
         test.succeed();
+    }
+
+    public static List<CustomPacketPayload> replayImpactAt(ServerLevel level, BlockPos p) {
+        var player = new StrikeDestructionGameTests.ParticleObserver(level);
+        player.moveTo(Vec3.atCenterOf(p));
+        var sent = new net.neoforged.neoforge.event.level.ChunkWatchEvent.Sent(player, level.getChunkAt(p), level);
+        BlastSurfaces.sent(sent);
+        return player.packets.stream()
+                .filter(ClientboundCustomPayloadPacket.class::isInstance)
+                .map(ClientboundCustomPayloadPacket.class::cast)
+                .map(ClientboundCustomPayloadPacket::payload)
+                .toList();
     }
 
     @GameTest(template = ARENA, skyAccess = true, batch = "nuclear_geology")
@@ -1436,7 +1510,9 @@ public class NuclearDestructionGameTests {
     @GameTest(template = ARENA, skyAccess = true, batch = "shallow_hellbomb")
     public static void shallowHellbombBreaksOutThroughFourBlocks(GameTestHelper test) {
         var level = test.getLevel();
-        var bed = test.absolutePos(new BlockPos(52, 54, 35));
+        // The distant witnesses extend beyond the template. Keep them above neighboring test
+        // platforms so the planner samples the soil and timber as the original surface.
+        var bed = test.absolutePos(new BlockPos(52, 0, 35)).atY(level.getMaxBuildHeight() - 32);
         var center = Vec3.atBottomCenterOf(bed.below(3));
         long seed = 721;
         var variation = StrikeWaveMath.Variation.sample(FISSION, new SplittableRandom(seed));
@@ -1469,6 +1545,9 @@ public class NuclearDestructionGameTests {
         set(level, glass, Blocks.GLASS);
         set(level, shadow, Blocks.GLASS);
         fill(level, bed.offset(-6, 1, -2), bed.offset(-6, 6, 3), Blocks.BEDROCK);
+        test.assertTrue(level.getHeight(Heightmap.Types.WORLD_SURFACE, soil.getX(), soil.getZ()) == soil.getY() + 1
+                        && level.getBlockState(soil).is(Blocks.DIRT) && level.getBlockState(soil.below(2)).is(Blocks.STONE),
+                "initial soil fixture at " + soil + ": " + level.getBlockState(soil) + " / " + level.getBlockState(soil.below(2)));
         var open = cow(level, bed.east(10).above());
         var shaded = cow(level, bed.west(10).above());
         boolean shielding = ModConfigs.ENTITY_DAMAGE_SHIELDING.get();
@@ -1490,8 +1569,8 @@ public class NuclearDestructionGameTests {
             test.assertTrue(level.isEmptyBlock(bed.below(i)), "cap or bowl obstruction at depth " + i);
         test.assertTrue(level.isEmptyBlock(shoulder.below(4)), "rock shoulder cleared beyond the core");
         test.assertTrue(level.isEmptyBlock(soil) && level.getBlockState(soil.below(2)).is(Blocks.STONE),
-                "outer soil scoured down to the hard substrate");
-        test.assertTrue(level.isEmptyBlock(timber) && level.isEmptyBlock(timber.above(3)), "outer timber swept");
+                "outer soil at " + soil + " over substrate: " + level.getBlockState(soil) + " / " + level.getBlockState(soil.below(2)));
+        test.assertTrue(level.isEmptyBlock(timber) && level.isEmptyBlock(timber.above(3)), "outer timber at " + timber + ": " + level.getBlockState(timber) + " / " + level.getBlockState(timber.above(3)));
         test.assertTrue(level.isEmptyBlock(glass) && level.getBlockState(shadow).is(Blocks.GLASS),
                 "outer Mach sweep reached exposed glass and respected the bedrock wall");
         test.succeed();
@@ -1602,23 +1681,23 @@ public class NuclearDestructionGameTests {
         fill(level, bed.offset(-12, 1, -10), bed.offset(12, 12, 10), Blocks.WATER);
         var center = Vec3.atCenterOf(bed.above(4));
         var target = bed.east(8).above(4);
-        var first = cow(level, target);
+        var first = new DamageRecordingCow(level, target);
         var blast = new NuclearDestruction(level, center, FISSION, null, null, level.getGameTime(), 721, .5);
         blast.impact(3000);
-        float afterFlash = first.getHealth();
-        test.assertTrue(afterFlash < 200, "prompt visibility through water");
+        float afterFlash = first.received;
+        test.assertTrue(afterFlash > 0, "prompt visibility through water");
         test.runAfterDelay(1, () -> {
             blast.clock(3000);
-            test.assertTrue(first.getHealth() < afterFlash - 50 && first.getDeltaMovement().x > 1,
+            test.assertTrue(first.received > afterFlash + 50 && first.getDeltaMovement().x > 1,
                     "underwater fast shock dealt damage and impulse");
             first.discard();
         });
         test.runAfterDelay(15, () -> {
             try {
                 blast.clock(3000);
-                var late = cow(level, target);
+                var late = new DamageRecordingCow(level, target);
                 while (blast.coreReady()) blast.carve(256, 1024);
-                test.assertTrue(late.getHealth() < 175 && late.getDeltaMovement().x > 1,
+                test.assertTrue(late.received > 25 && late.getDeltaMovement().x > 1,
                         "underwater entity hit by sustained contact after fast shell passed");
                 late.discard();
             } finally {
@@ -1759,7 +1838,11 @@ public class NuclearDestructionGameTests {
     @GameTest(template = ARENA, skyAccess = true, batch = "outer_vertical_window")
     public static void sustainedWindowKeepsHighOuterDeck(GameTestHelper test) {
         var level = test.getLevel();
-        var bed = test.absolutePos(new BlockPos(52, 33, 36));
+        var anchor = test.absolutePos(new BlockPos(52, 33, 36));
+        // Other batches can leave tall terrain above the template's cleared volume. The two
+        // glass decks must be the only structures above this flat bed in the ignition snapshot.
+        int terrain = StrikeDestructionGameTests.highestSurface(level, anchor.offset(-52, 0, -22), anchor.offset(52, 0, 22));
+        var bed = anchor.atY(Math.max(anchor.getY(), terrain + 14));
         fill(level, bed.offset(-52, -14, -22), bed.offset(52, 0, 22), Blocks.STONE);
         var center = Vec3.atBottomCenterOf(bed.above());
         var profile = new CraterProfile(false, .25, 30, 270, 72);

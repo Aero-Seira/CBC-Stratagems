@@ -37,6 +37,10 @@
           "max_obstruction_blocks": 16
         },
         "launch": {
+          "fire_sound_offset_ticks": -16,
+          "fire_sound": "cbc_stratagems:eagle_flyby",
+          "explosion_sound": "cbc_stratagems:impact_super_heavy",
+          "impact_sound": "cbc_stratagems:eagle_500kg_impact",
           "origin_lock": "strike",
           "spawn_height": 96,
           "power": 16.0

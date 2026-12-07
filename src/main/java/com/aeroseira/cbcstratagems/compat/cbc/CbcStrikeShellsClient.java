@@ -1,5 +1,6 @@
 package com.aeroseira.cbcstratagems.compat.cbc;
 
+import rbasamoyai.createbigcannons.munitions.autocannon.AutocannonProjectileRenderer;
 import dev.engine_room.flywheel.lib.visualization.SimpleBlockEntityVisualizer;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
@@ -16,6 +17,7 @@ public final class CbcStrikeShellsClient {
     }
 
     private static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
+        event.registerEntityRenderer(CbcStrikeShells.STRAFE_ENTITY.get(), AutocannonProjectileRenderer::new);
         CbcStrikeShells.SHELLS.forEach(shell -> event.registerEntityRenderer(shell.entity.get(), BigCannonProjectileRenderer::new));
         event.registerBlockEntityRenderer(CbcStrikeShells.FUZED_SHELL.get(), context -> new StrikeShellFuzeRenderer());
     }

@@ -1,0 +1,57 @@
+{
+  "name": {
+    "translate": "stratagem.cbc_stratagems.eagle_cluster_bomb"
+  },
+  "icon": "cbc_stratagems:textures/icon/eagle_cluster_bomb.png",
+  "command": [
+    "up",
+    "right",
+    "down",
+    "down",
+    "right"
+  ],
+  "cooldown_ticks": 700,
+  "countdown_ticks": 50,
+  "fire_plan": {
+    "volleys": [
+      {
+        "projectile_stack": {
+          "id": "cbc_stratagems:cluster_bomb",
+          "count": 1,
+          "fuze": {
+            "id": "createbigcannons:proximity_fuze",
+            "detonation_distance": 8
+          },
+          "tracer": {
+            "id": "createbigcannons:tracer_tip"
+          }
+        },
+        "shots": 3,
+        "targeting": {
+          "type": "vector_path",
+          "relative_to_thrower": true,
+          "start_offset_x": -12,
+          "end_offset_x": 12
+        },
+        "trajectory": {
+          "mode": "fixed",
+          "relative_to_thrower": true,
+          "spawn_bearing_degrees": 270,
+          "spawn_distance": 42,
+          "max_obstruction_blocks": 16
+        },
+        "launch": {
+          "fire_sound_offset_ticks": -20,
+          "fire_sound": "cbc_stratagems:eagle_flyby",
+          "explosion_sound": "cbc_stratagems:impact_cluster",
+          "origin_lock": "none",
+          "spawn_height": 72,
+          "power": 12,
+          "smoke_trail": false,
+          "impact_effect": "none"
+        },
+        "shot_interval_ticks": 4
+      }
+    ]
+  }
+}

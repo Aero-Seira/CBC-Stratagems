@@ -1,0 +1,32 @@
+{
+  "name": { "text": "轨道 <测试> & 火力", "color": "gold" },
+  "icon": "cbc_stratagems:textures/icon/orbital_precision_strike.png",
+  "command": ["left", "up", "left"],
+  "cooldown_ticks": 125,
+  "countdown_ticks": 23,
+  "fire_plan": {
+    "volleys": [
+      {
+        "projectile_stack": {
+          "id": "createbigcannons:fluid_shell",
+          "fuze": { "id": "createbigcannons:timed_fuze", "timer_ticks": 31, "detonation_distance": 9 },
+          "tracer": { "id": "createbigcannons:tracer_tip" },
+          "fluid": { "id": "create:potion", "amount": 250, "potion": "minecraft:long_weakness", "bottle_type": "splash" }
+        },
+        "start_ticks": 3, "shots": 4, "shot_interval_ticks": 0.25, "repeat": 2, "repeat_interval_ticks": 8,
+        "targeting": { "type": "vector_path", "start_offset_z": -5, "end_offset_x": 12, "path_speed": 4.5, "relative_to_thrower": true },
+        "launch": {
+          "motion_mode": "glide", "smoke_trail": false, "no_ricochet": true, "impact_effect": "sparks",
+          "durability_mass": 2.25, "penetration": 3.5, "toughness": 4.75, "origin_lock": "strike",
+          "fire_sound_offset_ticks": -16, "incoming_sound_offset_ticks": 18,
+          "fire_sound": "test:custom/fire", "incoming_sound": "test:custom/incoming",
+          "impact_sound": "test:custom/contact", "explosion_sound": "test:custom/blast"
+        }
+      },
+      {
+        "projectile_stack": { "id": "createbigcannons:solid_shot" },
+        "targeting": { "type": "auto_lock", "lock_radius": 22.5, "hostile_only": false }
+      }
+    ]
+  }
+}

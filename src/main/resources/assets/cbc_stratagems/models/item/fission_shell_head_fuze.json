@@ -9,5 +9,9 @@
     "fuze": {
       "parent": "cbc_stratagems:block/fission_shell/head_fuze"
     }
+  },
+  "ambientocclusion": false,
+  "transform": {
+    "translation": [0, 0, 0]
   }
 }

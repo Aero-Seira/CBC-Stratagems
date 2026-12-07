@@ -6,6 +6,7 @@ import rbasamoyai.createbigcannons.munitions.config.components.BallisticProperti
 
 /** Implemented by the CBC base projectile mixin. */
 public interface CbcLaunchModifiers {
+    net.minecraft.world.phys.Vec3 cbcStratagems$forces(net.minecraft.world.phys.Vec3 position, net.minecraft.world.phys.Vec3 velocity);
     void cbcStratagems$apply(StratagemLaunchSpec launch);
     BallisticPropertiesComponent cbcStratagems$ballistics(BallisticPropertiesComponent ammo);
     boolean cbcStratagems$blocksPenetration();

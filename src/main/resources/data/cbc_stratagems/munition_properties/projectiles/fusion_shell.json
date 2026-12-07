@@ -3,7 +3,7 @@
   "drag": 0.01,
   "quadratic_drag": false,
   "durability_mass": 2.0,
-  "penetration": 1.0,
+  "penetration": 0.0,
   "toughness": 1.0,
   "deflection": 0.7,
   "minimum_charge_power": 1.0,

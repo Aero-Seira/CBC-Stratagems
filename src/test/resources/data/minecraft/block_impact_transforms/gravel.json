@@ -1,0 +1,6 @@
+{
+  "transform_chance": 1.0,
+  "transforms": [
+    { "transform": { "block": "minecraft:clay" } }
+  ]
+}

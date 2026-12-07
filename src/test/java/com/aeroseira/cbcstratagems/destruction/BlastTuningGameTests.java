@@ -10,8 +10,6 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
@@ -28,6 +26,133 @@ public class BlastTuningGameTests {
     private static final int FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
     private static final double[] POWERS = {.25, 1, 4};
 
+    @GameTest(template = ARENA, skyAccess = true, batch = "conventional_fluids")
+    public static void shallowFluidsExposeTheBed(GameTestHelper test) {
+        var level = test.getLevel();
+        var bed = test.absolutePos(new BlockPos(55, 41, 36));
+        for (var preset : List.of(StrikeImpactVfxPreset.HEAVY, StrikeImpactVfxPreset.SUPER_HEAVY)) {
+            for (var fluid : List.of(Blocks.WATER, Blocks.LAVA)) {
+                for (int depth = 1; depth <= 3; depth++) {
+                    fill(level, bed.offset(-5, 1, -5), bed.offset(5, 4, 5), Blocks.AIR);
+                    fill(level, bed.offset(-5, -2, -5), bed.offset(0, 0, 5), Blocks.STONE);
+                    fill(level, bed.offset(1, -2, -5), bed.offset(5, 0, 5), Blocks.DIRT);
+                    fill(level, bed.offset(-5, 1, -5), bed.offset(5, depth, 5), fluid);
+                    var blast = new ConventionalDestruction(level, bed.above(depth + 1).getCenter(), preset, null, null);
+                    try {
+                        blast.impact();
+                        test.assertTrue(level.isEmptyBlock(bed.above()) && level.isEmptyBlock(bed)
+                                && level.isEmptyBlock(bed.east()), preset + " failed through " + depth + " " + fluid);
+                    } finally {
+                        blast.close();
+                    }
+                }
+            }
+        }
+        // At the lowest shield threshold vanilla water has exactly the threshold resistance.
+        // Exercise the host material even for a waterlogged block with an empty collision shape.
+        var threshold = ModConfigs.SHIELD_RESISTANCE_THRESHOLD;
+        double previous = threshold.get();
+        try {
+            threshold.set(100.0);
+            var wet = net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED;
+            level.setBlock(bed, Blocks.OAK_SLAB.defaultBlockState().setValue(wet, true), FLAGS);
+            level.setBlock(bed.east(), Blocks.BARRIER.defaultBlockState().setValue(wet, true), FLAGS);
+            level.setBlock(bed.west(), Blocks.SEAGRASS.defaultBlockState(), FLAGS);
+            var blast = new ConventionalDestruction(level, bed.above().getCenter(), StrikeImpactVfxPreset.HEAVY, null, null);
+            try {
+                blast.impact();
+                test.assertTrue(level.isEmptyBlock(bed) && level.isEmptyBlock(bed.west())
+                        && level.getBlockState(bed.east()).is(Blocks.BARRIER), "waterlogged hosts retain their resistance");
+            } finally {
+                blast.close();
+            }
+        } finally {
+            threshold.set(previous);
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = ARENA, skyAccess = true, batch = "strike_damage_peaks")
+    public static void conventionalWardenAndLiveDamage(GameTestHelper test) {
+        var level = test.getLevel();
+        var p = test.absolutePos(new BlockPos(55, 45, 36));
+        for (var preset : List.of(StrikeImpactVfxPreset.HEAVY, StrikeImpactVfxPreset.SUPER_HEAVY)) {
+            var warden = EntityType.WARDEN.create(level);
+            warden.moveTo(p.getCenter());
+            level.addFreshEntity(warden);
+            var center = warden.getBoundingBox().getCenter().add(preset == StrikeImpactVfxPreset.HEAVY ? 1.5 : 6, 0, 0);
+            var blast = new ConventionalDestruction(level, center, preset, null, null);
+            try {
+                test.assertTrue(warden.getHealth() == 500, "full health Warden");
+                blast.impact();
+                test.assertTrue(warden.isDeadOrDying(), preset + " kills Warden on first damage");
+            } finally {
+                blast.close();
+                warden.discard();
+            }
+        }
+        var target = new DamageRecordingCow(level, p);
+        var blast = new ConventionalDestruction(level, target.getBoundingBox().getCenter(),
+                StrikeImpactVfxPreset.HEAVY, null, null);
+        var bonus = ModConfigs.HEAVY_DAMAGE.coreBonus();
+        double previous = bonus.get();
+        try {
+            bonus.set(150.0);
+            blast.impact();
+            test.assertTrue(Math.abs(target.received - 210) < .01, "live core bonus " + target.received);
+        } finally {
+            bonus.set(previous);
+            target.discard();
+            blast.close();
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = ARENA, skyAccess = true, batch = "nuclear_flash_peaks")
+    public static void nuclearFlashPeaksAndLiveConfig(GameTestHelper test) {
+        var level = test.getLevel();
+        // Give every excavation a fresh, exposed pad above the shared test terrain.
+        var p = test.absolutePos(new BlockPos(55, 0, 36)).atY(level.getMaxBuildHeight() - 16);
+        for (var preset : List.of(StrikeImpactVfxPreset.FISSION, StrikeImpactVfxPreset.FUSION)) {
+            var settings = preset == StrikeImpactVfxPreset.FUSION ? ModConfigs.FUSION_DAMAGE : ModConfigs.FISSION_DAMAGE;
+            var bonus = settings.flash().coreBonus();
+            double original = bonus.get();
+            try {
+                for (boolean edited : List.of(false, true)) {
+                    fill(level, p.offset(-2, -3, -2), p.offset(2, -1, 2), Blocks.STONE);
+                    var target = new DamageRecordingCow(level, p);
+                    // The probe passes 1/1000 of each damage reading through vanilla hurt().
+                    // A fusion flash alone exceeds a cow's default health before ground contact.
+                    target.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH).setBaseValue(40);
+                    target.setHealth(target.getMaxHealth());
+                    var blast = new NuclearDestruction(level, target.getBoundingBox().getCenter(), preset, null, null,
+                            level.getGameTime() - 500, 721, .5);
+                    try {
+                        if (edited) bonus.set(127.0);
+                        double expected = edited ? settings.flash().baseDamage().get() + 127
+                                : preset == StrikeImpactVfxPreset.FUSION ? 12000 : 5020;
+                        blast.impact(0);
+                        test.assertTrue(Math.abs(target.flash - expected) < .01,
+                                preset + " flash " + target.flash + " expected " + expected);
+                        double mach = preset == StrikeImpactVfxPreset.FUSION ? 1600 : 800;
+                        double contact = preset == StrikeImpactVfxPreset.FUSION ? 2400 : 1200;
+                        test.assertTrue(Math.abs(target.shock - mach) < .01, preset + " Mach peak " + target.shock);
+                        test.assertTrue(target.isAlive(), "damage witness survived the flash and Mach front");
+                        while (blast.coreReady()) blast.carve(256, 2048);
+                        test.assertTrue(Math.abs(target.shock - mach - contact) < .01,
+                                preset + " sustained peak " + (target.shock - mach));
+                    } finally {
+                        blast.close();
+                        target.discard();
+                    }
+                }
+            } finally {
+                bonus.set(original);
+            }
+        }
+        test.succeed();
+    }
+
     @GameTest(template = ARENA, skyAccess = true, batch = "conventional_power")
     public static void conventionalPower(GameTestHelper test) {
         var level = test.getLevel();
@@ -38,7 +163,7 @@ public class BlastTuningGameTests {
         for (int i = 0; i < POWERS.length; i++) {
             fill(level, p.offset(-12, -26, -12), p.offset(24, 0, 12), Blocks.STONE);
             fill(level, p.offset(4, 1, -3), p.offset(23, 6, 3), Blocks.STONE_BRICKS);
-            var target = cow(level, p.west(8).above());
+            var target = new DamageRecordingCow(level, p.west(8).above());
             ConventionalDestruction blast;
             try {
                 ModConfigs.DESTRUCTION_POWER_MULTIPLIER.set(POWERS[i]);
@@ -51,7 +176,7 @@ public class BlastTuningGameTests {
                 blast.impact();
                 while (depth[i] <= 26 && level.isEmptyBlock(p.below(depth[i]))) depth[i]++;
                 for (int x = 4; x <= 23; x++) if (level.isEmptyBlock(p.offset(x, 2, 0))) wall[i]++;
-                damage[i] = target.getMaxHealth() - target.getHealth();
+                damage[i] = target.received;
                 impulse[i] = target.getDeltaMovement().length();
             } finally {
                 target.discard();
@@ -116,22 +241,22 @@ public class BlastTuningGameTests {
             int index = i;
             test.runAfterDelay(1 + 25 * i, () -> {
                 fill(level, p.offset(-16, -10, -16), p.offset(16, 0, 16), Blocks.STONE);
-                var target = cow(level, p.east(7).above());
+                var target = new DamageRecordingCow(level, p.east(7).above());
                 blast[index] = nuclear(level, p, POWERS[index], level.getGameTime());
                 blast[index].impact(4096);
-                heat[index] = target.getMaxHealth() - target.getHealth();
+                heat[index] = target.received;
                 target.discard();
             });
             test.runAfterDelay(18 + 25 * i, () -> {
                 try {
-                    var target = cow(level, p.east(7).above());
+                    var target = new DamageRecordingCow(level, p.east(7).above());
                     blast[index].clock(4096);
-                    mach[index] = target.getMaxHealth() - target.getHealth();
+                    mach[index] = target.received;
                     machPush[index] = target.getDeltaMovement().x;
                     target.discard();
-                    var late = cow(level, p.east(7).above());
+                    var late = new DamageRecordingCow(level, p.east(7).above());
                     while (blast[index].coreReady()) blast[index].carve(128, 1024);
-                    contact[index] = late.getMaxHealth() - late.getHealth();
+                    contact[index] = late.received;
                     contactPush[index] = late.getDeltaMovement().x;
                     late.discard();
                 } finally {
@@ -163,15 +288,15 @@ public class BlastTuningGameTests {
             test.runAfterDelay(1 + i * 22, () -> {
                 fill(level, p.offset(-14, -14, -12), p.offset(14, 0, 12), Blocks.STONE);
                 fill(level, p.offset(4, -10, -8), p.offset(4, 8, 8), Blocks.BEDROCK);
-                var open = cow(level, p.west(9).above());
-                var behind = cow(level, p.east(9).above());
+                var open = new DamageRecordingCow(level, p.west(9).above());
+                var behind = new DamageRecordingCow(level, p.east(9).above());
                 try {
                     ModConfigs.ENTITY_DAMAGE_SHIELDING.set(shielded);
                     var shell = new ConventionalDestruction(level, center, StrikeImpactVfxPreset.HEAVY, null, null);
                     try {
                         shell.impact();
-                        equalRatio(test, "conventional damage", open.getMaxHealth() - open.getHealth(),
-                                behind.getMaxHealth() - behind.getHealth(), shielded ? .3 : 1);
+                        equalRatio(test, "conventional damage", open.received,
+                                behind.received, shielded ? .3 : 1);
                         equalRatio(test, "conventional impulse", open.getDeltaMovement().length(),
                                 behind.getDeltaMovement().length(), shielded ? .3 : 1);
                     } finally {
@@ -186,31 +311,31 @@ public class BlastTuningGameTests {
                 }
                 fill(level, p.offset(-14, -14, -12), p.offset(14, 0, 12), Blocks.STONE);
                 fill(level, p.offset(4, -10, -8), p.offset(4, 8, 8), Blocks.BEDROCK);
-                open = cow(level, p.west(9).above());
-                behind = cow(level, p.east(9).above());
+                open = new DamageRecordingCow(level, p.west(9).above());
+                behind = new DamageRecordingCow(level, p.east(9).above());
                 strikes[index].impact(4096);
-                equalRatio(test, "prompt flash", open.getMaxHealth() - open.getHealth(),
-                        behind.getMaxHealth() - behind.getHealth(), shielded ? 0 : 1);
+                equalRatio(test, "prompt flash", open.received,
+                        behind.received, shielded ? 0 : 1);
                 open.discard();
                 behind.discard();
             });
             test.runAfterDelay(18 + i * 22, () -> {
                 var blast = strikes[index];
                 try {
-                    var open = cow(level, p.west(9).above());
-                    var behind = cow(level, p.east(9).above());
+                    var open = new DamageRecordingCow(level, p.west(9).above());
+                    var behind = new DamageRecordingCow(level, p.east(9).above());
                     blast.clock(4096);
-                    equalRatio(test, "Mach damage", open.getMaxHealth() - open.getHealth(),
-                            behind.getMaxHealth() - behind.getHealth(), shielded ? .3 : 1);
+                    equalRatio(test, "Mach damage", open.received,
+                            behind.received, shielded ? .3 : 1);
                     equalRatio(test, "Mach impulse", open.getDeltaMovement().length(),
                             behind.getDeltaMovement().length(), shielded ? .3 : 1);
                     open.discard();
                     behind.discard();
-                    open = cow(level, p.west(9).above());
-                    behind = cow(level, p.east(9).above());
+                    open = new DamageRecordingCow(level, p.west(9).above());
+                    behind = new DamageRecordingCow(level, p.east(9).above());
                     while (blast.coreReady()) blast.carve(256, 2048);
-                    equalRatio(test, "sustained damage", open.getMaxHealth() - open.getHealth(),
-                            behind.getMaxHealth() - behind.getHealth(), shielded ? 0 : 1);
+                    equalRatio(test, "sustained damage", open.received,
+                            behind.received, shielded ? 0 : 1);
                     equalRatio(test, "sustained impulse", open.getDeltaMovement().length(),
                             behind.getDeltaMovement().length(), shielded ? 0 : 1);
                     open.discard();
@@ -328,12 +453,12 @@ public class BlastTuningGameTests {
         var level = test.getLevel();
         var origin = test.absolutePos(new BlockPos(55, 16, 36));
         for (boolean mach : new boolean[]{true, false}) {
-            double radius = mach ? 40 : 22, outer = mach ? radius : radius * 2;
+            double radius = mach ? 40 : 32, outer = mach ? radius : 1.25 * radius;
             var center = Vec3.atCenterOf(origin);
             var context = new Explosion(level, null, center.x, center.y, center.z, (float) radius,
                     false, Explosion.BlockInteraction.DESTROY);
             var blocks = new BlastBlocks(level, context, new SplittableRandom(123), 0, 0);
-            var selected = origin.east((int) (.83 * outer));
+            var selected = origin.east((int) (mach ? .83 * outer : radius + .82 * (outer - radius)));
             var lower = new ArrayList<BlockPos>();
             var leaf = Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.DISTANCE, 2);
             for (int dx = -3; dx <= 3; dx++) for (int dz = -11; dz <= 11; dz++) {
@@ -347,7 +472,7 @@ public class BlastTuningGameTests {
             try (var view = new IgnitionTerrain(blocks, center, outer); var drops = blocks.limitDrops()) {
                 for (var base : lower) level.setBlock(base.above(38), leaf.setValue(LeavesBlock.DISTANCE, 7), FLAGS);
                 var wind = mach ? new NuclearMachWave(view, center, radius, seed) : null;
-                var shell = mach ? null : new SurfaceWave(new CanopySweep(view), center, radius, .66 * outer, outer, seed);
+                var shell = mach ? null : new SurfaceWave(new CanopySweep(view), center, radius, outer, radius, outer, seed);
                 while (mach ? wind.ready(outer) : !shell.finished()) {
                     var work = mach ? wind.advance(outer, 3, 19) : shell.advance(3, 19);
                     test.assertTrue(work.edits() <= 3 && work.probes() <= 19, "canopy exceeded shell budget");
@@ -367,19 +492,6 @@ public class BlastTuningGameTests {
             for (var base : lower) fill(level, base, base.above(39), Blocks.AIR);
         }
         test.succeed();
-    }
-
-    private static Cow cow(ServerLevel level, BlockPos pos) {
-        var cow = EntityType.COW.create(level);
-        cow.setNoAi(true);
-        cow.setNoGravity(true);
-        cow.getAttribute(Attributes.MAX_HEALTH).setBaseValue(1024);
-        // Isolate the strike impulse from LivingEntity.hurt's random vanilla hurt knockback.
-        cow.getAttribute(Attributes.KNOCKBACK_RESISTANCE).setBaseValue(1);
-        cow.setHealth(cow.getMaxHealth());
-        cow.moveTo(Vec3.atBottomCenterOf(pos));
-        level.addFreshEntity(cow);
-        return cow;
     }
 
     private static void set(ServerLevel level, BlockPos pos, Block block) {

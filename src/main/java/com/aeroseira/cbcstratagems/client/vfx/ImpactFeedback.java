@@ -1,16 +1,16 @@
 package com.aeroseira.cbcstratagems.client.vfx;
 
+import com.aeroseira.cbcstratagems.network.TacticalImpactPacket;
 import com.aeroseira.cbcstratagems.registry.ModSoundEvents;
+import com.aeroseira.cbcstratagems.stratagem.ProjectileAudio;
 import com.aeroseira.cbcstratagems.stratagem.StrikeImpactVfxPreset;
+import com.aeroseira.cbcstratagems.stratagem.WorldSoundCurve;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
-import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.sounds.SoundEvent;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.FastColor;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
@@ -24,11 +24,17 @@ final class ImpactFeedback {
     private ImpactFeedback() {}
 
     static void sound(ImpactPlume fx) {
-        var sounds = Minecraft.getInstance().getSoundManager();
-        float gain = Math.min(1f, fx.intensity/fx.preset.intensity);
-        if (fx.age == 0 && fx.preset == StrikeImpactVfxPreset.FUSION) {
-            playBlast(sounds, new Blast(ModSoundEvents.IMPACT_FUSION_PLASMA.get(), fx.pos, gain,
-                    PLASMA_PEAK, fx.variation.plasmaPitch));
+        if (fx.preset == StrikeImpactVfxPreset.FUSION && !fx.plasmaSoundPlayed) {
+            double distance = WorldStrikeAudio.distance(fx.pos);
+            // The six-tick arc leads the same supersonic front as the main boom.
+            if (distance <= fx.shockRadius(fx.age + 6)) {
+                fx.plasmaSoundPlayed = true;
+                if (fx.age == 0 || distance > fx.shockRadius(fx.age)) {
+                    float gain = Math.min(1f, fx.intensity / fx.preset.intensity);
+                    blast(ModSoundEvents.IMPACT_FUSION_PLASMA.get(), fx.pos, WorldSoundCurve.FUSION_PLASMA,
+                            gain, PLASMA_PEAK, fx.variation.plasmaPitch);
+                }
+            }
         }
         arrivalSound(fx);
     }
@@ -38,19 +44,65 @@ final class ImpactFeedback {
         // retains its historical phase. A stale packet must not replay an old boom.
         if (!fx.arrivalSoundPlayed && fx.age >= fx.arrivalTick && fx.age - fx.arrivalTick <= 6) {
             fx.arrivalSoundPlayed = true;
-            var voice = switch (fx.preset) {
-                case HEAVY -> ModSoundEvents.IMPACT_HEAVY;
-                case SUPER_HEAVY -> ModSoundEvents.IMPACT_SUPER_HEAVY;
-                case FISSION -> ModSoundEvents.IMPACT_FISSION;
-                case FUSION -> ModSoundEvents.IMPACT_FUSION;
-            };
             float gain = Math.min(1f, fx.intensity / fx.preset.intensity);
-            playBlast(Minecraft.getInstance().getSoundManager(),
-                    new Blast(voice.get(), fx.pos, gain, BLAST_PEAK, fx.variation.blastPitch));
+            var event = ProjectileAudio.arrivalSound(fx.preset, fx.explosionSound);
+            var original = ProjectileAudio.arrivalSound(fx.preset, java.util.Optional.empty());
+            blast(event, fx.pos, fx.preset.soundProfile(), gain,
+                    event.getLocation().equals(original.getLocation()) ? BLAST_PEAK : 1, fx.variation.blastPitch);
         }
     }
 
-    private static void playBlast(SoundManager sounds, Blast incoming) {
+    static void tacticalSound(TacticalImpactPacket packet, Vec3 pos, float pitch) {
+        var kind = packet.kind();
+        var voice = switch (kind) {
+            case DISPERSION -> ModSoundEvents.IMPACT_CLUSTER;
+            case STRAFE -> ModSoundEvents.IMPACT_STRAFE;
+            case BOMBLET -> ModSoundEvents.IMPACT_CLUSTER_BOMBLET;
+            case AIRBURST -> ModSoundEvents.IMPACT_AIRBURST;
+            case RAIL -> ModSoundEvents.IMPACT_RAILCANNON;
+        };
+        var profile = kind.soundProfile();
+        var event = packet.explosionSound().map(ProjectileAudio::resolve).orElseGet(voice);
+        float peak = event.getLocation().equals(voice.getId()) ? BLAST_PEAK : 1;
+        WorldStrikeAudio.schedule(pos, profile, () -> blast(event, pos, profile, 1, peak, pitch));
+    }
+
+    private record Pulse(double pitch, double yaw, double roll, double cap, double punch, double flash) {}
+
+    private static Pulse tacticalPulse(Vec3 eye, double partial) {
+        var level = Minecraft.getInstance().level;
+        double pitch = 0, yaw = 0, roll = 0, cap = 0, punch = 0, flash = 0;
+        if (level != null) for (var fx : TacticalImpactVfx.effects()) {
+            var kind = fx.packet().kind();
+            boolean rail = kind == TacticalImpactPacket.Kind.RAIL;
+            boolean air = kind == TacticalImpactPacket.Kind.AIRBURST;
+            boolean strafe = kind == TacticalImpactPacket.Kind.STRAFE;
+            boolean bomblet = kind == TacticalImpactPacket.Kind.BOMBLET;
+            double age = level.getGameTime() - fx.start() + partial;
+            int duration = rail ? 20 : air ? 14 : strafe ? 7 : 10;
+            if (age < 0 || age >= duration) continue;
+            var center = fx.packet().center();
+            double distance = eye.distanceTo(center);
+            double amplitude = rail ? 3.5 : air ? 1.65 : bomblet ? .65 : strafe ? .30 : .55;
+            double reach = rail ? 88 : air ? 76 : bomblet ? 48 : strafe ? 36 : 56;
+            double envelope = amplitude * attenuation(distance, reach) * Math.pow(1 - age / duration, 2);
+            if (air) envelope += .65 * fx.groundWave(eye, age);
+            double phase = ((center.hashCode() ^ fx.start()) & 1023) * Math.TAU / 1024;
+            pitch += envelope * Math.cos(age * (1.4 + .3 * Math.sin(phase)) + (rail ? 0 : phase));
+            yaw += envelope * .68 * Math.sin(age * 1.7 + phase);
+            roll += envelope * .48 * Math.cos(age * 1.25 - phase);
+            cap = Math.max(cap, rail ? 3.8 : air ? 2.6 : 2.5);
+            punch += envelope * 1.45;
+            if ((air || rail || bomblet || strafe) && age < 3 && distance < 48)
+                flash += .12 * amplitude * (1 - age / 3) * (1 - distance / 48);
+        }
+        return new Pulse(pitch, yaw, roll, cap, Math.min(5, punch), Math.min(.26, flash));
+    }
+
+    static void blast(SoundEvent event, Vec3 pos, WorldSoundCurve profile, float gain, float peak, float pitch) {
+        if (WorldStrikeAudio.distance(pos) >= profile.radius) return;
+        var sounds = Minecraft.getInstance().getSoundManager();
+        var incoming = new Blast(event, pos, profile, gain, peak, pitch);
         blasts.add(incoming);
         blasts.removeIf(sound -> !sound.live(sounds));
         double sum = 0;
@@ -72,25 +124,22 @@ final class ImpactFeedback {
         blasts.clear();
     }
 
-    private static final class Blast extends AbstractTickableSoundInstance {
-        private final long queuedAt = StrikeImpactVfx.clock;
+    private static final class Blast extends WorldStrikeAudio {
+        private final long queuedAt = Minecraft.getInstance().level.getGameTime();
         private int ticks = -1; // The engine ticks a delayed voice immediately before its first play.
 
         private final float gain, peak;
 
-        Blast(SoundEvent event, Vec3 pos, float gain, float peak, float pitch) {
-            super(event, SoundSource.BLOCKS, SoundInstance.createUnseededRandom());
-            x = pos.x;
-            y = pos.y;
-            z = pos.z;
-            this.gain = volume = gain;
+        Blast(SoundEvent event, Vec3 pos, WorldSoundCurve profile, float gain, float peak, float pitch) {
+            super(event, pos, profile, pitch);
+            this.gain = gainScale = gain;
             this.peak = peak;
-            this.pitch = pitch;
+            refreshGain();
         }
 
         boolean live(SoundManager sounds) {
             // A device reset or master mute can discard a queued sound before its first tick.
-            boolean pending = ticks < 0 && StrikeImpactVfx.clock - queuedAt <= 1;
+            boolean pending = ticks < 0 && Minecraft.getInstance().level.getGameTime() - queuedAt <= 1;
             return !isStopped() && (pending || sounds.isActive(this));
         }
 
@@ -107,15 +156,17 @@ final class ImpactFeedback {
         @Override
         public void tick() {
             ticks++;
+            refreshGain();
         }
 
         float prepareForArrival() {
-            volume = ticks < 0 ? gain : Math.min(volume, gain / (1 + ticks / 12f));
-            return peak * volume;
+            if (ticks >= 0) gainScale = Math.min(gainScale, gain / (1 + ticks / 12f));
+            // Reserve the near-field maximum so moving towards an active barrage cannot exceed the budget.
+            return peak * gainScale * profile.gain(0);
         }
 
         void reduce(float scale) {
-            volume *= scale;
+            gainScale *= scale;
         }
     }
 
@@ -148,12 +199,14 @@ final class ImpactFeedback {
 
     static void flash(RenderGuiEvent.Post event) {
         var mc = Minecraft.getInstance();
-        if (StrikeImpactVfx.active.isEmpty() || mc.level == null || flashScale() == 0) return;
+        if (mc.level == null || flashScale() == 0
+                || (StrikeImpactVfx.active.isEmpty() && !TacticalImpactVfx.hasEffects())) return;
         var camera = mc.gameRenderer.getMainCamera();
         var forward = camera.getLookVector();
-        double exposure = 0, rush = 0;
+        double exposure = tacticalPulse(camera.getPosition(), event.getPartialTick().getGameTimeDeltaPartialTick(false)).flash, rush = 0;
         int rushTint = 0xffffff;
-        int tint = 0xffebbc;
+        // The optical halo already supplies the gold. Keep a saturated white core white in the GUI pass.
+        int tint = 0xffefd9;
         boolean nuclearGlare = false;
         for (var fx : StrikeImpactVfx.active) {
             double t = fx.age + event.getPartialTick().getGameTimeDeltaPartialTick(false);
@@ -228,7 +281,7 @@ final class ImpactFeedback {
     static void fov(ViewportEvent.ComputeFov event) {
         if (!event.usedConfiguredFov()) return;
         var options = Minecraft.getInstance().options;
-        double punch = 0;
+        double punch = tacticalPulse(event.getCamera().getPosition(), event.getPartialTick()).punch;
         for (var fx : StrikeImpactVfx.active) {
             if (!fx.preset.nuclear()) continue;
             double t = fx.age - fx.arrivalTick + event.getPartialTick();
@@ -242,7 +295,8 @@ final class ImpactFeedback {
     }
 
     static void shake(ViewportEvent.ComputeCameraAngles event) {
-        double pitch = 0, yaw = 0, roll = 0, limit = 0;
+        var tactical = tacticalPulse(event.getCamera().getPosition(), event.getPartialTick());
+        double pitch = tactical.pitch, yaw = tactical.yaw, roll = tactical.roll, limit = tactical.cap;
         for (var fx : StrikeImpactVfx.active) {
             double age = fx.age + event.getPartialTick();
             double t = age - fx.arrivalTick;
@@ -253,6 +307,7 @@ final class ImpactFeedback {
                 limit = Math.max(limit,.24);
             }
             int duration = switch (fx.preset) {
+                case CLUSTER, AIRBURST, RAILCANNON -> throw new IllegalArgumentException("Tactical impact in plume renderer");
                 case HEAVY -> 12;
                 case SUPER_HEAVY -> 30;
                 case FISSION -> 80;
@@ -263,6 +318,7 @@ final class ImpactFeedback {
             double phase = fx.bearing;
             double kick, sway, twist, peak;
             switch (fx.preset) {
+                case CLUSTER, AIRBURST, RAILCANNON -> throw new IllegalArgumentException("Tactical impact in plume renderer");
                 case HEAVY -> {
                     peak = 1.3;
                     kick = Math.exp(-t/3.4)*Math.cos(1.38*t);

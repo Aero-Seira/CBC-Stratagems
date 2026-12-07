@@ -191,15 +191,28 @@ public final class StratagemValidator {
         });
 
         spec.fluid().ifPresent(fluid -> {
-            if (fluid.amount() < 1) {
-                errors.add(path + ".fluid.amount must be >= 1");
+            int capacity = CbcProjectileCatalog.FLUID_SHELL.equals(spec.id())
+                    ? CbcProjectileCatalog.fluidShellCapacity() : Integer.MAX_VALUE;
+            if (fluid.amount() < 1 || fluid.amount() > capacity) {
+                errors.messages.add(Component.translatable("validation.cbc_stratagems.fluid_amount", path + ".fluid.amount", capacity));
             }
+            validatePotionSettings(path + ".fluid", fluid, errors.messages);
             BuiltInRegistries.FLUID.getOptional(fluid.id()).ifPresentOrElse(registeredFluid -> {
                 if (registeredFluid == Fluids.EMPTY) {
                     errors.add(path + ".fluid.id must not be minecraft:empty");
                 }
             }, () -> errors.add(path + ".fluid.id is not a registered fluid: " + fluid.id()));
         });
+    }
+
+    static void validatePotionSettings(String path, StratagemProjectileStackSpec.FluidSpec fluid, List<Component> errors) {
+        if ((fluid.potion().isPresent() || fluid.bottleType().isPresent()) && !CbcProjectileCatalog.isPotionFluid(fluid.id())) {
+            errors.add(Component.translatable("validation.cbc_stratagems.potion_fluid", path, fluid.id().toString()));
+        }
+        fluid.potion().filter(id -> !BuiltInRegistries.POTION.containsKey(id)).ifPresent(id ->
+                errors.add(Component.translatable("validation.cbc_stratagems.unknown_potion", path + ".potion", id.toString())));
+        fluid.bottleType().filter(type -> !StratagemProjectileStackSpec.FluidSpec.BOTTLE_TYPES.contains(type)).ifPresent(type ->
+                errors.add(Component.translatable("validation.cbc_stratagems.bottle_type", path + ".bottle_type", type)));
     }
 
     private static void validateProjectileItem(String path, String encodedId, Item item, ValidationErrors errors) {
@@ -276,8 +289,21 @@ public final class StratagemValidator {
         launch.durabilityMass().ifPresent(value -> validateBallisticOverride(path + ".durability_mass", value, errors));
         launch.penetration().ifPresent(value -> validateBallisticOverride(path + ".penetration", value, errors));
         launch.toughness().ifPresent(value -> validateBallisticOverride(path + ".toughness", value, errors));
+        if (!validSoundOffset(launch.fireSoundOffsetTicks()))
+            errors.messages.add(Component.translatable("validation.cbc_stratagems.sound_offset", path + ".fire_sound_offset_ticks"));
+        if (launch.incomingSoundOffsetTicks().filter(offset -> !validSoundOffset(offset)).isPresent())
+            errors.messages.add(Component.translatable("validation.cbc_stratagems.sound_offset", path + ".incoming_sound_offset_ticks"));
         if (launch.fireSound().isPresent() && !validSoundId(launch.fireSound().get())) {
             errors.messages.add(Component.translatable("validation.cbc_stratagems.fire_sound", path + ".fire_sound"));
+        }
+        if (launch.incomingSound().isPresent() && !validSoundId(launch.incomingSound().get())) {
+            errors.messages.add(Component.translatable("validation.cbc_stratagems.fire_sound", path + ".incoming_sound"));
+        }
+        if (launch.impactSound().isPresent() && !validSoundId(launch.impactSound().get())) {
+            errors.messages.add(Component.translatable("validation.cbc_stratagems.fire_sound", path + ".impact_sound"));
+        }
+        if (launch.explosionSound().isPresent() && !validSoundId(launch.explosionSound().get())) {
+            errors.messages.add(Component.translatable("validation.cbc_stratagems.fire_sound", path + ".explosion_sound"));
         }
         if (launch.spawnHeight() <= 0) {
             errors.add(path + ".spawn_height must be > 0");
@@ -301,6 +327,10 @@ public final class StratagemValidator {
         }
     }
 
+    private static boolean validSoundOffset(int offset) {
+        return offset >= StratagemLaunchSpec.MIN_SOUND_OFFSET && offset <= StratagemLaunchSpec.MAX_SOUND_OFFSET;
+    }
+
     public static boolean validSoundId(ResourceLocation id) {
         return !id.getNamespace().isEmpty() && !id.getPath().isEmpty()
                 && ResourceLocation.isValidNamespace(id.getNamespace()) && ResourceLocation.isValidPath(id.getPath());
@@ -310,6 +340,10 @@ public final class StratagemValidator {
         if (!Float.isFinite(value) || value < 0 || value > MAX_BALLISTIC_OVERRIDE) {
             errors.messages.add(Component.translatable("validation.cbc_stratagems.ballistic_override", path, MAX_BALLISTIC_OVERRIDE));
         }
+    }
+
+    public static boolean commandsConflict(List<StratagemCommand> left, List<StratagemCommand> right) {
+        return isPrefix(left, right) || isPrefix(right, left);
     }
 
     private static boolean isPrefix(List<StratagemCommand> possiblePrefix, List<StratagemCommand> command) {

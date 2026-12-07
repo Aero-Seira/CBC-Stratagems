@@ -91,32 +91,52 @@ public final class ImpactGeometry extends RenderType {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES
                 && event.getStage() != RenderLevelStageEvent.Stage.AFTER_WEATHER
                 && event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) return;
+        var pass = IrisCompat.pass();
+        if (pass == IrisCompat.Pass.SKIP) return;
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
             beforeClouds = null;
             drawnWithClouds = false;
         }
         if (SCENE_COPY.resized(Minecraft.getInstance().getMainRenderTarget())) releaseSceneCopy();
-        if (StrikeImpactVfx.active.isEmpty() && !StrikeImpactVfx.hasParticles()) return;
+        if (StrikeImpactVfx.active.isEmpty() && !StrikeImpactVfx.hasParticles() && !TacticalImpactVfx.hasEffects()) return;
         var renderer = event.getLevelRenderer();
         var scene = renderer.getParticlesTarget();
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
-            if (scene == null && Minecraft.getInstance().options.getCloudsType() != CloudStatus.OFF)
+            if (pass == IrisCompat.Pass.VANILLA && scene == null && Minecraft.getInstance().options.getCloudsType() != CloudStatus.OFF)
                 beforeClouds = event;
             return;
         }
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_WEATHER) {
             beforeClouds = null;
+            if (pass == IrisCompat.Pass.SHADER) return;
             if (scene == null) {
                 if (drawnWithClouds) return;
                 setForegroundLayers(null, null);
-                draw(event);
+                draw(event, Minecraft.getInstance().getMainRenderTarget());
                 RenderSystem.depthMask(false);
             } else {
                 fogStart = RenderSystem.getShaderFogStart();
                 fogEnd = RenderSystem.getShaderFogEnd();
             }
         }
-        if (scene == null || event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) return;
+        if (pass == IrisCompat.Pass.SHADER && event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
+            // Iris has resolved the world color. The weather G-buffer is no longer the displayed target.
+            var view = RenderSystem.getModelViewStack();
+            boolean depthMask = GL30.glGetBoolean(GL30.GL_DEPTH_WRITEMASK);
+            Minecraft.getInstance().getMainRenderTarget().bindWrite(false);
+            view.pushMatrix().mul(event.getModelViewMatrix());
+            try {
+                RenderSystem.applyModelViewMatrix();
+                setForegroundLayers(null, null);
+                draw(event, null);
+            } finally {
+                view.popMatrix();
+                RenderSystem.applyModelViewMatrix();
+                RenderSystem.depthMask(depthMask);
+            }
+            return;
+        }
+        if (pass != IrisCompat.Pass.VANILLA || scene == null || event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) return;
 
         // Fabulous resolves its clouds after weather and replaces main depth with a blit quad.
         // Pair the resolved color with the intact world depth for this color-only pass.
@@ -131,12 +151,13 @@ public final class ImpactGeometry extends RenderType {
             RenderSystem.setShaderFogStart(fogStart);
             RenderSystem.setShaderFogEnd(fogEnd);
             setForegroundLayers(renderer.getCloudsTarget(), renderer.getTranslucentTarget());
-            draw(event);
+            draw(event, scene);
         } finally {
             view.popMatrix();
             RenderSystem.applyModelViewMatrix();
             RenderSystem.setShaderFogStart(previousStart);
             RenderSystem.setShaderFogEnd(previousEnd);
+            scene.bindWrite(false);
             attachColor(scene.getColorTextureId());
             main.bindWrite(false);
         }
@@ -147,7 +168,7 @@ public final class ImpactGeometry extends RenderType {
     /** Run Fancy's normal cloud draw once, retaining its coverage separately from solid-world depth. */
     public static void renderCloudLayer(Runnable vanillaClouds) {
         var event = beforeClouds;
-        if (event == null) {
+        if (event == null || IrisCompat.pass() != IrisCompat.Pass.VANILLA) {
             vanillaClouds.run();
             return;
         }
@@ -174,7 +195,7 @@ public final class ImpactGeometry extends RenderType {
             RenderSystem.disableBlend();
             RenderSystem.enableDepthTest();
             setForegroundLayers(fancyClouds, null);
-            draw(event);
+            draw(event, main);
             drawnWithClouds = true;
             // Weather and the remaining vanilla passes see the original cloud depth as usual.
             main.copyDepthFrom(fancyClouds);
@@ -204,12 +225,12 @@ public final class ImpactGeometry extends RenderType {
         shader.setSampler("TranslucentColor", translucent == null ? null : translucent.getColorTextureId());
     }
 
-    private static void draw(RenderLevelStageEvent event) {
+    private static void draw(RenderLevelStageEvent event, RenderTarget readTarget) {
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         var poses = event.getPoseStack();
         int depth = 0;
         if (StrikeImpactVfx.collectVisible(event.getCamera(), event.getFrustum(), partial)) {
-            depth = SCENE_COPY.captureDepth(Minecraft.getInstance().getMainRenderTarget());
+            if (readTarget != null) depth = SCENE_COPY.captureDepth(readTarget);
             cloudShader.setSampler("WorldDepth", depth != 0 ? depth : null);
             cloudShader.safeGetUniform("HasWorldDepth").set(depth != 0 ? 1 : 0);
             StrikeImpactVfx.renderParticles(BUFFER.getBuffer(PARTICLES), event.getCamera(), partial);
@@ -284,6 +305,7 @@ public final class ImpactGeometry extends RenderType {
             }
             poses.popPose();
         }
+        TacticalImpactVfx.draw(event, partial);
         BUFFER.endBatch();
         // The snapshot now includes the fireball, suspended dust, glare and clouds.
         for (int i = 0; i < StrikeImpactVfx.active.size(); i++) {
@@ -291,8 +313,8 @@ public final class ImpactGeometry extends RenderType {
             if (fx.preset.nuclear() && event.getFrustum().isVisible(fx.bounds)) {
                 double radius = fx.shockRadius(Math.max(0, fx.age-1+partial));
                 if (radius < .05 || radius >= fx.shockRange) continue;
-                if (depth == 0) depth = SCENE_COPY.captureDepth(Minecraft.getInstance().getMainRenderTarget());
-                dome(event, fx, radius, depth);
+                if (depth == 0 && readTarget != null) depth = SCENE_COPY.captureDepth(readTarget);
+                dome(event, fx, radius, depth, readTarget);
             }
         }
     }
@@ -452,6 +474,129 @@ public final class ImpactGeometry extends RenderType {
         }
     }
 
+    enum Starburst { SKY, AIRBURST_DOWN, CONTACT, RAIL }
+
+    static void starburst(RenderLevelStageEvent event, Vec3 relative, double radius, Starburst shape, int seed,
+                          double age, double life) {
+        if (age < 0 || age >= life) return;
+        boolean downward = shape == Starburst.AIRBURST_DOWN;
+        double fade = Math.clamp((life - age) / (life - (downward ? 2.2 : .9)), 0, 1);
+        float alpha = (float)(ImpactFeedback.flashScale() * fade);
+        if (alpha <= 0) return;
+        double size = radius * fade * fade;
+        var poses = event.getPoseStack();
+        poses.pushPose();
+        poses.translate(relative.x, relative.y, relative.z);
+        poses.mulPose(event.getCamera().rotation());
+        var matrix = poses.last().pose();
+        if (shape == Starburst.CONTACT) {
+            flare(matrix, WARM, size, alpha, 1, 1, 1);
+            poses.popPose();
+            return;
+        }
+        flare(matrix, WARM, size * (downward ? .35 : .23), alpha, 1, 1, 1);
+        if (downward) flare(matrix, WARM, size * .16, alpha, 1, 1, 1);
+        var out = BUFFER.getBuffer(WARM);
+        double turn = Integer.toUnsignedLong(Mth.murmurHash3Mixer(seed)) * 0x1.0p-32;
+        boolean ground = shape == Starburst.RAIL;
+        int rays = ground ? 6 : 8;
+        double bearing = ground ? (turn - .5) * .32 : turn * TAU;
+        double halfWidth = size * (downward ? .052 : .032);
+        float green = shape == Starburst.RAIL ? .90f : 1f;
+        float blue = shape == Starburst.RAIL ? .94f : 1f;
+        for (int i = 0; i < rays; i++) {
+            int bits = Mth.murmurHash3Mixer(seed + i + 1);
+            boolean major = i == 0 || i == rays / 2;
+            double jitter = (bits & 255) / 255.0 - .5;
+            double angle = bearing + TAU * (i + (ground && major ? 0 : jitter * .52)) / rays;
+            double variation = ((bits >>> 8) & 255) / 255.0;
+            double reach = size * (major ? .85 + .30 * variation : .38 + .34 * variation);
+            if (downward) {
+                angle = -Math.toRadians(8 + 164 * (i + .5 + jitter * .8) / rays);
+                reach *= 1.22;
+            }
+            double x = reach * Math.cos(angle), y = reach * Math.sin(angle) * (ground ? .48 : 1);
+            double widthScale = halfWidth / Math.hypot(x, y);
+            double sideX = -y * widthScale, sideY = x * widthScale;
+            // QUADS splits along core-to-tip. Both triangles share the luminous spine.
+            starVertex(out, matrix, 0, 0, green, blue, alpha);
+            starVertex(out, matrix, .16 * x + sideX, .16 * y + sideY, green, blue, 0);
+            starVertex(out, matrix, x, y, green, blue, 0);
+            starVertex(out, matrix, .16 * x - sideX, .16 * y - sideY, green, blue, 0);
+        }
+        poses.popPose();
+    }
+
+    private static void starVertex(VertexConsumer out, Matrix4f matrix, double x, double y, float green, float blue, float alpha) {
+        out.addVertex(matrix, (float)x, (float)y, 0).setUv(.5f, .5f).setColor(1f, green, blue, alpha);
+    }
+
+    static void afterimage(Matrix4f pose, Vec3 eye, TacticalImpactVfx.Bolt bolt, double age, float gain) {
+        if (age < 0 || age >= bolt.end() || gain <= 0) return;
+        // Expose the entire segment in the first flash frame, including fractional tick zero.
+        double fade = Math.clamp((bolt.end() - age) / (bolt.end() - bolt.hold()), 0, 1);
+        var start = bolt.from().subtract(eye);
+        var end = bolt.to().subtract(eye);
+        var side = start.cross(end).normalize();
+        var out = BUFFER.getBuffer(WARM);
+        float alpha = (float)(gain * bolt.intensity() * fade * fade);
+        if (!bolt.dashes().isEmpty()) {
+            var offset = side.scale(bolt.core());
+            for (var dash : bolt.dashes()) {
+                var a = start.lerp(end, dash.start());
+                var b = start.lerp(end, dash.end());
+                flashVertex(out, pose, a.subtract(offset), 1, 1, alpha);
+                flashVertex(out, pose, a.add(offset), 1, 1, alpha);
+                flashVertex(out, pose, b.add(offset), 1, 1, alpha);
+                flashVertex(out, pose, b.subtract(offset), 1, 1, alpha);
+            }
+            return;
+        }
+        var shoulder = start.lerp(end, .74);
+        slash(out, pose, start, shoulder, end, side, bolt.halo(), .98f, .66f * alpha);
+        slash(out, pose, start, shoulder, end, side, bolt.core(), 1, alpha);
+        for (int i = 0; i < bolt.shears(); i++) {
+            double offset = bolt.flank() * bolt.core() * (i == 0 ? 1 : -1);
+            var shift = side.scale(offset);
+            var root = start.lerp(end, i == 0 ? .04 : .08).add(shift);
+            var tip = root.add(end.subtract(start).scale(bolt.shearLength()));
+            boltLayer(out, pose, root, tip, side, bolt.core() * .18, 0, 1, 1, alpha);
+        }
+    }
+
+    private static void slash(VertexConsumer out, Matrix4f pose, Vec3 start, Vec3 shoulder, Vec3 end,
+                              Vec3 side, double width, float green, float alpha) {
+        boltLayer(out, pose, start, shoulder, side, width * 1.15, width * .82, green, 1, alpha);
+        boltLayer(out, pose, shoulder, end, side, width * .82, 0, green, 1, alpha);
+    }
+
+    private static void boltLayer(VertexConsumer out, Matrix4f pose, Vec3 start, Vec3 end, Vec3 side,
+                                  double w0, double w1, float green, float blue, float alpha) {
+        for (int sign = -1; sign <= 1; sign += 2) {
+            flashVertex(out, pose, start, green, blue, alpha);
+            flashVertex(out, pose, start.add(side.scale(sign * w0)), green, blue, 0);
+            flashVertex(out, pose, end.add(side.scale(sign * w1)), green, blue, 0);
+            flashVertex(out, pose, end, green, blue, alpha);
+        }
+    }
+
+    private static void flashVertex(VertexConsumer out, Matrix4f pose, Vec3 p, float g, float b, float a) {
+        out.addVertex(pose, (float)p.x, (float)p.y, (float)p.z).setUv(.5f, .5f).setColor(1f, g, b, a);
+    }
+
+    /** Sample the luminous spine of the optical texture along the physical transit segment. */
+    static void tracer(Matrix4f pose, Vec3 a, Vec3 b, double width, float green, float blue, float alpha) {
+        var side = a.cross(b).normalize().scale(width);
+        var out = BUFFER.getBuffer(WARM);
+        for (int i = 0; i < 4; i++) {
+            boolean tip = i >= 2;
+            int across = i == 1 || i == 2 ? 1 : -1;
+            var p = (tip ? b : a).add(side.scale(across * (tip ? .62 : 1)));
+            out.addVertex(pose, (float)p.x, (float)p.y, (float)p.z)
+                    .setUv(.5f + across * .18f, tip ? .51f : .49f).setColor(1f, green, blue, alpha);
+        }
+    }
+
     private static void flare(Matrix4f m, RenderType type, double radius, double energy,
             float red, float green, float blue) {
         var out = BUFFER.getBuffer(type);
@@ -483,14 +628,14 @@ public final class ImpactGeometry extends RenderType {
         screenTriangle = null;
     }
 
-    private static void dome(RenderLevelStageEvent event, ImpactPlume fx, double radius, int depth) {
+    private static void dome(RenderLevelStageEvent event, ImpactPlume fx, double radius, int depth, RenderTarget readTarget) {
         var eye = event.getCamera().getPosition();
         double inside = radius - eye.distanceTo(fx.pos);
         double opacity = fx.intensity * (1-ImpactPlume.smooth(inside/6))
                 * (1-ImpactPlume.smooth((radius/fx.shockRange-.90)/.10));
         if (opacity <= 0) return;
         var target = Minecraft.getInstance().getMainRenderTarget();
-        int color = depth != 0 ? SCENE_COPY.captureColor() : 0;
+        int color = depth != 0 ? SCENE_COPY.captureColor(readTarget) : 0;
         shockShader.setSampler("SceneDepth", depth != 0 ? depth : null);
         shockShader.setSampler("SceneColor", color != 0 ? color : null);
         if (screenTriangle == null) {

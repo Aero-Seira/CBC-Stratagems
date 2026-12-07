@@ -147,6 +147,7 @@ final class RockColumns {
     }
 
     void excavate(LevelChunk chunk, int x, int z, int first, int last, boolean flood, boolean coreInterior) {
+        if (blocks.protectedChunk(x, z)) return;
         var target = flood ? FALLING_WATER : AIR;
         long key = SectionPos.asLong(chunk.getPos().x, first >> 4, chunk.getPos().z);
         var indexBySection = flood ? wet : dry;
@@ -175,6 +176,7 @@ final class RockColumns {
     }
 
     boolean removeFragile(LevelChunk column, BlockPos p, BlockState state, ClearedBlocks cleared) {
+        if (blocks.protectedChunk(p.getX(), p.getZ())) return false;
         var fluid = state.getFluidState();
         if (fluid.isEmpty() && canWrite(state)) {
             excavate(column, p.getX(), p.getZ(), p.getY(), p.getY(), false, false);
@@ -302,9 +304,10 @@ final class RockColumns {
         }
         IgnitionTerrain.beforeBatch(chunk, baseY, columns, count, masks, replacement);
         // Sample the palette before removal, including emitters being cleared by this batch.
-        boolean dark = batch.size > count && !nearLightSource(chunk, baseY);
+        var skySources = chunk.getSkyLightSources();
+        boolean dark = skySources != null && batch.size > count && !nearLightSource(chunk, baseY);
         boolean whole = wholeSection(batch, section);
-        if (whole) resetToAir(section);
+        if (whole && !LithiumListener.presentOn(section)) resetToAir(section);
         else {
             section.acquire();
             try {
@@ -329,11 +332,11 @@ final class RockColumns {
             int c = columns[j], x = c & 15, z = c >> 4, mask = masks[c];
             masks[c] = 0;
             if (mask == 0) continue;
-            int oldSky = chunk.getSkyLightSources().getLowestSourceY(x, z);
+            int oldSky = skySources == null ? 0 : skySources.getLowestSourceY(x, z);
             updateColumn(batch, x, z, mask);
-            int sky = chunk.getSkyLightSources().getLowestSourceY(x, z);
+            int sky = skySources == null ? 0 : skySources.getLowestSourceY(x, z);
             int first = Integer.numberOfTrailingZeros(mask), last = 31 - Integer.numberOfLeadingZeros(mask);
-            boolean directSky = dark && sky <= baseY + first && oldSky > baseY + last
+            boolean directSky = skySources != null && dark && sky <= baseY + first && oldSky > baseY + last
                     && last - first + 1 == Integer.bitCount(mask);
             boolean skyChecked = false;
             for (int bits = mask; bits != 0; bits &= bits - 1) {
@@ -352,6 +355,23 @@ final class RockColumns {
             }
         }
         if (!collisions.isEmpty()) invalidatePaths(mobs, bx, baseY, bz);
+    }
+
+    private static final class LithiumListener {
+        private static final Class<?> TYPE = findType();
+
+        private static Class<?> findType() {
+            try {
+                return Class.forName("net.caffeinemc.mods.lithium.common.block.BlockListeningSection",
+                        false, RockColumns.class.getClassLoader());
+            } catch (ClassNotFoundException | LinkageError absent) {
+                return null;
+            }
+        }
+
+        static boolean presentOn(LevelChunkSection section) {
+            return TYPE != null && TYPE.isInstance(section);
+        }
     }
 
     private void writeNormally(Batch batch) {
@@ -446,6 +466,7 @@ final class RockColumns {
             if (replacement != AIR && top > previous) map.update(x, top, z, replacement);
         }
         var sky = chunk.getSkyLightSources();
+        if (sky == null) return;
         int edge = sky.getLowestSourceY(x, z);
         // Removing material can only lower the highest occluding edge. Falling water can add one.
         if (edge > baseY && edge <= baseY + 16 && (mask & 1 << (edge - baseY - 1)) != 0)

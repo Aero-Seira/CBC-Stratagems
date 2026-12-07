@@ -1,13 +1,17 @@
 package com.aeroseira.cbcstratagems.compat.cbc;
 
+import com.aeroseira.cbcstratagems.stratagem.StrikeImpactVfxPreset;
 import com.mojang.serialization.MapCodec;
 import java.util.List;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -16,6 +20,8 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import rbasamoyai.createbigcannons.index.CBCMunitionPropertiesHandlers;
 import rbasamoyai.createbigcannons.munitions.big_cannon.FuzedBlockEntity;
 import rbasamoyai.createbigcannons.munitions.big_cannon.FuzedProjectileBlock;
@@ -23,6 +29,7 @@ import rbasamoyai.createbigcannons.munitions.big_cannon.FuzedProjectileBlock;
 final class StrikeShellBlock extends FuzedProjectileBlock<FuzedBlockEntity, StrikeShellProjectile> {
     // Only the entity's render-state factory selects the pre-centered mesh.
     static final BooleanProperty IN_FLIGHT = BooleanProperty.create("in_flight");
+    private static final VoxelShape INVERTED_HELLBOMB = Block.box(0, 0, 0, 16, 24, 16);
     private final CbcStrikeShells.Shell shell;
     private final MapCodec<StrikeShellBlock> codec;
 
@@ -42,6 +49,23 @@ final class StrikeShellBlock extends FuzedProjectileBlock<FuzedBlockEntity, Stri
     @Override
     protected MapCodec<StrikeShellBlock> codec() {
         return codec;
+    }
+
+    boolean isRaisedHellbomb(BlockState state) {
+        return shell.preset == StrikeImpactVfxPreset.FISSION && state.getValue(FACING) == Direction.DOWN
+                && !state.getValue(IN_FLIGHT);
+    }
+
+    int fuzeRenderExtension() {
+        return switch (shell.preset) {
+            case SUPER_HEAVY, FISSION, FUSION -> 2;
+            default -> 1;
+        };
+    }
+
+    @Override
+    public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        return isRaisedHellbomb(state) ? INVERTED_HELLBOMB : super.getShape(state, level, pos, context);
     }
 
     @Override

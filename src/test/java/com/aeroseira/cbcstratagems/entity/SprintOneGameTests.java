@@ -1,6 +1,9 @@
 package com.aeroseira.cbcstratagems.entity;
 
 import com.aeroseira.cbcstratagems.CBCStratagems;
+import com.aeroseira.cbcstratagems.network.ClientboundStratagemUiSoundPacket;
+import com.aeroseira.cbcstratagems.network.ClientboundStratagemWorldSoundPacket;
+import com.aeroseira.cbcstratagems.stratagem.WorldSoundCurve;
 import com.aeroseira.cbcstratagems.network.ClientboundPlayerStratagemDataPacket;
 import com.aeroseira.cbcstratagems.network.ServerboundSaveCustomStratagemPacket;
 import com.aeroseira.cbcstratagems.player.PlayerStratagemCooldown;
@@ -22,6 +25,7 @@ import com.mojang.brigadier.suggestion.Suggestion;
 import com.mojang.serialization.JsonOps;
 import io.netty.buffer.Unpooled;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
@@ -55,6 +59,26 @@ public class SprintOneGameTests {
                 "eagle_500kg_bomb", "experimental_hellbomb", "shredder_nuke")) {
             test.assertTrue(StratagemRegistry.contains(CBCStratagems.id(id)), "Missing built-in stratagem " + id);
         }
+        var fireSounds = Map.of("orbital_380mm_he_barrage", "orbital_fire", "orbital_airburst_strike", "orbital_fire",
+                "orbital_railcannon_strike", "railcannon_fire", "eagle_500kg_bomb", "eagle_flyby",
+                "eagle_cluster_bomb", "eagle_flyby", "eagle_strafing_run", "eagle_flyby");
+        fireSounds.forEach((id, sound) -> {
+            var plan = StratagemRegistry.get(CBCStratagems.id(id)).orElseThrow().firePlan();
+            for (var volley : plan.volleys()) {
+                test.assertTrue(volley.launch().fireSound().orElseThrow().equals(CBCStratagems.id(sound)), id);
+            }
+        });
+        var eagle = StratagemRegistry.get(CBCStratagems.id("eagle_cluster_bomb")).orElseThrow().firePlan().volleys().getFirst();
+        test.assertTrue(eagle.shots() == 3 && eagle.targeting().relativeToThrower()
+                && eagle.targeting().vectorPathOffset(0, 3, 0).equals(new Vec3(-12, 0, 0))
+                && eagle.targeting().vectorPathOffset(2, 3, 8).equals(new Vec3(12, 0, 0)), "lateral Eagle pass");
+        var strafe = StratagemRegistry.get(CBCStratagems.id("eagle_strafing_run")).orElseThrow().firePlan().volleys().getFirst();
+        test.assertTrue(strafe.projectileStack().id().equals(CBCStratagems.id("strafe_autocannon_round"))
+                && strafe.shots() == 30 && strafe.shotIntervalTicks() == .5
+                && strafe.projectileStack().fuze().isEmpty() && strafe.projectileStack().tracer().isPresent(), "contact strafe volley");
+        var airburst = StratagemRegistry.get(CBCStratagems.id("orbital_airburst_strike")).orElseThrow().firePlan().volleys().getFirst();
+        test.assertTrue(airburst.repeat() == 4 && airburst.repeatIntervalTicks() == 70
+                && airburst.trajectory().spawnDistance() == 42, "four angled orbital salvos");
         var conflicts = StratagemValidator.validateNoPrefixConflicts(definitions);
         test.assertTrue(conflicts.isEmpty(), "Conflicting stratagem commands: " + conflicts);
         test.succeed();
@@ -97,6 +121,10 @@ public class SprintOneGameTests {
             var json = def.encode().getOrThrow();
             test.assertTrue(def.equals(StratagemDefinition.decode(ID, json).getOrThrow()), "definition JSON round trip");
         }
+        roundTrip(test, ClientboundStratagemUiSoundPacket.CODEC, new ClientboundStratagemUiSoundPacket(ID, .8f));
+        for (var profile : WorldSoundCurve.values())
+            roundTrip(test, ClientboundStratagemWorldSoundPacket.CODEC,
+                    new ClientboundStratagemWorldSoundPacket(ID, new Vec3(180.5, 220.25, -38.5), profile, 1.03f));
         roundTrip(test, ClientboundPlayerStratagemDataPacket.STREAM_CODEC,
                 new ClientboundPlayerStratagemDataPacket(List.of(ID), List.of(new PlayerStratagemCooldown(ID, 800)), true));
         test.succeed();
@@ -117,6 +145,11 @@ public class SprintOneGameTests {
         restored.setOwner(player); // The fake player has no network connection or world tracker entry.
         BlockPos pos = test.absolutePos(BlockPos.ZERO).above(3);
         Vec3 hit = Vec3.atCenterOf(pos);
+        restored.setDeltaMovement(1, .2, .1);
+        restored.onHit(new BlockHitResult(hit, Direction.WEST, pos, false));
+        test.assertTrue(!restored.isRemoved() && restored.getDeltaMovement().x < 0
+                && restored.getDeltaMovement().length() < 1, "wall reflects and damps the orb");
+        test.assertTrue(restored.saveWithoutId(new CompoundTag()).contains("first_bounce"), "retry time survives save");
         restored.onHit(new BlockHitResult(hit, Direction.UP, pos, false));
         var markers = level.getEntitiesOfClass(StratagemMarkerEntity.class, new AABB(pos).inflate(1));
         test.assertTrue(markers.size() == 1, "restored beacon created one marker");

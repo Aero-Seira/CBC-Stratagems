@@ -14,6 +14,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimpleJsonResourceReloadListener;
 import net.minecraft.util.profiling.ProfilerFiller;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.AddReloadListenerEvent;
 import net.neoforged.neoforge.event.OnDatapackSyncEvent;
@@ -29,7 +30,8 @@ public final class StratagemReloadListener extends SimpleJsonResourceReloadListe
     }
 
     public static void register() {
-        NeoForge.EVENT_BUS.addListener(StratagemReloadListener::addReloadListener);
+        // Validate capacities after CBC applies this reload's munition properties.
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, StratagemReloadListener::addReloadListener);
         NeoForge.EVENT_BUS.addListener(StratagemReloadListener::onDatapackSync);
     }
 

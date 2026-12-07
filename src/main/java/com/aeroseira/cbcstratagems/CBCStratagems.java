@@ -50,7 +50,7 @@ public final class CBCStratagems {
         StratagemInputManager.register();
 
         if (FMLEnvironment.dist == Dist.CLIENT) {
-            CBCStratagemsClient.register(modEventBus);
+            CBCStratagemsClient.register(modEventBus, modContainer);
         }
 
         modEventBus.addListener(this::commonSetup);

@@ -35,11 +35,22 @@ public final class CbcStrikeShells {
             new Shell("heavy_he_shell", StrikeImpactVfxPreset.HEAVY),
             new Shell("super_heavy_bomb", StrikeImpactVfxPreset.SUPER_HEAVY),
             new Shell("fission_shell", StrikeImpactVfxPreset.FISSION),
-            new Shell("fusion_shell", StrikeImpactVfxPreset.FUSION));
+            new Shell("fusion_shell", StrikeImpactVfxPreset.FUSION),
+            new Shell("cluster_bomb", StrikeImpactVfxPreset.CLUSTER),
+            new Shell("airburst_shell", StrikeImpactVfxPreset.AIRBURST),
+            new Shell("railcannon_apfsds", StrikeImpactVfxPreset.RAILCANNON));
 
     static final DeferredHolder<BlockEntityType<?>, BlockEntityType<FuzedBlockEntity>> FUZED_SHELL =
             BLOCK_ENTITIES.register("fuzed_strike_shell", () -> BlockEntityType.Builder.of(
                     CbcStrikeShells::newBlockEntity, SHELLS.stream().map(shell -> shell.block.get()).toArray(Block[]::new)).build(null));
+
+    static final String STRAFE_ID = "strafe_autocannon_round";
+    static final DeferredItem<StrafeAutocannonRoundItem> STRAFE_ITEM =
+            ITEMS.register(STRAFE_ID, () -> new StrafeAutocannonRoundItem(new Item.Properties()));
+    static final DeferredHolder<EntityType<?>, EntityType<StrafeAutocannonProjectile>> STRAFE_ENTITY =
+            ENTITIES.register(STRAFE_ID, key -> EntityType.Builder.of(StrafeAutocannonProjectile::new, MobCategory.MISC)
+                    .sized(.2f, .2f).fireImmune().clientTrackingRange(16).updateInterval(1)
+                    .setShouldReceiveVelocityUpdates(false).build(key.toString()));
 
     private CbcStrikeShells() {}
 
@@ -74,11 +85,15 @@ public final class CbcStrikeShells {
     }
 
     private static void commonSetup(FMLCommonSetupEvent event) {
-        event.enqueueWork(() -> SHELLS.forEach(shell -> MunitionPropertiesHandler.registerProjectileHandler(
-                shell.entity.get(), CBCMunitionPropertiesHandlers.COMMON_SHELL_BIG_CANNON_PROJECTILE)));
+        event.enqueueWork(() -> {
+            MunitionPropertiesHandler.registerProjectileHandler(STRAFE_ENTITY.get(), CBCMunitionPropertiesHandlers.INERT_AUTOCANNON_PROJECTILE);
+            SHELLS.forEach(shell -> MunitionPropertiesHandler.registerProjectileHandler(
+                shell.entity.get(), CBCMunitionPropertiesHandlers.COMMON_SHELL_BIG_CANNON_PROJECTILE));
+        });
     }
 
     public static void addCreativeItems(CreativeModeTab.Output output) {
         SHELLS.forEach(shell -> output.accept(shell.item.get()));
+        output.accept(STRAFE_ITEM.get());
     }
 }

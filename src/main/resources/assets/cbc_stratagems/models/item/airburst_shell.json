@@ -1,0 +1,17 @@
+{
+  "parent": "cbc_stratagems:block/airburst_shell",
+  "overrides": [
+    {
+      "predicate": {
+        "createbigcannons:fuze_state": 1
+      },
+      "model": "cbc_stratagems:item/airburst_shell_head_fuze"
+    },
+    {
+      "predicate": {
+        "createbigcannons:fuze_state": 2
+      },
+      "model": "cbc_stratagems:item/airburst_shell_base_fuze"
+    }
+  ]
+}

@@ -54,6 +54,7 @@ final class ImpactParticle extends TextureSheetParticle {
     private float previousDensity, density;
     private float initialScale = .78f;
     private ImpactGround falloutGround;
+    private boolean canBounce;
     private double floor = Double.NEGATIVE_INFINITY;
 
     private ImpactParticle(ClientLevel level, SimpleParticleType type, SpriteSet sprites,
@@ -133,6 +134,15 @@ final class ImpactParticle extends TextureSheetParticle {
         fadeInTicks = 4;
     }
 
+    void fastFadeIn(float ticks) {
+        fadeInTicks = ticks;
+    }
+
+    void shockRing(float drag) {
+        friction = drag;
+        fastFadeIn(1.5f);
+    }
+
     void quickMist() {
         fadeInTicks = .65f;
     }
@@ -155,6 +165,11 @@ final class ImpactParticle extends TextureSheetParticle {
         gravity = (float) (acceleration / .04);
         friction = 1;
         this.floor = floor;
+    }
+
+    void bounceAt(double surface) {
+        ballistic(.095, surface);
+        canBounce = true;
     }
 
     void skyward(float drag, double acceleration) {
@@ -228,8 +243,15 @@ final class ImpactParticle extends TextureSheetParticle {
             }
         }
         if (yd < 0 && y < floor) {
-            remove();
-            return;
+            if (!canBounce) {
+                remove();
+                return;
+            }
+            canBounce = false;
+            move(0, floor - y, 0);
+            yd = -yd * .42;
+            xd *= .62;
+            zd *= .62;
         }
         if (ring >= 0) {
             int t = emissionTick+age;
@@ -303,7 +325,7 @@ final class ImpactParticle extends TextureSheetParticle {
 
     private float envelope(float ticks) {
         double u = ticks / lifetime;
-        double in = ImpactPlume.smooth(ticks / Math.min(fadeInTicks, .25f*lifetime));
+        double in = fadeInTicks == 0 ? 1 : ImpactPlume.smooth(ticks / Math.min(fadeInTicks, .25f*lifetime));
         double out = 1 - ImpactPlume.smooth((u - (spark ? .56 : .44)) / (spark ? .44 : .56));
         return (float)(in * out * (1 - .85 * weathering));
     }

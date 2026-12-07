@@ -179,7 +179,34 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
+def audioPack = tasks.register('audioOverridePack', Zip) {
+    archiveFileName = 'cbc_stratagems-hd2-audio-override-pack.zip'
+    destinationDirectory = layout.buildDirectory.dir('libs')
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    from('resourcepacks/cbc_stratagems_hd2_audio_override') {
+        include 'pack.mcmeta', 'README.md', 'assets/cbc_stratagems/sounds.json', 'assets/cbc_stratagems/sounds/**/*.ogg'
+    }
+    from 'LICENSE'
+}
+
+tasks.named('assemble') { dependsOn audioPack }
+
+tasks.named('processTestResources') {
+    from('resourcepacks/cbc_stratagems_hd2_audio_override') {
+        include 'pack.mcmeta', 'assets/cbc_stratagems/sounds.json'
+        into 'audio_override'
+    }
+}
+
 tasks.named('test') {
+    def modJar = tasks.named('jar', Jar).flatMap { it.archiveFile }
+    inputs.file(modJar)
+    systemProperty 'cbc.releaseJar', modJar.get().asFile
+    systemProperty 'cbc.sourceAssets', file('src/main/resources')
+    systemProperty 'cbc.overrideAssets', file('resourcepacks/cbc_stratagems_hd2_audio_override')
+    inputs.file(audioPack.flatMap { it.archiveFile })
+    systemProperty 'cbc.audioPack', audioPack.get().archiveFile.get().asFile
     useJUnitPlatform()
     workingDir = layout.buildDirectory.dir('tmp/test').get().asFile
 }

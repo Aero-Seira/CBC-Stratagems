@@ -4,6 +4,9 @@
     "cbc_stratagems:heavy_he_shell",
     "cbc_stratagems:super_heavy_bomb",
     "cbc_stratagems:fission_shell",
-    "cbc_stratagems:fusion_shell"
+    "cbc_stratagems:fusion_shell",
+    "cbc_stratagems:cluster_bomb",
+    "cbc_stratagems:airburst_shell",
+    "cbc_stratagems:railcannon_apfsds"
   ]
 }
