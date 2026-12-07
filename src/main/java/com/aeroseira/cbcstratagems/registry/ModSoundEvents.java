@@ -62,6 +62,13 @@ public final class ModSoundEvents {
     public static final DeferredHolder<SoundEvent, SoundEvent> ORBITAL_EMS_IMPACT = fixed("orbital_ems_impact", WorldSoundCurve.IMPACT.radius);
     public static final DeferredHolder<SoundEvent, SoundEvent> ORBITAL_INCOMING = fixed("orbital_incoming", WorldSoundCurve.INCOMING.radius);
 
+    public static final DeferredHolder<SoundEvent, SoundEvent> IMPACT_120MM = fixed("impact_120mm", WorldSoundCurve.HEAVY.radius);
+    public static final DeferredHolder<SoundEvent, SoundEvent> ORBITAL_AIRBURST_INCOMING = fixed("orbital_airburst_incoming", WorldSoundCurve.INCOMING.radius);
+    public static final DeferredHolder<SoundEvent, SoundEvent> IMPACT_HEAVY_SYNTH = fixed("impact_heavy_synth", WorldSoundCurve.HEAVY.radius);
+    public static final DeferredHolder<SoundEvent, SoundEvent> IMPACT_SUPER_HEAVY_SILO = fixed("impact_super_heavy_silo", WorldSoundCurve.SUPER_HEAVY.radius);
+    public static final DeferredHolder<SoundEvent, SoundEvent> IMPACT_AIRBURST_LEGACY = fixed("impact_airburst_legacy", WorldSoundCurve.AIRBURST.radius);
+    public static final DeferredHolder<SoundEvent, SoundEvent> IMPACT_CLUSTER_BOMBLET_LEGACY = fixed("impact_cluster_bomblet_legacy", WorldSoundCurve.BOMBLET.radius);
+
     public static final java.util.List<DeferredHolder<SoundEvent, SoundEvent>> INPUT_STEPS = java.util.List.of(
             INPUT_1, INPUT_2, INPUT_3, INPUT_4, INPUT_5, INPUT_6, INPUT_7, INPUT_8);
 

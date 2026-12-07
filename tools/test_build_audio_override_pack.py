@@ -92,7 +92,7 @@ class AudioOverridePackTest(unittest.TestCase):
                         "-c:a", "libvorbis", self.folder / "head_impact_super_heavy.ogg"])
         output = self.root / "masters"
         output.mkdir()
-        protected = ("impact_fission.ogg", "impact_fusion.ogg")
+        protected = ("impact_heavy.ogg", "impact_fission.ogg", "impact_fusion.ogg")
         for name in protected:
             (output / name).write_bytes(b"original")
         script = builder.ROOT / "tools/generate_impact_audio.py"
@@ -115,13 +115,13 @@ class AudioOverridePackTest(unittest.TestCase):
         self.assertEqual(original, solo.read_bytes())
         for name in protected:
             self.assertEqual(b"original", (output / name).read_bytes())
-        heavy = builder.ROOT / "src/main/resources" / builder.ASSETS / "sounds/impact_heavy.ogg"
+        heavy = builder.ROOT / "src/main/resources" / builder.ASSETS / "sounds/impact_heavy_synth.ogg"
         np.testing.assert_array_equal(decoded(heavy), decoded(output / heavy.name))
 
     def test_shipped_artillery_and_nuclear_masters(self):
         import hashlib
         sounds = builder.ROOT / "src/main/resources" / builder.ASSETS / "sounds"
-        peaks = {"impact_heavy": (-1.65, -1.50), "impact_super_heavy": (-1.62, -1.50),
+        peaks = {"impact_heavy_synth": (-1.65, -1.50), "impact_super_heavy_silo": (-1.62, -1.50),
                  "impact_fission": (-1.65, -1.50), "impact_fusion": (-1.65, -1.50)}
         hashes = {"impact_fission": "30911e04bcfd1bcd5316299126555069ca9ffc888aba6c5315f97b5758225f09",
                   "impact_fusion": "64dfd4e16d39db22d8a768d5e5ce64aa2dbcbdcefdcee9a86e3d5f3c42d11a52"}
@@ -134,13 +134,34 @@ class AudioOverridePackTest(unittest.TestCase):
                 if name in hashes:
                     self.assertEqual(hashes[name], hashlib.sha256(path.read_bytes()).hexdigest())
 
-    def test_shipped_500kg_front_and_380mm_treble(self):
+    def test_hd2_decoded_variants_and_incoming_alignment(self):
+        assets = builder.ROOT / "src/main/resources" / builder.ASSETS
+        manifest = json.loads((assets / "sounds.json").read_bytes())
+        for event in ("impact_120mm", "impact_heavy", "impact_super_heavy", "impact_cluster_bomblet",
+                      "impact_airburst", "orbital_airburst_incoming"):
+            for voice in manifest[event]["sounds"]:
+                name = voice["name"].split(":")[1]
+                with self.subTest(name=name):
+                    pcm = decoded(assets / "sounds" / (name + ".ogg"))
+                    ceiling = -5.0 if event == "impact_cluster_bomblet" else -1.50
+                    self.assertLessEqual(20 * math.log10(np.abs(pcm).max()), ceiling)
+                    # At PCM16 precision both the DC component and the last 5 ms round to zero.
+                    self.assertLess(abs(np.mean(pcm, dtype=np.float64)), .5 / 32768)
+                    self.assertLess(np.max(np.abs(pcm[-220:])), .5 / 32768)
+                    if event == "orbital_airburst_incoming":
+                        window = 882  # 20 ms RMS, measured from the trimmed trigger
+                        blocks = pcm[:len(pcm) // window * window].reshape(-1, window)
+                        crest = (np.argmax(np.mean(blocks ** 2, axis=1)) + .5) * .02
+                        self.assertGreater(np.abs(pcm[:441]).max(), .00001)
+                        self.assertTrue(1.40 <= crest < 1.60, crest)
+
+    def test_preserved_500kg_front_and_380mm_treble(self):
         sounds = builder.ROOT / "src/main/resources" / builder.ASSETS / "sounds"
-        bomb = decoded(sounds / "impact_super_heavy.ogg")
+        bomb = decoded(sounds / "impact_super_heavy_silo.ogg")
         for segment, low, high in ((bomb[:22050], -7.6, -6.6), (bomb[22050:88200], -12.8, -11.2)):
             self.assertTrue(low <= 10 * np.log10(np.mean(segment ** 2)) <= high)
         self.assertGreater(len(bomb), 7 * 44100)
-        shell = decoded(sounds / "impact_heavy.ogg")
+        shell = decoded(sounds / "impact_heavy_synth.ogg")
         self.assertAlmostEqual(3.60, len(shell) / 44100, places=2)
         attack = shell[:16384] * np.hanning(16384)
         power = abs(np.fft.rfft(attack)) ** 2
@@ -159,7 +180,7 @@ class AudioOverridePackTest(unittest.TestCase):
         sounds = builder.ROOT / "src/main/resources" / builder.ASSETS / "sounds"
         for suffix in ("", "_2", "_3", "_4", "_5", "_6"):
             with self.subTest(suffix=suffix):
-                original = sounds / f"impact_cluster_bomblet{suffix}.ogg"
+                original = sounds / f"impact_cluster_bomblet_legacy{suffix}.ogg"
                 strafe = sounds / f"impact_strafe{suffix}.ogg"
 
                 def sample_count(path):

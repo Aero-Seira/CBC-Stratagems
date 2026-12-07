@@ -937,7 +937,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
                 () -> cycleOriginLock(-1), () -> cycleOriginLock(1)));
         rowY += ROW_HEIGHT;
         rightRows.add(Row.select(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.fire_sound"),
-                launch.fireSound().map(this::shortId).orElseGet(() -> Component.translatable("screen.cbc_stratagems.editor.select_none").getString()),
+                launch.fireSound().map(StratagemEditorScreen::soundLabel).orElseGet(() -> Component.translatable("screen.cbc_stratagems.editor.select_none").getString()),
                 () -> openDropdown(DropdownTarget.FIRE_SOUND)));
         rowY += ROW_HEIGHT;
         rightRows.add(Row.numeric(x, rowY, width, "field.fire_sound_offset_ticks",
@@ -945,7 +945,7 @@ public final class StratagemEditorScreen extends StratagemScreen {
                         1, launch::fireSoundOffsetTicks, value -> updateLaunch(s -> s.withSoundOffsets(value, s.incomingSoundOffsetTicks())))));
         rowY += ROW_HEIGHT;
         rightRows.add(Row.select(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.incoming_sound"),
-                launch.incomingSound().map(this::shortId).orElseGet(() -> Component.translatable("screen.cbc_stratagems.editor.select_none").getString()),
+                launch.incomingSound().map(StratagemEditorScreen::soundLabel).orElseGet(() -> Component.translatable("screen.cbc_stratagems.editor.select_none").getString()),
                 () -> openDropdown(DropdownTarget.INCOMING_SOUND)));
         rowY += ROW_HEIGHT;
         rightRows.add(Row.numeric(x, rowY, width, "field.incoming_sound_offset_ticks",
@@ -953,11 +953,11 @@ public final class StratagemEditorScreen extends StratagemScreen {
                         launch.resolvedIncomingOffsetTicks(), launch::incomingSoundOffsetTicks, value -> updateLaunch(s -> s.withSoundOffsets(s.fireSoundOffsetTicks(), value)))));
         rowY += ROW_HEIGHT;
         rightRows.add(Row.select(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.impact_sound"),
-                launch.impactSound().map(this::shortId).orElseGet(() -> Component.translatable("screen.cbc_stratagems.editor.select_none").getString()),
+                launch.impactSound().map(StratagemEditorScreen::soundLabel).orElseGet(() -> Component.translatable("screen.cbc_stratagems.editor.select_none").getString()),
                 () -> openDropdown(DropdownTarget.IMPACT_SOUND)));
         rowY += ROW_HEIGHT;
         rightRows.add(Row.select(x, rowY, width, Component.translatable("screen.cbc_stratagems.editor.field.explosion_sound"),
-                launch.explosionSound().map(this::shortId).orElseGet(() -> Component.translatable("screen.cbc_stratagems.editor.select_none").getString()),
+                launch.explosionSound().map(StratagemEditorScreen::soundLabel).orElseGet(() -> Component.translatable("screen.cbc_stratagems.editor.select_none").getString()),
                 () -> openDropdown(DropdownTarget.EXPLOSION_SOUND)));
         rowY += ROW_HEIGHT;
 
@@ -1262,9 +1262,11 @@ public final class StratagemEditorScreen extends StratagemScreen {
             case FIRE_SOUND, INCOMING_SOUND, IMPACT_SOUND, EXPLOSION_SOUND -> {
                 dropdownAll.add(DropdownEntry.none());
                 var presets = switch (target) {
-                    case INCOMING_SOUND -> List.of("orbital_incoming", "eagle_flyby", "eagle_engine").stream().map(CBCStratagems::id).toList();
+                    case INCOMING_SOUND -> List.of("orbital_incoming", "orbital_airburst_incoming", "eagle_flyby", "eagle_engine").stream().map(CBCStratagems::id).toList();
                     case IMPACT_SOUND -> List.of("eagle_500kg_impact", "hellbomb_impact", "hellpod_impact", "eagle_smoke_impact", "eagle_gas_impact", "orbital_ems_impact").stream().map(CBCStratagems::id).toList();
-                    case EXPLOSION_SOUND -> List.of("impact_heavy", "impact_super_heavy", "impact_cluster", "impact_airburst", "impact_railcannon", "impact_fission", "impact_fusion").stream().map(CBCStratagems::id).toList();
+                    case EXPLOSION_SOUND -> List.of("impact_120mm", "impact_heavy", "impact_super_heavy", "impact_cluster",
+                            "impact_cluster_bomblet", "impact_airburst", "impact_railcannon", "impact_fission", "impact_fusion",
+                            "impact_heavy_synth", "impact_super_heavy_silo", "impact_airburst_legacy", "impact_cluster_bomblet_legacy").stream().map(CBCStratagems::id).toList();
                     default -> FIRE_SOUND_PRESETS;
                 };
                 presets.forEach(id -> dropdownAll.add(DropdownEntry.sound(id)));
@@ -1764,6 +1766,12 @@ public final class StratagemEditorScreen extends StratagemScreen {
         return Component.translatable("screen.cbc_stratagems.editor.trajectory." + mode.getSerializedName()).getString();
     }
 
+    private static String soundLabel(ResourceLocation id) {
+        String key = id.toLanguageKey("subtitles");
+        return net.minecraft.client.resources.language.I18n.exists(key)
+                ? Component.translatable(key).getString() : id.toString();
+    }
+
     private String shortId(ResourceLocation id) {
         String text = id.toString();
         return text.length() <= 16 ? text : "…" + text.substring(text.length() - 15);
@@ -1845,7 +1853,8 @@ public final class StratagemEditorScreen extends StratagemScreen {
 
     private record DropdownEntry(Optional<ItemStack> icon, String label, ResourceLocation value) {
         private static DropdownEntry sound(ResourceLocation id) {
-            return new DropdownEntry(Optional.empty(), id.toString(), id);
+            String label = soundLabel(id);
+            return new DropdownEntry(Optional.empty(), label.equals(id.toString()) ? label : label + " (" + id + ")", id);
         }
 
         private static DropdownEntry none() {

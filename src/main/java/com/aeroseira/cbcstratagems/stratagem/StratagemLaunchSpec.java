@@ -194,6 +194,7 @@ public record StratagemLaunchSpec(
         if (incomingSoundOffsetTicks.isPresent()) return incomingSoundOffsetTicks.get();
         if (incomingSound.filter(ModSoundEvents.EAGLE_ENGINE.getId()::equals).isPresent()) return -80;
         if (incomingSound.filter(ModSoundEvents.EAGLE_FLYBY.getId()::equals).isPresent()) return -24;
+        if (incomingSound.filter(ModSoundEvents.ORBITAL_AIRBURST_INCOMING.getId()::equals).isPresent()) return -32;
         return -28;
     }
 

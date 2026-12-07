@@ -4,6 +4,8 @@ import com.aeroseira.cbcstratagems.CBCStratagems;
 import com.aeroseira.cbcstratagems.entity.StratagemMarkerEntity;
 import com.aeroseira.cbcstratagems.registry.ModEntityTypes;
 import com.aeroseira.cbcstratagems.stratagem.StratagemCommand;
+import com.aeroseira.cbcstratagems.stratagem.StratagemRegistry;
+import com.aeroseira.cbcstratagems.stratagem.ProjectileAudio;
 import com.aeroseira.cbcstratagems.stratagem.StratagemEnvironment;
 import com.aeroseira.cbcstratagems.stratagem.StratagemTrajectoryMode;
 import com.aeroseira.cbcstratagems.stratagem.StratagemDefinition;
@@ -197,6 +199,38 @@ public final class VolleyGameTests {
         test.succeed();
     }
 
+    @GameTest(template = EMPTY, batch = "he_audio")
+    public static void nativeHeImpactCue(GameTestHelper test) {
+        var level = test.getLevel();
+        var entry = StratagemRegistry.get(CBCStratagems.id("debug_120mm_he_barrage")).orElseThrow()
+                .firePlan().volleys().getFirst();
+        var surface = test.absolutePos(BlockPos.ZERO).above(40);
+        var previous = level.getBlockState(surface);
+        var target = Vec3.atCenterOf(surface);
+        var origin = target.add(0, 16, 0);
+        var detonationChance = CBCConfigs.server().munitions.impactFuzeDetonationChance;
+        var previousChance = detonationChance.get();
+        var heard = new ArrayList<ClientboundStratagemWorldSoundPacket>();
+        try (var observer = new AudioObserver(level, target, heard::add)) {
+            detonationChance.set(1.0);
+            level.setBlockAndUpdate(surface, Blocks.BEDROCK.defaultBlockState());
+            var result = CbcProjectileLauncher.launch(level, entry.projectileStack(), origin, target, entry.launch(), null);
+            test.assertTrue(result == CbcProjectileLaunchResult.SUCCESS, "120 mm HE shell launched");
+            var shell = level.getEntitiesOfClass(AbstractCannonProjectile.class, AABB.ofSize(origin, 1, 1, 1)).getFirst();
+            try {
+                for (int i = 0; i < 12 && !shell.isRemoved(); i++) shell.tick();
+                test.assertTrue(heard.size() == 1 && heard.getFirst().sound().equals(CBCStratagems.id("impact_120mm"))
+                        && heard.getFirst().profile() == WorldSoundCurve.HEAVY, "one 512-block HE fuze cue: " + heard);
+            } finally {
+                shell.discard();
+            }
+        } finally {
+            detonationChance.set(previousChance);
+            level.setBlockAndUpdate(surface, previous);
+        }
+        test.succeed();
+    }
+
     @GameTest(template = EMPTY, batch = "orbital_audio", skyAccess = true)
     public static void orbitalCueArrivalOrder(GameTestHelper test) {
         var level = test.getLevel();
@@ -238,6 +272,10 @@ public final class VolleyGameTests {
                 for (int elapsed = 0; elapsed <= 100 && (shots.isEmpty() || incoming < 0); elapsed++) {
                     marker.tick();
                     for (var cue : heard) {
+                        if (name.equals("orbital_airburst_strike")) {
+                            var expected = cue.profile() == WorldSoundCurve.FIRE ? "orbital_fire" : "orbital_airburst_incoming";
+                            test.assertTrue(cue.sound().equals(CBCStratagems.id(expected)), "airburst cue " + expected);
+                        }
                         if (cue.profile() == WorldSoundCurve.FIRE && fire < 0) {
                             fire = elapsed;
                             origin = cue.pos();
@@ -248,6 +286,10 @@ public final class VolleyGameTests {
                 }
                 test.assertTrue(fire >= 0 && incoming >= 0 && !shots.isEmpty(), name + " fire=" + fire + " incoming=" + incoming + " launched=" + shots.size());
                 test.assertTrue(origin.equals(shots.getFirst().position()), name + " early fire uses actual origin");
+                if (name.equals("orbital_airburst_strike")) {
+                    test.assertTrue(ProjectileAudio.explosion(shots.getFirst()).equals(Optional.of(CBCStratagems.id("impact_airburst"))),
+                            "airburst shell carries the selected main detonation");
+                }
                 if (custom) test.assertTrue(Math.abs(origin.distanceTo(target) - Math.hypot(220, 180)) < .01, "custom distance");
                 for (int d = 0; d <= 640; d++)
                     test.assertTrue(incoming - (fire + WorldSoundCurve.FIRE.delay(d)) >= 4, name + " causal lead at " + d);

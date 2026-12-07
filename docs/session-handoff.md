@@ -7,6 +7,44 @@
 
 ---
 
+## 军绿 120mm 高爆弹（2026-12-07，协议 28）
+
+`cbc_stratagems:he_shell_120mm` 可从创造栏或战备编辑器选择。军绿色覆盖弹身和顶部，侧面钢圈与底部铜带沿用 CBC 配色。默认引信座位于弹头，数据包可切换至弹底。从 CBC 火炮发射时自动使用 120mm 爆炸音，战备可用 `explosion_sound` 覆盖。内置调试弹幕仍引用 CBC 原生 HE。
+
+在两个独立的 `runClient` 进程中分别启用 Flywheel 实例化和普通方块实体渲染器。每张全景从左到右为直立裸弹、直立带头部引信、水平带引信，每组原生 HE 在左、军绿色在右。物品实际烘焙模型的头部引信伸至 Y = 17/16，将临时测试属性改为底部引信时伸至 Y = −1/16。实际客户端声音引擎在三次起爆中依次收到一次 `impact_120mm`、一次指定的 `impact_railcannon` 和一次原生 `shell_explosion`。[Flywheel 并排实景](../run/verification/he-shell-120mm/placed-pairs.png) · [普通渲染器并排实景](../run/verification/he-shell-120mm/placed-pairs-ber.png) · [头部引信与手持特写](../run/verification/he-shell-120mm/head-fuze-in-hand.png) · [客户端声音与模型测量](../run/verification/he-shell-120mm/client-events.txt)
+
+Java 21 的最后一次全量 `./gradlew --offline clean test build` 通过 117/117 项 JUnit 和 146/147 项 GameTest。唯一失败项 `variedMountainLatency` 测得最慢整 tick 39.345 ms，随后与本弹、原生 HE 和地表切削用例一起复测，7/7 通过，山地最慢 tick 为 28.046 ms。此前全量运行曾触发的 `barrageLatency` 和 `sustainedShoulderAndFragileBand` 在最后一次全量运行均通过。指定 FFmpeg 的 Python 测试通过 9/9。两棵资源树、发行 JAR 和覆盖 ZIP 的 55 个事件清单与 128 个 Ogg 均逐字节相同。131 条 CBC 直接导入全部位于 `compat/cbc/`。发行 JAR 的 SHA-256 为 `e9817a611a608d930f75b2abd12c96d4f862f3254527f76cdbd62d4b622ace69`。
+
+## 纯 HD2 火力音效（2026-12-07，协议 27）
+
+120 mm、380 mm、500 kg 各有三条纯 HD2 主爆录音。集束子爆使用六条三层变体，轨道空爆主爆使用三条六层变体。四条空爆来袭录音都取自第一步的随机组，裁去开头 800 ms，以 5 ms 淡入。解码后 20 ms RMS 峰在触发后 1.45–1.51 秒，内置战备和省略偏移的自定义配置都提前 32 tick 播放。逐文件的 WEM 选轨见[发行包映射表](../resourcepacks/cbc_stratagems_hd2_audio_override/README.md)。
+
+编辑器的「接近音效」与「爆炸音效」列出双语字幕，仍可按完整 ID 搜索。重制前的 11 条录音按原字节保存在 `impact_heavy_synth`、`impact_super_heavy_silo`、`impact_airburst_legacy`、`impact_cluster_bomblet_legacy` 四个独立事件中。默认运行 `tools/generate_impact_audio.py` 会重建 `impact_heavy_synth.ogg`。其余 95 个旧音档已与 HEAD 核对。
+
+原生 HE 的引信在服务端发送一次 `impact_120mm`，曲线为 HEAVY（512 格）。CBC 5.11.6 跳过原版 generic.explode，其客户端爆风粒子仍可发出 CBC 自有的炮弹声。[CBC 依赖源码定位](../research/cbc-source-map.md)
+
+55 个事件共引用 128 个单声道 44.1 kHz Vorbis 音档。两棵资源树、发行 JAR 和 ZIP 的音档与声音清单逐字节相同。FFmpeg 和 Minecraft JOrbis 对全部 128 个音档测得的最高采样峰值为 −1.501225 dBFS。22 条新录音的最高峰值为 −1.665149 dBFS，其中子爆最高为 −5.015305 dBFS。新录音的浮点解码均值绝对值最大为 0.00000146 FS，末 5 ms 峰值最大为 0.00000396 FS，两者以 16 位 PCM 精度计均为零。历史录音保留原有直流残差及收尾。
+
+| 事件 | 变体数 | 时长（秒） | LUFS-I | 两种解码器的最高峰（dBFS） |
+| --- | ---: | ---: | ---: | ---: |
+| `impact_120mm` | 3 | 3.50 | -19.17 至 -19.09 | -1.835583 |
+| `impact_heavy` | 3 | 3.87 | -17.31 至 -17.11 | -1.665149 |
+| `impact_super_heavy` | 3 | 9.37 | -16.07 至 -16.02 | -1.758362 |
+| `impact_cluster_bomblet` | 6 | 1.28 | -23.48 至 -21.71 | -5.015305 |
+| `impact_airburst` | 3 | 5.99 至 6.03 | -22.17 至 -21.11 | -2.037556 |
+| `orbital_airburst_incoming` | 4 | 3.07 至 3.21 | -16.72 至 -15.56 | -1.855314 |
+| `impact_heavy_synth` | 1 | 3.60 | -18.25 | -1.557293 |
+| `impact_super_heavy_silo` | 1 | 7.72 | -15.73 | -1.525211 |
+| `impact_airburst_legacy` | 3 | 4.52 至 5.74 | -20.54 至 -19.02 | -1.541852 |
+| `impact_cluster_bomblet_legacy` | 6 | 6.86 | -22.01 至 -18.56 | -1.501225 |
+
+Java 21 的 `./gradlew --offline clean test build` 最终通过全部 115 项 JUnit 和 144 项 GameTest。指定 FFmpeg 的 Python 测试通过 9/9。空爆弹开火在第 42 tick，最晚传播抵达在第 44 tick，来袭在第 48 tick。兼容包外的 CBC 直接导入为 0。早先两次全量测试分别遇到地表断言、山地耗时与原生碰炸引信随机哑火；最终测试在引信夹具中临时固定起爆率，使用原有地形和耗时断言。
+
+- `cbc_stratagems-0.1.0+mc.1.21.1.jar` SHA-256 `776f6ba2b172cd4db9087ae3ac65f3bd199300d51703b3b3fdaf28c7798e00d5`
+- `cbc_stratagems-hd2-audio-override-pack.zip` SHA-256 `1ea265c068114f0b7e5387e9031283d56ad93ed4d3c51527485daee76fd64b2a`
+
+客户端手验：在中英文编辑器中搜索 `_legacy` 或本地化字幕，试听并保存自定义战备；在同一位置比较 120 mm 原生 HE 与空爆来袭、主爆的时序和方向。
+
 ## 核爆回落土块、炮击母带和信标落地（2026-12-07，协议 27）
 
 裂变和聚变从原有轨迹池中分别取回落土块和持续爬升两份，按黄金角方位交错排列。第 0–13 tick 均无活跃轨迹。土块从第 14–29 tick 起飞，在下降段触地。未加载区使用起爆时的接地高度作为回落终点。高空爆炸的分配数为零。

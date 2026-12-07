@@ -61,10 +61,12 @@ class SoundAssetsTest {
             for (var event : json(ASSETS + "sounds.json").entrySet())
                 for (var voice : event.getValue().getAsJsonObject().getAsJsonArray("sounds"))
                     names.add(path(voice));
-            assertEquals(106, names.size());
-            assertEquals(106, jar.stream().filter(e -> e.getName().endsWith(".ogg")).count());
-            try (var files = java.nio.file.Files.walk(expanded.resolve("assets/cbc_stratagems/sounds"))) {
-                assertEquals(106, files.filter(f -> f.toString().endsWith(".ogg")).count());
+            assertEquals(128, names.size());
+            assertEquals(names.size(), jar.stream().filter(e -> e.getName().endsWith(".ogg")).count());
+            for (var root : java.util.List.of(raw, expanded)) {
+                try (var files = java.nio.file.Files.walk(root.resolve("assets/cbc_stratagems/sounds"))) {
+                    assertEquals(names.size(), files.filter(f -> f.toString().endsWith(".ogg")).count());
+                }
             }
             assertEquals(names.size(), zip.stream().filter(e -> e.getName().endsWith(".ogg")).count());
             for (String path : names) {
@@ -89,19 +91,44 @@ class SoundAssetsTest {
     }
 
     @Test
-    void minecraftDecoderMeasuresShippedArtilleryPeaks() throws IOException {
-        for (String name : java.util.List.of("impact_heavy", "impact_super_heavy")) {
-            try (var sound = new net.minecraft.client.sounds.JOrbisAudioStream(
-                    getClass().getResourceAsStream(ASSETS + "sounds/" + name + ".ogg"))) {
-                float[] peak = {0};
-                while (sound.readChunk(sample -> peak[0] = Math.max(peak[0], Math.abs(sample)))) {
-                    // Drain all frames, including the release tail.
-                }
-                double db = 20 * Math.log10(peak[0]);
-                double minimum = name.equals("impact_super_heavy") ? -1.62 : -1.65;
-                assertTrue(db >= minimum && db <= -1.50, name + " " + db);
+    void layeredAndLegacyEventsPreloadEveryVariant() throws IOException {
+        var manifest = json(ASSETS + "sounds.json");
+        var variants = java.util.Map.of("impact_120mm", 3, "impact_heavy", 3, "impact_super_heavy", 3,
+                "impact_airburst", 3, "impact_cluster_bomblet", 6, "orbital_airburst_incoming", 4,
+                "impact_heavy_synth", 1, "impact_super_heavy_silo", 1, "impact_airburst_legacy", 3,
+                "impact_cluster_bomblet_legacy", 6);
+        for (var entry : variants.entrySet()) {
+            String event = entry.getKey();
+            var voices = manifest.getAsJsonObject(event).getAsJsonArray("sounds");
+            assertEquals(entry.getValue().intValue(), voices.size(), event);
+            for (int i = 0; i < voices.size(); i++) {
+                var voice = voices.get(i);
+                String file = ASSETS + "sounds/" + event + (i == 0 ? "" : "_" + (i + 1)) + ".ogg";
+                assertEquals(file, path(voice));
+                assertTrue(voice.getAsJsonObject().get("preload").getAsBoolean(), file);
             }
         }
+    }
+
+    @Test
+    void allShippedVoicesMeetMinecraftDecoderPeakCeilings() throws IOException {
+        var checked = new HashSet<String>();
+        for (var entry : json(ASSETS + "sounds.json").entrySet()) {
+            for (var voice : entry.getValue().getAsJsonObject().getAsJsonArray("sounds")) {
+                String file = path(voice);
+                if (!checked.add(file)) continue;
+                try (var sound = new net.minecraft.client.sounds.JOrbisAudioStream(getClass().getResourceAsStream(file))) {
+                    float[] peak = {0};
+                    while (sound.readChunk(sample -> peak[0] = Math.max(peak[0], Math.abs(sample)))) {
+                        // Drain the complete stream, including the final Vorbis window.
+                    }
+                    double db = 20 * Math.log10(peak[0]);
+                    double ceiling = entry.getKey().equals("impact_cluster_bomblet") ? -5.0 : -1.50;
+                    assertTrue(Float.isFinite(peak[0]) && peak[0] > 0 && db <= ceiling, file + " " + db);
+                }
+            }
+        }
+        assertEquals(128, checked.size());
     }
 
     @Test
@@ -126,7 +153,7 @@ class SoundAssetsTest {
         assertTrue(blast.get("preload").getAsBoolean());
         assertEquals("Hellbomb arms", english.get("subtitles.cbc_stratagems.hellbomb_impact").getAsString());
         assertEquals("地狱火炸弹启动倒计时", chinese.get("subtitles.cbc_stratagems.hellbomb_impact").getAsString());
-        assertEquals(49, names.size());
+        assertEquals(55, names.size());
         assertEquals(names, manifest.keySet());
         for (String name : names) {
             var event = manifest.getAsJsonObject(name);

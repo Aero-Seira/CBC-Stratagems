@@ -38,7 +38,7 @@
         },
         "launch": {
           "incoming_sound_offset_ticks": -32,
-          "incoming_sound": "cbc_stratagems:orbital_incoming",
+          "incoming_sound": "cbc_stratagems:orbital_airburst_incoming",
           "explosion_sound": "cbc_stratagems:impact_airburst",
           "fire_sound_offset_ticks": -2,
           "fire_sound": "cbc_stratagems:orbital_fire",

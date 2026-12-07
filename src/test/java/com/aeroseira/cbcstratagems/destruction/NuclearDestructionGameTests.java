@@ -920,7 +920,7 @@ public class NuclearDestructionGameTests {
                 }
             }
             test.assertTrue(
-                    ModPackets.PROTOCOL_VERSION.equals("27")
+                    ModPackets.PROTOCOL_VERSION.equals("28")
                             && Float.isNaN(preview.groundClearance())
                             && preview.emissionTick() == -1
                             && preview.radiusScale() == 1,

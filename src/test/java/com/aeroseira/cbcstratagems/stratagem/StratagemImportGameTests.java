@@ -29,6 +29,23 @@ public class StratagemImportGameTests {
     private static final String EMPTY = "bastion/mobs/empty";
 
     @GameTest(template = EMPTY)
+    public static void customLegacyExplosionChoices(GameTestHelper test) throws IOException {
+        try (var stream = StratagemImportGameTests.class.getResourceAsStream("/fixtures/stratagem-transfer.json")) {
+            var json = com.google.gson.JsonParser.parseReader(new java.io.InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
+            var launch = json.getAsJsonObject("fire_plan").getAsJsonArray("volleys").get(0).getAsJsonObject().getAsJsonObject("launch");
+            for (String event : List.of("impact_heavy_synth", "impact_super_heavy_silo", "impact_airburst_legacy", "impact_cluster_bomblet_legacy")) {
+                var id = CBCStratagems.id(event);
+                launch.addProperty("explosion_sound", id.toString());
+                var definition = StratagemTransfer.parseJson(json.toString(), CBCStratagems.id("custom/audio")).definition().orElseThrow();
+                var selected = definition.firePlan().volleys().getFirst().launch().explosionSound().orElseThrow();
+                test.assertTrue(id.equals(selected) && net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT
+                        .getOptional(id).orElseThrow() == ProjectileAudio.resolve(selected), "registered custom explosion " + id);
+            }
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY)
     public static void importModernStratagem(GameTestHelper test) throws IOException {
         var server = test.getLevel().getServer();
         String name = "transfer_test/" + UUID.randomUUID();

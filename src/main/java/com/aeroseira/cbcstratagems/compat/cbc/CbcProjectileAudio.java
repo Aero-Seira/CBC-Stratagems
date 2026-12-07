@@ -9,7 +9,7 @@ public final class CbcProjectileAudio {
     private CbcProjectileAudio() {}
 
     public static void detonate(Entity projectile, Position pos) {
-        if (!(projectile instanceof StrikeShellProjectile))
+        if (!(projectile instanceof StrikeShellProjectile) && !(projectile instanceof He120mmShellProjectile))
             ProjectileAudio.explosion(projectile).ifPresent(id -> ProjectileAudio.play(projectile, pos, id, WorldSoundCurve.HEAVY));
     }
 }

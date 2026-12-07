@@ -18,8 +18,9 @@ public final class CbcStrikeShellsClient {
 
     private static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(CbcStrikeShells.STRAFE_ENTITY.get(), AutocannonProjectileRenderer::new);
+        event.registerEntityRenderer(CbcStrikeShells.HE_120MM_ENTITY.get(), BigCannonProjectileRenderer::new);
         CbcStrikeShells.SHELLS.forEach(shell -> event.registerEntityRenderer(shell.entity.get(), BigCannonProjectileRenderer::new));
-        event.registerBlockEntityRenderer(CbcStrikeShells.FUZED_SHELL.get(), context -> new StrikeShellFuzeRenderer());
+        event.registerBlockEntityRenderer(CbcStrikeShells.FUZED_SHELL.get(), StrikeShellFuzeRenderer::new);
     }
 
     private static void setupVisuals(FMLClientSetupEvent event) {

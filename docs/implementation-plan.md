@@ -44,6 +44,8 @@ com.aeroseira.cbcstratagems
     CbcLaunchModifiers.java / mixin/ # 实体同步、飞行、跳弹与命中粒子
     CbcBlockImpactPacket.java / CbcBlockImpactClient.java # 按命中区块分发、按材质播放 CBC 方块命中
     CbcStrikeShells.java / CbcStrikeShellsClient.java  # 专用弹注册、属性与渲染
+    He120mmShellBlock.java / He120mmShellProjectile.java  # 军绿 CBC HE 炮弹
+    He120mmExplosionPacket.java / mixin/He120mmExplosionMixin.java  # 协议 28，保留爆风并替换本弹爆炸音
     StrikeShellFuzeRenderer.java                       # 放置引信与 Flywheel 实例共享物品引信模型
     StrikeShellBlock.java / StrikeShellProjectile.java  # CBC 装填、引信与打击回调
   destruction/                       # 分世界任务、服务器共享预算、常规射线开挖、核爆同心环单遍掘进、三维球壳、遮挡与扩展事件
@@ -92,7 +94,7 @@ com.aeroseira.cbcstratagems
 资源目录：
 - `assets/cbc_stratagems/cbc_stratagems/ui/default.json`：终端配色、Marker 卡片与呼叫面板布局和配色。
 - `assets/cbc_stratagems/textures/icon/`：§4.2 的 14 张图标及两张专用核弹图标，箭头位于 `textures/ui/`。
-- `assets/cbc_stratagems/sounds.json`：49 个声音事件、106 个单声道 Vorbis 文件的映射。`assemble` 同时生成独立音效资源包 ZIP。
+- `assets/cbc_stratagems/sounds.json`：55 个声音事件、128 个单声道 Vorbis 文件的映射。`assemble` 同时生成独立音效资源包 ZIP。
 - `data/cbc_stratagems/cbc_stratagems/stratagems/` 收录九个战备：`debug_test`、`debug_120mm_he_barrage`、`orbital_380mm_he_barrage`、`eagle_500kg_bomb`、`experimental_hellbomb`、`shredder_nuke`、`eagle_cluster_bomb`、`orbital_airburst_strike`、`orbital_railcannon_strike`。
 
 ---
@@ -110,7 +112,7 @@ com.aeroseira.cbcstratagems
 | DataComponent | `device_mode`, `selected_stratagem`, `license_stratagem` | 持久化 + 网络同步 |
 | Attachment | `player_stratagem_data` | `copyOnDeath()`，存解锁与冷却 |
 | KeyMapping | `open_stratagem_panel` | 可选辅助打开键，默认未绑定 |
-| SoundEvent | 49 个固定范围事件，106 个单声道音档 | 方向输入、抵达/冷却通知、接近、接触、引信和主爆。详见[音效来源表](../resourcepacks/cbc_stratagems_hd2_audio_override/README.md) |
+| SoundEvent | 55 个固定范围事件，128 个单声道音档 | 方向输入、抵达/冷却通知、接近、接触、引信和主爆。详见[音效来源表](../resourcepacks/cbc_stratagems_hd2_audio_override/README.md) |
 | Config (SERVER) | `terminal.creativePlayersOnlyCanCustomize`、`debug.noCooldown`、`gameplay.cooldownMultiplier` | 默认分别为 `true`、`false`、`1.0` |
 | Command | `/cbcstratagems` 下的 `license`、`unlock`、`resetcooldown`、`debug nocooldown`、`debug impactfx` | 权限等级 2，支持参数补全 |
 | Network | Protocol `27`，18 个 Payload | 详见 [`design.md` §6](../design.md#6-网络协议modpacketsprotocol-version-27) |

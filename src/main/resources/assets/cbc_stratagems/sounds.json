@@ -250,6 +250,16 @@
         "name": "cbc_stratagems:impact_super_heavy",
         "attenuation_distance": 512,
         "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_super_heavy_2",
+        "attenuation_distance": 512,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_super_heavy_3",
+        "attenuation_distance": 512,
+        "preload": true
       }
     ],
     "replace": true
@@ -353,6 +363,16 @@
     "sounds": [
       {
         "name": "cbc_stratagems:impact_heavy",
+        "attenuation_distance": 512,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_heavy_2",
+        "attenuation_distance": 512,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_heavy_3",
         "attenuation_distance": 512,
         "preload": true
       }
@@ -816,6 +836,132 @@
       {
         "name": "cbc_stratagems:impact_strafe_6",
         "attenuation_distance": 288,
+        "preload": true
+      }
+    ],
+    "replace": true
+  },
+  "impact_120mm": {
+    "subtitle": "subtitles.cbc_stratagems.impact_120mm",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:impact_120mm",
+        "attenuation_distance": 512,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_120mm_2",
+        "attenuation_distance": 512,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_120mm_3",
+        "attenuation_distance": 512,
+        "preload": true
+      }
+    ],
+    "replace": true
+  },
+  "orbital_airburst_incoming": {
+    "subtitle": "subtitles.cbc_stratagems.orbital_airburst_incoming",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:orbital_airburst_incoming",
+        "attenuation_distance": 384,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:orbital_airburst_incoming_2",
+        "attenuation_distance": 384,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:orbital_airburst_incoming_3",
+        "attenuation_distance": 384,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:orbital_airburst_incoming_4",
+        "attenuation_distance": 384,
+        "preload": true
+      }
+    ],
+    "replace": true
+  },
+  "impact_heavy_synth": {
+    "subtitle": "subtitles.cbc_stratagems.impact_heavy_synth",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:impact_heavy_synth",
+        "attenuation_distance": 512,
+        "preload": true
+      }
+    ],
+    "replace": true
+  },
+  "impact_super_heavy_silo": {
+    "subtitle": "subtitles.cbc_stratagems.impact_super_heavy_silo",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:impact_super_heavy_silo",
+        "attenuation_distance": 512,
+        "preload": true
+      }
+    ],
+    "replace": true
+  },
+  "impact_airburst_legacy": {
+    "subtitle": "subtitles.cbc_stratagems.impact_airburst_legacy",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:impact_airburst_legacy",
+        "attenuation_distance": 384,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_airburst_legacy_2",
+        "attenuation_distance": 384,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_airburst_legacy_3",
+        "attenuation_distance": 384,
+        "preload": true
+      }
+    ],
+    "replace": true
+  },
+  "impact_cluster_bomblet_legacy": {
+    "subtitle": "subtitles.cbc_stratagems.impact_cluster_bomblet_legacy",
+    "sounds": [
+      {
+        "name": "cbc_stratagems:impact_cluster_bomblet_legacy",
+        "attenuation_distance": 320,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_cluster_bomblet_legacy_2",
+        "attenuation_distance": 320,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_cluster_bomblet_legacy_3",
+        "attenuation_distance": 320,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_cluster_bomblet_legacy_4",
+        "attenuation_distance": 320,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_cluster_bomblet_legacy_5",
+        "attenuation_distance": 320,
+        "preload": true
+      },
+      {
+        "name": "cbc_stratagems:impact_cluster_bomblet_legacy_6",
+        "attenuation_distance": 320,
         "preload": true
       }
     ],

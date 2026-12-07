@@ -13,7 +13,7 @@ import java.util.Map;
 import net.createmod.catnip.render.CachedBuffers;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
+import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -21,9 +21,14 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.AABB;
 import rbasamoyai.createbigcannons.munitions.big_cannon.FuzedBlockEntity;
+import rbasamoyai.createbigcannons.munitions.big_cannon.FuzedBlockEntityRenderer;
 import rbasamoyai.createbigcannons.munitions.big_cannon.FuzedBlockVisual;
 
-final class StrikeShellFuzeRenderer implements BlockEntityRenderer<FuzedBlockEntity> {
+final class StrikeShellFuzeRenderer extends FuzedBlockEntityRenderer {
+    StrikeShellFuzeRenderer(BlockEntityRendererProvider.Context context) {
+        super(context);
+    }
+
     private record Mounts(PartialModel head, PartialModel base) {}
     private static final Map<ResourceLocation, Mounts> MOUNTS = new HashMap<>();
 
@@ -42,7 +47,7 @@ final class StrikeShellFuzeRenderer implements BlockEntityRenderer<FuzedBlockEnt
     }
 
     private static void orient(BlockState state, PoseStack pose) {
-        if (((StrikeShellBlock) state.getBlock()).isRaisedHellbomb(state)) {
+        if (state.getBlock() instanceof StrikeShellBlock block && block.isRaisedHellbomb(state)) {
             // Rotate the placed partial around Y=8, then align it to Y'=32-Y.
             pose.translate(0, 1, 0);
         }
@@ -50,10 +55,14 @@ final class StrikeShellFuzeRenderer implements BlockEntityRenderer<FuzedBlockEnt
     }
 
     @Override
-    public void render(FuzedBlockEntity be, float partialTick, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
-        if (!be.hasFuze() || VisualizationManager.supportsVisualization(be.getLevel())) return;
+    protected void renderSafe(FuzedBlockEntity be, float partialTick, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
         var state = be.getBlockState();
-        var model = mount(state, ((StrikeShellBlock) state.getBlock()).isBaseFuze());
+        if (!(state.getBlock() instanceof StrikeShellBlock block)) {
+            super.renderSafe(be, partialTick, pose, buffers, light, overlay);
+            return;
+        }
+        if (!be.hasFuze() || VisualizationManager.supportsVisualization(be.getLevel())) return;
+        var model = mount(state, block.isBaseFuze());
         pose.pushPose();
         orient(state, pose);
         CachedBuffers.partial(model, state).light(light).overlay(overlay).renderInto(pose, buffers.getBuffer(RenderType.cutout()));
@@ -63,7 +72,7 @@ final class StrikeShellFuzeRenderer implements BlockEntityRenderer<FuzedBlockEnt
     @Override
     public AABB getRenderBoundingBox(FuzedBlockEntity be) {
         var state = be.getBlockState();
-        var block = (StrikeShellBlock) state.getBlock();
+        if (!(state.getBlock() instanceof StrikeShellBlock block)) return super.getRenderBoundingBox(be);
         var facing = state.getValue(BlockStateProperties.FACING);
         int reach = block.fuzeRenderExtension();
         var bounds = new AABB(be.getBlockPos()).expandTowards(facing.getStepX() * reach,
@@ -78,6 +87,7 @@ final class StrikeShellFuzeRenderer implements BlockEntityRenderer<FuzedBlockEnt
 
         @Override
         protected Instancer<OrientedInstance> fuzeProvider(Direction mountDirection) {
+            if (!(blockState.getBlock() instanceof StrikeShellBlock)) return super.fuzeProvider(mountDirection);
             var facing = blockState.getValue(BlockStateProperties.FACING);
             var model = mount(blockState, mountDirection != facing);
             return instancerProvider().instancer(InstanceTypes.ORIENTED, Models.partial(model, blockState, StrikeShellFuzeRenderer::orient));

@@ -3,6 +3,7 @@ package com.aeroseira.cbcstratagems.compat.cbc;
 import com.aeroseira.cbcstratagems.CBCStratagems;
 import com.aeroseira.cbcstratagems.stratagem.StrikeImpactVfxPreset;
 import java.util.List;
+import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.EntityType;
@@ -20,6 +21,7 @@ import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
+import rbasamoyai.createbigcannons.index.CBCBlocks;
 import rbasamoyai.createbigcannons.index.CBCMunitionPropertiesHandlers;
 import rbasamoyai.createbigcannons.munitions.FuzedProjectileBlockItem;
 import rbasamoyai.createbigcannons.munitions.big_cannon.FuzedBlockEntity;
@@ -40,9 +42,20 @@ public final class CbcStrikeShells {
             new Shell("airburst_shell", StrikeImpactVfxPreset.AIRBURST),
             new Shell("railcannon_apfsds", StrikeImpactVfxPreset.RAILCANNON));
 
+    static final String HE_120MM_ID = "he_shell_120mm";
+    static final DeferredBlock<He120mmShellBlock> HE_120MM_BLOCK = BLOCKS.register(HE_120MM_ID,
+            () -> new He120mmShellBlock(BlockBehaviour.Properties.ofFullCopy(CBCBlocks.HE_SHELL.get())));
+    static final DeferredItem<FuzedProjectileBlockItem> HE_120MM_ITEM = ITEMS.register(HE_120MM_ID,
+            () -> new FuzedProjectileBlockItem(HE_120MM_BLOCK.get(), new Item.Properties()));
+    static final DeferredHolder<EntityType<?>, EntityType<He120mmShellProjectile>> HE_120MM_ENTITY =
+            ENTITIES.register(HE_120MM_ID, key -> EntityType.Builder.of(He120mmShellProjectile::new, MobCategory.MISC)
+                    .sized(.8f, .8f).fireImmune().clientTrackingRange(16).updateInterval(1)
+                    .setShouldReceiveVelocityUpdates(false).build(key.toString()));
+
     static final DeferredHolder<BlockEntityType<?>, BlockEntityType<FuzedBlockEntity>> FUZED_SHELL =
             BLOCK_ENTITIES.register("fuzed_strike_shell", () -> BlockEntityType.Builder.of(
-                    CbcStrikeShells::newBlockEntity, SHELLS.stream().map(shell -> shell.block.get()).toArray(Block[]::new)).build(null));
+                    CbcStrikeShells::newBlockEntity, Stream.concat(Stream.of(HE_120MM_BLOCK.get()),
+                            SHELLS.stream().map(shell -> shell.block.get())).toArray(Block[]::new)).build(null));
 
     static final String STRAFE_ID = "strafe_autocannon_round";
     static final DeferredItem<StrafeAutocannonRoundItem> STRAFE_ITEM =
@@ -87,6 +100,7 @@ public final class CbcStrikeShells {
     private static void commonSetup(FMLCommonSetupEvent event) {
         event.enqueueWork(() -> {
             MunitionPropertiesHandler.registerProjectileHandler(STRAFE_ENTITY.get(), CBCMunitionPropertiesHandlers.INERT_AUTOCANNON_PROJECTILE);
+            MunitionPropertiesHandler.registerProjectileHandler(HE_120MM_ENTITY.get(), CBCMunitionPropertiesHandlers.COMMON_SHELL_BIG_CANNON_PROJECTILE);
             SHELLS.forEach(shell -> MunitionPropertiesHandler.registerProjectileHandler(
                 shell.entity.get(), CBCMunitionPropertiesHandlers.COMMON_SHELL_BIG_CANNON_PROJECTILE));
         });
@@ -94,6 +108,7 @@ public final class CbcStrikeShells {
 
     public static void addCreativeItems(CreativeModeTab.Output output) {
         SHELLS.forEach(shell -> output.accept(shell.item.get()));
+        output.accept(HE_120MM_ITEM.get());
         output.accept(STRAFE_ITEM.get());
     }
 }

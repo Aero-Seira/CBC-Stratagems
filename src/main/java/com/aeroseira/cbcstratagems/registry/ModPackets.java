@@ -8,6 +8,7 @@ import com.aeroseira.cbcstratagems.client.vfx.StrikeImpactVfx;
 import com.aeroseira.cbcstratagems.client.vfx.TacticalImpactVfx;
 import com.aeroseira.cbcstratagems.client.vfx.WorldStrikeAudio;
 import com.aeroseira.cbcstratagems.compat.cbc.CbcBlockImpactPacket;
+import com.aeroseira.cbcstratagems.compat.cbc.He120mmExplosionPacket;
 import com.aeroseira.cbcstratagems.network.BlastArrivalPacket;
 import com.aeroseira.cbcstratagems.network.BlastSurfacePacket;
 import com.aeroseira.cbcstratagems.network.ClientboundOpenStratagemTerminalPacket;
@@ -32,7 +33,7 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
 public final class ModPackets {
-    public static final String PROTOCOL_VERSION = "27";
+    public static final String PROTOCOL_VERSION = "28";
 
     private ModPackets() {}
 
@@ -47,6 +48,7 @@ public final class ModPackets {
         registrar.playToClient(ClientboundStratagemWorldSoundPacket.TYPE, ClientboundStratagemWorldSoundPacket.CODEC,
                 (cue, context) -> context.enqueueWork(() -> WorldStrikeAudio.receive(cue)));
         CbcBlockImpactPacket.register(registrar);
+        He120mmExplosionPacket.register(registrar);
         registrar.playToClient(ClientboundStratagemImportResultPacket.TYPE, ClientboundStratagemImportResultPacket.STREAM_CODEC,
                 (payload, context) -> context.enqueueWork(() -> StratagemClientState.handleImportResult(payload)));
         registrar.playToServer(ServerboundImportCustomStratagemsPacket.TYPE, ServerboundImportCustomStratagemsPacket.STREAM_CODEC,

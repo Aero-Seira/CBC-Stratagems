@@ -548,7 +548,7 @@ def main():
             master = soften_heavy(stage / "impact_heavy.ogg", stage)
             for dest in destinations:
                 dest.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(master, dest / "impact_heavy.ogg")
+                shutil.copyfile(master, dest / "impact_heavy_synth.ogg")
 
 
 if __name__ == "__main__":

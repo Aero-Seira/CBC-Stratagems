@@ -1,0 +1,56 @@
+{
+  "variants": {
+    "facing=down,waterlogged=false": {
+      "model": "cbc_stratagems:block/he_shell_120mm",
+      "x": 180
+    },
+    "facing=down,waterlogged=true": {
+      "model": "cbc_stratagems:block/he_shell_120mm",
+      "x": 180
+    },
+    "facing=east,waterlogged=false": {
+      "model": "cbc_stratagems:block/he_shell_120mm",
+      "x": 90,
+      "y": 90
+    },
+    "facing=east,waterlogged=true": {
+      "model": "cbc_stratagems:block/he_shell_120mm",
+      "x": 90,
+      "y": 90
+    },
+    "facing=north,waterlogged=false": {
+      "model": "cbc_stratagems:block/he_shell_120mm",
+      "x": 90
+    },
+    "facing=north,waterlogged=true": {
+      "model": "cbc_stratagems:block/he_shell_120mm",
+      "x": 90
+    },
+    "facing=south,waterlogged=false": {
+      "model": "cbc_stratagems:block/he_shell_120mm",
+      "x": 90,
+      "y": 180
+    },
+    "facing=south,waterlogged=true": {
+      "model": "cbc_stratagems:block/he_shell_120mm",
+      "x": 90,
+      "y": 180
+    },
+    "facing=up,waterlogged=false": {
+      "model": "cbc_stratagems:block/he_shell_120mm"
+    },
+    "facing=up,waterlogged=true": {
+      "model": "cbc_stratagems:block/he_shell_120mm"
+    },
+    "facing=west,waterlogged=false": {
+      "model": "cbc_stratagems:block/he_shell_120mm",
+      "x": 90,
+      "y": 270
+    },
+    "facing=west,waterlogged=true": {
+      "model": "cbc_stratagems:block/he_shell_120mm",
+      "x": 90,
+      "y": 270
+    }
+  }
+}

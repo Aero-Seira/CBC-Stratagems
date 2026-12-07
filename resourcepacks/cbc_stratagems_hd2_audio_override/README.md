@@ -3,7 +3,7 @@
 Minecraft 1.21.1 · NeoForge · CBC Stratagems
 
 1. 将发布 ZIP 直接放入 `.minecraft/resourcepacks/`。Place the release ZIP directly in `.minecraft/resourcepacks/`.
-2. 默认包包含 49 个事件、106 个音档。解压后可替换单个变体；请将 `pack.mcmeta` 保留在包根目录。The release contains 106 recordings across 49 events. Extract the ZIP to replace individual variants under `assets/cbc_stratagems/sounds/`.
+2. 默认包包含 55 个事件、128 个音档。解压后可替换单个变体；请将 `pack.mcmeta` 保留在包根目录。The release contains 128 recordings across 55 events. Extract the ZIP to replace individual variants under `assets/cbc_stratagems/sounds/`.
 3. 在游戏的“选项 → 资源包”启用本包并移至默认资源包上方。修改文件后按 F3+T 重载。In Options → Resource Packs, enable this pack above the defaults. Press F3+T after editing.
 
 使用 Ogg Vorbis 编码，建议 44.1 kHz。游戏世界中的定位音必须为单声道。Use Ogg Vorbis at 44.1 kHz. World sounds require mono for positional playback.
@@ -38,7 +38,11 @@ python3 tools/build_audio_override_pack.py --input-dir "./my audio" --map custom
 
 ## Credits and recording map / 来源与映射
 
-Reference recordings are used with permission from BAQjun/sbw-helldivers. HEAD denotes a CBC Stratagems original master. Paired sources are mixed before mono Vorbis encoding. [Reference revision](https://github.com/BAQjun/sbw-helldivers/tree/cd695e9687f968dac79c6bada40cc5fa2b8210b4)
+The six HD2 events below use the approved game-bank recordings. The 120 mm, 380 mm and 500 kg mixes use the clean_tight audition mastering. The other three use the tactical audition mastering. In the Stratagem Editor, select a previous master under Explosion Sound or enter its full `cbc_stratagems:` ID in `launch.explosion_sound`. The airburst approach belongs in Incoming Sound and defaults to −32 ticks.
+
+六组 HD2 音效均由对应事件的游戏录音混合。编辑器「爆炸音效」可选旧版 380 毫米合成音、Solo Silo 500 公斤炸弹、轨道空爆和集束子爆；「接近音效」可选轨道空爆弹来袭，默认提前 32 tick。
+
+Other reference recordings are used with permission from BAQjun/sbw-helldivers. HEAD denotes a CBC Stratagems original master. Paired sources are mixed before mono Vorbis encoding. [Reference revision](https://github.com/BAQjun/sbw-helldivers/tree/cd695e9687f968dac79c6bada40cc5fa2b8210b4)
 
 | Event | Registered range (blocks) | Pack files (omit `.ogg`) | Source paths in playback order |
 | --- | ---: | --- | --- |
@@ -56,13 +60,25 @@ Reference recordings are used with permission from BAQjun/sbw-helldivers. HEAD d
 | `railcannon_lock` | 128 | `railcannon_lock`, `railcannon_lock_2`, `railcannon_lock_3`, `railcannon_lock_4` | `original/orbital_railcannon/lock_1`, `original/orbital_railcannon/lock_2`, `original/orbital_railcannon/lock_3`, `original/orbital_railcannon/lock_4` |
 | `railcannon_charge` | 128 | `railcannon_lock`, `railcannon_lock_2`, `railcannon_lock_3`, `railcannon_lock_4` | `original/orbital_railcannon/lock_1`, `original/orbital_railcannon/lock_2`, `original/orbital_railcannon/lock_3`, `original/orbital_railcannon/lock_4` |
 | `railcannon_fire` | 640 | `orbital_fire`, `orbital_fire_2`, `orbital_fire_3`, `orbital_fire_4`, `orbital_fire_5` | `original/orbital_precision/fire_1`, `original/orbital_precision/fire_2`, `original/orbital_precision/fire_3`, `original/orbital_precision/fire_4`, `original/orbital_precision/fire_5` |
-| `impact_super_heavy` | 512 | `impact_super_heavy` | Solo Silo first crack/body/tail stems at 1.00/1.45/1.10, over the original 500 kg master at 0.92× speed with a 210 Hz low-pass |
+| `impact_120mm` | 512 | `impact_120mm` through `impact_120mm_3` | HD2 Event 3606156217 · weapons_superearth · 120 mm close/echo sequence steps 3, 5, 2 with six detail layers |
+| `impact_heavy` | 512 | `impact_heavy` through `impact_heavy_3` | HD2 Event 2504663001 · stratagems_orbital_380mm_he · six simultaneous HE layers |
+| `impact_super_heavy` | 512 | `impact_super_heavy` through `impact_super_heavy_3` | HD2 Event 679241348 · obj_gen_seaf_gun / weapons_superearth · seven layers at 0/100/300/400/500/600/800 ms, fixed bass echo 645485301 |
+| `impact_airburst` | 384 | `impact_airburst` through `impact_airburst_3` | HD2 Event 3393883108 · stratagems_orbital_airburst_strike · two onset and four 100 ms layers |
+| `impact_cluster_bomblet` | 320 | `impact_cluster_bomblet` through `impact_cluster_bomblet_6` | HD2 Event 1808033485 · stratagems_eagle_clusterbombs · impact/body/tail at 0/80/100 ms, decoded peaks below −5 dBFS |
+| `orbital_airburst_incoming` | 384 | `orbital_airburst_incoming` through `orbital_airburst_incoming_4` | HD2 Event 3451785002 · stratagems_orbital_airburst_strike · four first-step flight recordings, 800 ms initial delay removed, 5 ms fade-in |
+| `impact_super_heavy_silo` | 512 | `impact_120mm` | 512 | `impact_120mm` through `impact_120mm_3` | HD2 Event 3606156217 · weapons_superearth · 120 mm close/echo sequence steps 3, 5, 2 with six detail layers |
+| `impact_heavy` | 512 | `impact_heavy` through `impact_heavy_3` | HD2 Event 2504663001 · stratagems_orbital_380mm_he · six simultaneous HE layers |
+| `impact_super_heavy` | 512 | `impact_super_heavy` through `impact_super_heavy_3` | HD2 Event 679241348 · obj_gen_seaf_gun / weapons_superearth · seven layers at 0/100/300/400/500/600/800 ms, fixed bass echo 645485301 |
+| `impact_airburst` | 384 | `impact_airburst` through `impact_airburst_3` | HD2 Event 3393883108 · stratagems_orbital_airburst_strike · two onset and four 100 ms layers |
+| `impact_cluster_bomblet` | 320 | `impact_cluster_bomblet` through `impact_cluster_bomblet_6` | HD2 Event 1808033485 · stratagems_eagle_clusterbombs · impact/body/tail at 0/80/100 ms, decoded peaks below −5 dBFS |
+| `orbital_airburst_incoming` | 384 | `orbital_airburst_incoming` through `orbital_airburst_incoming_4` | HD2 Event 3451785002 · stratagems_orbital_airburst_strike · four first-step flight recordings, 800 ms initial delay removed, 5 ms fade-in |
+| `impact_super_heavy_silo` | Solo Silo first crack/body/tail stems at 1.00/1.45/1.10, over the original 500 kg master at 0.92× speed with a 210 Hz low-pass |
 | `impact_cluster` | 384 | `impact_cluster`, `impact_cluster_2`, `impact_cluster_3`, `impact_cluster_4` | `original/elemental_mine/fire_blast_0 (460 Hz) + original/ap_mine/blast_mix_06 (170 Hz)`; `original/elemental_mine/fire_blast_1 (460 Hz) + original/ap_mine/blast_mix_07 (170 Hz)`; `original/elemental_mine/fire_blast_2 (460 Hz) + original/ap_mine/blast_mix_08 (170 Hz)`; `original/elemental_mine/fire_blast_3 (460 Hz) + original/ap_mine/blast_mix_09 (170 Hz)` |
-| `impact_cluster_bomblet` | 320 | `impact_cluster_bomblet`, `impact_cluster_bomblet_2`, `impact_cluster_bomblet_3`, `impact_cluster_bomblet_4`, `impact_cluster_bomblet_5`, `impact_cluster_bomblet_6` | `original/ap_mine/blast_mix_00 + original/elemental_mine/fire_blast_0 (950 Hz high-pass)`; `original/ap_mine/blast_mix_01 + original/elemental_mine/fire_blast_1 (950 Hz high-pass)`; `original/ap_mine/blast_mix_02 + original/elemental_mine/fire_blast_2 (950 Hz high-pass)`; `original/ap_mine/blast_mix_03 + original/elemental_mine/fire_blast_3 (950 Hz high-pass)`; `original/ap_mine/blast_mix_04 + original/elemental_mine/fire_blast_0 (950 Hz high-pass)`; `original/ap_mine/blast_mix_05 + original/elemental_mine/fire_blast_1 (950 Hz high-pass)` |
-| `impact_strafe` | 288 | `impact_strafe`, `impact_strafe_2` through `impact_strafe_6` | Corresponding Cluster bomblet master, 135 Hz high-pass, +2.2 dB at 3.2 kHz, 47,250 Hz pitch reinterpretation, 1.55× tempo, exponential decay and a 0.24 s final fade. |
-| `impact_airburst` | 384 | `impact_airburst`, `impact_airburst_2`, `impact_airburst_3` | `HEAD/impact_heavy + original/ap_mine/blast_mix_06 (peak-aligned, 330 Hz high-pass)`; `HEAD/impact_heavy + original/ap_mine/blast_mix_07 (peak-aligned, 330 Hz high-pass)`; `HEAD/impact_heavy + original/ap_mine/blast_mix_08 (peak-aligned, 330 Hz high-pass)` |
+| `impact_cluster_bomblet_legacy` | 320 | `impact_cluster_bomblet_legacy`, `impact_cluster_bomblet_legacy_2`, `impact_cluster_bomblet_legacy_3`, `impact_cluster_bomblet_legacy_4`, `impact_cluster_bomblet_legacy_5`, `impact_cluster_bomblet_legacy_6` | `original/ap_mine/blast_mix_00 + original/elemental_mine/fire_blast_0 (950 Hz high-pass)`; `original/ap_mine/blast_mix_01 + original/elemental_mine/fire_blast_1 (950 Hz high-pass)`; `original/ap_mine/blast_mix_02 + original/elemental_mine/fire_blast_2 (950 Hz high-pass)`; `original/ap_mine/blast_mix_03 + original/elemental_mine/fire_blast_3 (950 Hz high-pass)`; `original/ap_mine/blast_mix_04 + original/elemental_mine/fire_blast_0 (950 Hz high-pass)`; `original/ap_mine/blast_mix_05 + original/elemental_mine/fire_blast_1 (950 Hz high-pass)` |
+| `impact_strafe` | 288 | `impact_strafe`, `impact_strafe_2` through `impact_strafe_6` | Corresponding legacy Cluster bomblet master, 135 Hz high-pass, +2.2 dB at 3.2 kHz, 47,250 Hz pitch reinterpretation, 1.55× tempo, exponential decay and a 0.24 s final fade. |
+| `impact_airburst_legacy` | 384 | `impact_airburst_legacy`, `impact_airburst_legacy_2`, `impact_airburst_legacy_3` | `HEAD/impact_heavy + original/ap_mine/blast_mix_06 (peak-aligned, 330 Hz high-pass)`; `HEAD/impact_heavy + original/ap_mine/blast_mix_07 (peak-aligned, 330 Hz high-pass)`; `HEAD/impact_heavy + original/ap_mine/blast_mix_08 (peak-aligned, 330 Hz high-pass)` |
 | `impact_railcannon` | 448 | `impact_railcannon` | `HEAD/impact_heavy + original/weapons_superearth/936256053` |
-| `impact_heavy` | 512 | `impact_heavy` | Original 3.60 s 380 mm master, softened above 1.4 kHz |
+| `impact_heavy_synth` | 512 | `impact_heavy_synth` | Original 3.60 s 380 mm master, softened above 1.4 kHz |
 | `hellbomb_impact` | 320 | `hellbomb_impact` | Fixed Hellbomb · `hellbomb_armed_warning_final.ogg` |
 | `impact_fission` | 640 | `impact_fission` | SBW Hellbomb blast/close/low/tail/echo, variant 1 throughout, plus low-passed original fission |
 | `impact_fusion` | 640 | `impact_fusion` | SBW Hellbomb blast/close/low/tail/echo, variants 4/3/2/4/2 at 0.84×, plus low-passed original fusion |
@@ -91,3 +107,32 @@ Reference recordings are used with permission from BAQjun/sbw-helldivers. HEAD d
 | `input_8` | 64 | `input_8` | `beacon/arrow_input_8` |
 | `orbital_ems_impact` | 320 | `orbital_ems_impact`, `orbital_ems_impact_2`, `orbital_ems_impact_3` | `original/orbital_ems/26912141`, `original/orbital_ems/458447687`, `original/orbital_ems/398429810` |
 | `orbital_incoming` | 384 | `orbital_incoming`, `orbital_incoming_2`, `orbital_incoming_3`, `orbital_incoming_4`, `orbital_incoming_5` | `original/orbital_precision/incoming_1`, `original/orbital_precision/incoming_2`, `original/orbital_precision/incoming_3`, `original/orbital_precision/incoming_4`, `original/orbital_precision/incoming_5` |
+
+## HD2 variant sources / 变体选轨
+
+Each row lists WEM IDs in mix order, one variant per line. Variant 1 uses the unsuffixed filename.
+
+| File stem | WEM IDs |
+| --- | --- |
+| `impact_120mm` | 156991179, 883764426, 452814166, 834939731, 733976838, 746883135, 802161927, 239526908 |
+| `impact_120mm_2` | 227453357, 837116805, 452814166, 834939731, 733976838, 746883135, 802161927, 239526908 |
+| `impact_120mm_3` | 699877386, 673968782, 452814166, 834939731, 733976838, 746883135, 802161927, 239526908 |
+| `impact_heavy` | 1018550155, 409402696, 741090669, 402835427, 243974915, 176457953 |
+| `impact_heavy_2` | 460835894, 701250273, 663028978, 985174677, 841858109, 495700057 |
+| `impact_heavy_3` | 786225980, 964299079, 706393430, 220580906, 524825455, 23410818 |
+| `impact_super_heavy` | 266662341, 622209714, 12432826, 805482721, 553831215, 645485301, 171783244 |
+| `impact_super_heavy_2` | 842311977, 444824532, 266662341, 429108832, 801334914, 645485301, 420157445 |
+| `impact_super_heavy_3` | 12432826, 312350848, 1049477833, 841257176, 553831215, 645485301, 679374507 |
+| `impact_cluster_bomblet` | 1050936975, 138444955, 106868040 |
+| `impact_cluster_bomblet_2` | 430651590, 531980293, 992752459 |
+| `impact_cluster_bomblet_3` | 222806613, 799735213, 506332741 |
+| `impact_cluster_bomblet_4` | 521190013, 474059566, 24930010 |
+| `impact_cluster_bomblet_5` | 1025877703, 272152254, 543703594 |
+| `impact_cluster_bomblet_6` | 778740654, 668001424, 90601511 |
+| `impact_airburst` | 75740615, 527374769, 752834296, 930013766, 334190935, 388642621 |
+| `impact_airburst_2` | 417979933, 556590756, 510743455, 73348280, 280424908, 625744005 |
+| `impact_airburst_3` | 231108432, 437813708, 613146896, 805233521, 858486516, 560121903 |
+| `orbital_airburst_incoming` | 989925736 |
+| `orbital_airburst_incoming_2` | 359861073 |
+| `orbital_airburst_incoming_3` | 501687397 |
+| `orbital_airburst_incoming_4` | 383682419 |

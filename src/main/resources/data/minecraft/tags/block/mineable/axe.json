@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
+    "cbc_stratagems:he_shell_120mm",
     "cbc_stratagems:heavy_he_shell",
     "cbc_stratagems:super_heavy_bomb",
     "cbc_stratagems:fission_shell",
