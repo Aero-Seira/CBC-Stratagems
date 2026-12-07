@@ -1,4 +1,43 @@
 {
+  "countdown_ticks": 20,
+  "cooldown_ticks": 3600,
+  "fire_plan": {
+    "volleys": [
+      {
+        "targeting": {
+          "radius": 16.0,
+          "type": "auto_lock"
+        },
+        "trajectory": {
+          "relative_to_thrower": true,
+          "mode": "fixed",
+          "spawn_bearing_degrees": 180.0,
+          "spawn_distance": 42.0
+        },
+        "launch": {
+          "fire_sound": "cbc_stratagems:railcannon_fire",
+          "incoming_sound": "cbc_stratagems:orbital_incoming",
+          "explosion_sound": "cbc_stratagems:impact_railcannon",
+          "origin_lock": "strike",
+          "smoke_trail": false,
+          "no_ricochet": true,
+          "impact_effect": "sparks",
+          "spawn_height": 256,
+          "power": 128.0,
+          "incoming_sound_offset_ticks": -20
+        },
+        "projectile_stack": {
+          "fuze": {
+            "id": "createbigcannons:impact_fuze"
+          },
+          "tracer": {
+            "id": "createbigcannons:tracer_tip"
+          },
+          "id": "cbc_stratagems:railcannon_apfsds"
+        }
+      }
+    ]
+  },
   "name": {
     "translate": "stratagem.cbc_stratagems.orbital_railcannon_strike"
   },
@@ -9,50 +48,5 @@
     "down",
     "down",
     "right"
-  ],
-  "cooldown_ticks": 2400,
-  "countdown_ticks": 30,
-  "fire_plan": {
-    "volleys": [
-      {
-        "projectile_stack": {
-          "id": "cbc_stratagems:railcannon_apfsds",
-          "count": 1,
-          "fuze": {
-            "id": "createbigcannons:impact_fuze"
-          },
-          "tracer": {
-            "id": "createbigcannons:tracer_tip"
-          }
-        },
-        "shots": 1,
-        "targeting": {
-          "type": "auto_lock",
-          "lock_radius": 24,
-          "hostile_only": true
-        },
-        "trajectory": {
-          "mode": "fixed",
-          "relative_to_thrower": true,
-          "spawn_bearing_degrees": 180.0,
-          "spawn_distance": 42,
-          "max_obstruction_blocks": 16
-        },
-        "launch": {
-          "incoming_sound_offset_ticks": -18,
-          "incoming_sound": "cbc_stratagems:orbital_incoming",
-          "explosion_sound": "cbc_stratagems:impact_railcannon",
-          "fire_sound_offset_ticks": 0,
-          "fire_sound": "cbc_stratagems:railcannon_fire",
-          "origin_lock": "strike",
-          "spawn_height": 96,
-          "power": 28,
-          "spawn_scatter": 0,
-          "spread": 0,
-          "smoke_trail": false,
-          "impact_effect": "none"
-        }
-      }
-    ]
-  }
+  ]
 }

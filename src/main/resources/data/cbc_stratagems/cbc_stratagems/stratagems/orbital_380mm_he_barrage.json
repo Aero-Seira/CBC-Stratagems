@@ -1,4 +1,39 @@
 {
+  "countdown_ticks": 120,
+  "cooldown_ticks": 4800,
+  "fire_plan": {
+    "volleys": [
+      {
+        "targeting": {
+          "radius": 48.0,
+          "type": "random_area"
+        },
+        "launch": {
+          "incoming_sound": "cbc_stratagems:orbital_incoming",
+          "explosion_sound": "cbc_stratagems:impact_heavy",
+          "origin_lock": "strike",
+          "no_ricochet": true,
+          "spawn_height": 256,
+          "power": 16.0,
+          "fire_sound_offset_ticks": -4,
+          "incoming_sound_offset_ticks": -28
+        },
+        "repeat": 6,
+        "repeat_interval_ticks": 120,
+        "projectile_stack": {
+          "fuze": {
+            "id": "createbigcannons:inertia_fuze"
+          },
+          "tracer": {
+            "id": "createbigcannons:tracer_tip"
+          },
+          "id": "cbc_stratagems:heavy_he_shell"
+        },
+        "shots": 3,
+        "shot_interval_ticks": 30.0
+      }
+    ]
+  },
   "name": {
     "translate": "stratagem.cbc_stratagems.orbital_380mm_he_barrage"
   },
@@ -11,44 +46,5 @@
     "left",
     "down",
     "down"
-  ],
-  "cooldown_ticks": 3600,
-  "countdown_ticks": 70,
-  "fire_plan": {
-    "volleys": [
-      {
-        "projectile_stack": {
-          "id": "cbc_stratagems:heavy_he_shell",
-          "count": 1,
-          "fuze": {
-            "id": "createbigcannons:impact_fuze"
-          },
-          "tracer": {
-            "id": "createbigcannons:tracer_tip"
-          }
-        },
-        "shots": 3,
-        "shot_interval_ticks": 20,
-        "repeat": 6,
-        "repeat_interval_ticks": 100,
-        "targeting": {
-          "type": "random_area",
-          "radius": 32.0
-        },
-        "trajectory": {
-          "mode": "auto"
-        },
-        "launch": {
-          "incoming_sound_offset_ticks": -28,
-          "incoming_sound": "cbc_stratagems:orbital_incoming",
-          "explosion_sound": "cbc_stratagems:impact_heavy",
-          "fire_sound_offset_ticks": -4,
-          "fire_sound": "cbc_stratagems:orbital_fire",
-          "origin_lock": "strike",
-          "spawn_height": 96,
-          "power": 16.0
-        }
-      }
-    ]
-  }
+  ]
 }

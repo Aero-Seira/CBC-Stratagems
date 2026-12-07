@@ -1,0 +1,50 @@
+{
+  "countdown_ticks": 100,
+  "cooldown_ticks": 6000,
+  "fire_plan": {
+    "volleys": [
+      {
+        "trajectory": {
+          "mode": "fixed"
+        },
+        "launch": {
+          "fire_sound": "cbc_stratagems:orbital_fire",
+          "incoming_sound": "cbc_stratagems:hellpod_impact",
+          "impact_sound": "cbc_stratagems:hellbomb_impact",
+          "explosion_sound": "cbc_stratagems:impact_fission",
+          "durability_mass": 0.0,
+          "origin_lock": "strike",
+          "motion_mode": "glide",
+          "smoke_trail": false,
+          "no_ricochet": true,
+          "impact_effect": "sparks",
+          "spawn_height": 256,
+          "power": 6.0,
+          "fire_sound_offset_ticks": -20,
+          "incoming_sound_offset_ticks": 0
+        },
+        "projectile_stack": {
+          "fuze": {
+            "id": "createbigcannons:delayed_inertia_fuze",
+            "timer_ticks": 200
+          },
+          "id": "cbc_stratagems:fission_shell"
+        }
+      }
+    ]
+  },
+  "name": {
+    "translate": "stratagem.cbc_stratagems.hellbomb"
+  },
+  "icon": "cbc_stratagems:textures/icon/experimental_hellbomb.png",
+  "command": [
+    "down",
+    "up",
+    "left",
+    "down",
+    "up",
+    "right",
+    "down",
+    "up"
+  ]
+}

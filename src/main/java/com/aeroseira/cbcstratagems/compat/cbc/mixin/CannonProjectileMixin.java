@@ -3,6 +3,7 @@ package com.aeroseira.cbcstratagems.compat.cbc.mixin;
 import com.aeroseira.cbcstratagems.stratagem.ProjectileAudio;
 import com.aeroseira.cbcstratagems.compat.cbc.CbcBlockImpactPacket;
 import com.aeroseira.cbcstratagems.compat.cbc.CbcLaunchModifiers;
+import com.aeroseira.cbcstratagems.compat.cbc.CbcStrikeShells;
 import com.aeroseira.cbcstratagems.stratagem.StratagemImpactEffect;
 import com.aeroseira.cbcstratagems.stratagem.StratagemLaunchSpec;
 import com.aeroseira.cbcstratagems.stratagem.StratagemMotionMode;
@@ -21,6 +22,7 @@ import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.joml.Vector3f;
@@ -59,6 +61,22 @@ abstract class CannonProjectileMixin extends Projectile implements CbcLaunchModi
 
     protected CannonProjectileMixin(EntityType<? extends Projectile> type, Level level) {
         super(type, level);
+    }
+
+    @Override
+    public boolean shouldRenderAtSqrDistance(double distance) {
+        double range = CbcStrikeShells.PROJECTILE_RENDER_RANGE * Math.max(0.5D, getViewScale());
+        return distance < range * range;
+    }
+
+    @Override
+    public AABB getBoundingBoxForCulling() {
+        Vec3 motion = getDeltaMovement();
+        AABB bounds = super.getBoundingBoxForCulling().inflate(2.0D);
+        // Include both ends of an interpolated tick, even when the model crosses the frustum edge.
+        return motion.lengthSqr() > 1.0E-4D
+                ? bounds.inflate(Math.abs(motion.x), Math.abs(motion.y), Math.abs(motion.z))
+                : bounds;
     }
 
     @Inject(method = "defineSynchedData", at = @At("TAIL"))

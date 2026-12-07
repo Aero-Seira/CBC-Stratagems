@@ -1,5 +1,9 @@
 package com.aeroseira.cbcstratagems.client;
 
+import com.aeroseira.cbcstratagems.client.StratagemNotificationAudio.CueSpec;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -18,10 +22,39 @@ public class InboundAudioTest {
         marker.load(state);
         var abort = new StratagemNotificationAudio.CueOwners(Set.of(id));
         test.assertTrue(abort.aborted(Map.of(id, marker.remainingTicks()), Map.of()), "early removal fades");
+        var lastTicks = new HashMap<>(Map.of(id, marker.remainingTicks()));
         marker.handleEntityEvent((byte)64);
+        var finalCue = CueSpec.removedCue(lastTicks, id, marker.remainingTicks()).orElseThrow();
+        test.assertTrue(finalCue.equals(new CueSpec("stratagem_inbound_1", 1f)), "zero on departure plays the arrival");
+        test.assertTrue(CueSpec.removedCue(lastTicks, id, marker.remainingTicks()).isEmpty(),
+                "arrival is consumed exactly once");
+        test.assertTrue(!finalCue.owners(Set.of(id)).aborted(Map.of(), Map.of()), "removed owner preserves full arrival tail");
         var arrival = new StratagemNotificationAudio.CueOwners(Set.of(id));
         test.assertTrue(!arrival.aborted(Map.of(id, marker.remainingTicks()), Map.of()), "arrival event preserves tail");
         test.succeed();
+    }
+
+    @Test void inboundCuesFollowHudBoundariesAndStaySilentDuringTheHold() {
+        var played = new ArrayList<Map.Entry<Integer, CueSpec>>();
+        Integer previous = null;
+        for (int tick = 80; tick >= 0; tick--) {
+            var cue = CueSpec.inboundCue(previous, tick);
+            if (cue.isPresent()) played.add(Map.entry(tick, cue.get()));
+            previous = tick;
+        }
+        assertEquals(List.of(
+                Map.entry(60, new CueSpec("stratagem_inbound_3", 1f)),
+                Map.entry(40, new CueSpec("stratagem_inbound_2", 1f)),
+                Map.entry(20, new CueSpec("stratagem_inbound_2", 1.12f)),
+                Map.entry(0, new CueSpec("stratagem_inbound_1", 1f))), played);
+        assertTrue(CueSpec.inboundCue(0, 0).isEmpty());
+        assertTrue(CueSpec.inboundCue(null, 0).isEmpty());
+    }
+
+    @Test void shortCountdownPlaysThePitchedTickThenArrives() {
+        assertEquals(new CueSpec("stratagem_inbound_2", 1.12f), CueSpec.inboundCue(null, 20).orElseThrow());
+        assertTrue(CueSpec.inboundCue(20, 1).isEmpty());
+        assertEquals(new CueSpec("stratagem_inbound_1", 1f), CueSpec.inboundCue(1, 0).orElseThrow());
     }
 
     @Test void finalVoiceKeepsItsTailAtZeroOrRemovalOnTheLastTick() {

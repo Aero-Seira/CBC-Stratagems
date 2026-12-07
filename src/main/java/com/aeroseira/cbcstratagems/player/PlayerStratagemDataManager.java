@@ -3,11 +3,13 @@ package com.aeroseira.cbcstratagems.player;
 import com.aeroseira.cbcstratagems.network.ClientboundPlayerStratagemDataPacket;
 import com.aeroseira.cbcstratagems.registry.ModAttachments;
 import com.aeroseira.cbcstratagems.registry.ModConfigs;
+import com.aeroseira.cbcstratagems.stratagem.StratagemRegistry;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.event.config.ModConfigEvent;
 import net.neoforged.neoforge.common.NeoForge;
@@ -25,11 +27,13 @@ public final class PlayerStratagemDataManager {
         NeoForge.EVENT_BUS.addListener(PlayerStratagemDataManager::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(PlayerStratagemDataManager::onPlayerRespawn);
         NeoForge.EVENT_BUS.addListener(PlayerStratagemDataManager::onPlayerChangedDimension);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, PlayerStratagemDataManager::onChangeGameMode);
         NeoForge.EVENT_BUS.addListener(PlayerStratagemDataManager::onDatapackSync);
     }
 
     public static boolean isUnlocked(ServerPlayer player, ResourceLocation stratagemId) {
-        return data(player).isUnlocked(stratagemId);
+        return (ModConfigs.hasAllUnlocked(player.getAbilities().instabuild) && StratagemRegistry.contains(stratagemId))
+                || data(player).isUnlocked(stratagemId);
     }
 
     public static boolean unlock(ServerPlayer player, ResourceLocation stratagemId) {
@@ -51,11 +55,11 @@ public final class PlayerStratagemDataManager {
     }
 
     public static long getCooldownEnd(ServerPlayer player, ResourceLocation stratagemId) {
-        return ModConfigs.NO_COOLDOWN.get() ? 0L : data(player).getCooldownEnd(stratagemId);
+        return ModConfigs.hasNoCooldown(player.getAbilities().instabuild) ? 0L : data(player).getCooldownEnd(stratagemId);
     }
 
     public static void applyCooldown(ServerPlayer player, ResourceLocation stratagemId, long baseTicks) {
-        if (ModConfigs.NO_COOLDOWN.get()) {
+        if (ModConfigs.hasNoCooldown(player.getAbilities().instabuild)) {
             return;
         }
         long ticks = Math.round(baseTicks * ModConfigs.COOLDOWN_MULTIPLIER.get());
@@ -71,6 +75,11 @@ public final class PlayerStratagemDataManager {
     }
 
     public static void sync(ServerPlayer player) {
+        sync(player, player.getAbilities().instabuild);
+    }
+
+    private static void sync(ServerPlayer player, boolean creative) {
+        if (player.connection == null) return;
         PlayerStratagemData playerData = data(player);
         List<ResourceLocation> unlocked = playerData.unlockedStratagems()
                 .stream()
@@ -83,7 +92,8 @@ public final class PlayerStratagemDataManager {
                 .map(entry -> new PlayerStratagemCooldown(entry.getKey(), entry.getValue()))
                 .toList();
 
-        PacketDistributor.sendToPlayer(player, new ClientboundPlayerStratagemDataPacket(unlocked, cooldowns, ModConfigs.NO_COOLDOWN.get()));
+        PacketDistributor.sendToPlayer(player, new ClientboundPlayerStratagemDataPacket(unlocked, cooldowns,
+                ModConfigs.hasNoCooldown(creative), ModConfigs.hasAllUnlocked(creative)));
     }
 
     private static void onConfigReload(ModConfigEvent.Reloading event) {
@@ -112,6 +122,13 @@ public final class PlayerStratagemDataManager {
     private static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             sync(player);
+        }
+    }
+
+    private static void onChangeGameMode(PlayerEvent.PlayerChangeGameModeEvent event) {
+        if (!event.isCanceled() && event.getEntity() instanceof ServerPlayer player) {
+            // Abilities still reflect the old mode during this event.
+            sync(player, event.getNewGameMode().isCreative());
         }
     }
 

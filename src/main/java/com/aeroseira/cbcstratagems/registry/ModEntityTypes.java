@@ -17,7 +17,7 @@ public final class ModEntityTypes {
     public static final DeferredHolder<EntityType<?>, EntityType<StratagemBeaconProjectile>> STRATAGEM_BEACON =
             ENTITY_TYPES.register("stratagem_beacon", key -> EntityType.Builder.<StratagemBeaconProjectile>of(StratagemBeaconProjectile::new, MobCategory.MISC)
                     .sized(0.32F, 0.32F)
-                    .clientTrackingRange(4)
+                    .clientTrackingRange(16)
                     .updateInterval(2)
                     .build(key.toString()));
 

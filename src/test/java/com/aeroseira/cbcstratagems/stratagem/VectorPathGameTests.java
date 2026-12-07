@@ -95,7 +95,7 @@ public class VectorPathGameTests {
     }
 
     private static StratagemDefinition definition(JsonObject path) {
-        var id = CBCStratagems.id("debug_test");
+        var id = CBCStratagems.id("orbital_precision_strike");
         var json = StratagemRegistry.get(id).orElseThrow().encode().getOrThrow().getAsJsonObject();
         json.getAsJsonObject("fire_plan").getAsJsonArray("volleys").get(0).getAsJsonObject().add("targeting", path);
         return StratagemDefinition.decode(id, json).getOrThrow();

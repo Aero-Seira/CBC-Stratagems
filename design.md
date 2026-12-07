@@ -28,6 +28,23 @@
 
 每个战备由 `StratagemDefinition` 描述，顶层包含 `id`、`name`、`icon`、`command`、`cooldown_ticks`、`countdown_ticks` 与 `fire_plan`。
 
+内置目录包含 12 个战备，资源 ID 的命名空间为 `cbc_stratagems`。名称键使用 `stratagem.cbc_stratagems.<id>`。下表为服务端基准值，20 tick 为一秒。三种飞鹰战备按 150 秒补给时间均摊到各自的基础使用次数，撕裂者沿用 HD1 的呼叫与冷却时间。
+
+| ID | 呼叫倒计时（tick） | 冷却（tick） |
+| --- | ---: | ---: |
+| `orbital_precision_strike` | 40 | 1800 |
+| `orbital_gatling_barrage` | 40 | 1400 |
+| `orbital_airburst_strike` | 40 | 1800 |
+| `orbital_120mm_he_barrage` | 100 | 3600 |
+| `orbital_380mm_he_barrage` | 120 | 4800 |
+| `orbital_gas_strike` | 40 | 1500 |
+| `orbital_railcannon_strike` | 20 | 3600 |
+| `eagle_strafing_run` | 50 | 600 |
+| `eagle_cluster_bomb` | 80 | 750 |
+| `eagle_500kg_bomb` | 70 | 3000 |
+| `hellbomb` | 100 | 6000 |
+| `shredder_missile_strike` | 180 | 4200 |
+
 `StratagemFirePlan` 采用单一时间线模型，仅由一组齐射（`volleys: List<StratagemFireEntry>`）构成，不再使用早期的 `phases` / `type(instant|fire_grid)` 双范式。每条 `StratagemFireEntry` 包含：
 
 - **炮弹栈（`projectile_stack`）**：`id`、`count`，可选 `fuze`（`id`、可选 `timer_ticks`、`detonation_distance`）、`tracer`（`id`）、`fluid`（`id`、`amount`、可选 `potion` 与 `bottle_type`）。
@@ -183,7 +200,7 @@ fireTick = floor(exactFireTick + 1e-9)
 
 固体命中包按碰撞点所在区块的实际追踪玩家发送。高速弹可在服务端更新实体位置前跨入玩家视野。`default` 使用 CBC 原生网络封装，其他模式使用现有的 `CbcBlockImpactPacket`。水花沿用 CBC 的发包路径。
 
-三种新增弹药均使用 28 单位高的放置模型、头底引信附件和居中的飞行模型。集束弹与空爆弹的默认穿透和耐久质量均为零。轨道弹的弹药属性提供额外装药 8，内置轨道炮战备以 28 格每 tick 的初速发射。
+三种新增弹药均使用 28 单位高的放置模型、头底引信附件和居中的飞行模型。集束弹与空爆弹的默认穿透和耐久质量均为零。轨道弹的弹药属性提供额外装药 8，内置轨道炮战备以 128 格每 tick 的初速发射。
 
 ### 2.3 兼容红线与隔离状态
 
@@ -195,7 +212,7 @@ fireTick = floor(exactFireTick + 1e-9)
 
 马赫波与常规外圈共用脆弱方块判定。天然地层和松土受保护，未标记的模组装饰方块可按低于泥土基准的静态硬度和抗爆性参与清扫。判定按方块状态缓存，数据包重载标签时刷新。
 
-机炮弹头 `cbc_stratagems:strafe_autocannon_round` 可装入 CBC 弹药筒。战备编辑器通过注册表发现弹头。内置飞鹰机枪扫射沿投掷方向前进 32 格，以每半 tick 一发的间隔发射 30 发曳光弹。裸弹在实体或固体首面接触时起爆，装引信时由 CBC 的飞行、路径、碰撞和寿命回调决定。固体命中先调用方块自身的投射物回调，随后停止飞行。显式配置 `impact_effect: sparks` 才附加 CBC 材质命中包。
+机炮弹头 `cbc_stratagems:strafe_autocannon_round` 可装入 CBC 弹药筒。战备编辑器通过注册表发现弹头。内置飞鹰机枪扫射沿投掷方向设置 96 格路径，三组齐射各发 20 枚惯性引信弹，组内间隔 1 tick。裸弹在实体或固体首面接触时起爆，装引信时由 CBC 的飞行、路径、碰撞和寿命回调决定。固体命中先调用方块自身的投射物回调，随后停止飞行。显式配置 `impact_effect: sparks` 才附加 CBC 材质命中包。
 
 `tactical.strafe.radius` 默认 5 格，`tactical.strafe.damage` 默认 18 点。以实体碰撞盒中心计算距离，球内伤害线性降至边缘的 6 点。球外为零。按 NeoForge 爆炸事件保留的实体应用带 `bypasses_cooldown` 标签的伤害。同一发的触发状态随实体保存。关闭 `destruction.enabled` 仍发送命中效果及声音覆盖 ID。客户端每发创建接触星芒、2–4 条地形裁切残影、乳白色 CBC 火花与一缕薄雾，256 格内每 tick 最多播放两次扫射命中声。
 
@@ -205,7 +222,7 @@ fireTick = floor(exactFireTick + 1e-9)
 
 空爆向下最多探测 160 格。爆心下方深度不超过 12 格时沿用配置半径，更高时每格深度增加 0.42 格半径，上限为配置值的三倍（默认 54 格）。实弹按覆盖面积发出 64–420 条射线，遇到未加载区块即停止。保护过滤和实际伤害结算后，最多 12 个实体中心替换地面采样，优先占用未命中的槽位。集束弹筒在半径内分区随机取点并打乱顺序，每枚子弹药独立抽取第 1–5 tick；调度器在编辑和探测预算内处理同 tick 到期的全部子爆。
 
-飞鹰集束弹沿投掷朝向的横轴从 −12 格扫至 +12 格，共投放三枚近炸弹筒，间隔 4 tick。弹体使用炭黑色分配舱、窄黄环、金黄色弹鼻与四片尾翼。轨道空爆弹采用黄铜底、拉丝银色弹壳、黄环与橙色双段弹鼻。内置战备从偏置轨道位置发射四轮，轮距 70 tick，近炸距离 8 格。
+飞鹰集束弹沿投掷朝向的横轴从 −32 格扫至 +32 格，共投放 12 枚碰炸弹筒，间隔 1 tick。弹体使用炭黑色分配舱、窄黄环、金黄色弹鼻与四片尾翼。轨道空爆弹采用黄铜底、拉丝银色弹壳、黄环与橙色双段弹鼻。内置战备从偏置轨道位置发射六轮，每轮五发，轮距 100 tick，近炸距离 48 格。
 
 原有四档的实体伤害在服务端每次命中时读取 `destruction.damage`。380mm 与 500kg 的峰值分别为 800、1700 HP。裂变与聚变热闪光峰值分别为 5020、12000 HP。基线、尖峰、马赫波、持续波与 EMP 伤害参数和默认值见[破坏设计](docs/destruction-design.md#entity-damage-curves)。中英文配置界面从 NeoForge 的模组列表进入。
 
@@ -269,6 +286,8 @@ BEACON_THROWN
 ### 4.1 信标与 Marker 实体
 
 - **`StratagemBeaconProjectile`（`stratagem_beacon`）** 在松键时记录水平偏航角，信标与落地 Marker 均以浮点 NBT 字段 `thrower_yaw` 保存它，旧存档缺省为 0°。服务端按 `0.60 + 1.35 × BowItem.getPowerForTime(ticks)` 设置投掷速度，蓄力取 0–20 tick，散布为 `1.0F`。客户端按水平移动距离累积滚动四元数。墙面与天花板接触会衰减并反射速度，余下的 tick 内继续检测碰撞。朝上的碰撞面立即部署；首次弹跳后 80 tick 仍未部署则结束。
+- 信标的服务端跟踪范围为 16 区块，基础渲染半径为 256 格。九种本模组炮弹的跟踪范围与 Marker 相同，均为 64 区块，实际分发受服务端视距限制。原生 CBC 炮弹沿用各自的实体注册范围。
+- CBC 炮弹基类的距离剔除使用 640 格基础半径，信标与炮弹均乘以 `max(0.5, Entity.getViewScale())`。炮弹的渲染包围盒各面外扩 2 格，速度平方大于 0.0001 时再沿正反两个方向纳入一 tick 位移，以覆盖插值中的长弹体。碰撞沿用实体原有包围盒。
 - **`StratagemMarkerEntity`（`stratagem_marker`）**：
   - 构造配置时从 `StratagemRegistry` 快照 `countdownTicks` 与 `firePlanSnapshot`，防止信标落地后 `/reload` 导致单次打击混用新旧配置；`firePlanSnapshot` 通过 `StratagemFirePlan.CODEC` + `NbtOps.INSTANCE` 随实体 NBT 持久化（解码失败时记日志并安全回退注册表）。
   - 倒计时归零后，`DATA_ARRIVAL_TICKS` 在前 10 tick 显示“即将抵达 00:00”，后 10 tick 显示“即将抵达”。随后按计划抵达，持续齐射由 `DATA_ACTIVE_REMAINING_TICKS` 显示剩余时间。最后一个计划落点抵达时隐去光柱。
@@ -314,7 +333,7 @@ BEACON_THROWN
 
 ### 4.4 音效事件（`ModSoundEvents`）
 
-装有延迟碰炸引信的裂变弹首次接触时默认播放一次 `hellbomb_impact`（320 格），可由 `impact_sound` 覆盖。内置 `experimental_hellbomb` 使用碰炸引信，触地立即起爆。两种引信均在爆炸波抵达时播放 `impact_fission`（640 格）。
+装有延迟碰炸引信的裂变弹首次接触时默认播放一次 `hellbomb_impact`（320 格），可由 `impact_sound` 覆盖。内置 `hellbomb` 使用设为 200 tick 的延迟惯性引信。两种引信均在爆炸波抵达时播放 `impact_fission`（640 格）。
 
 55 个事件引用 128 个单声道 44.1 kHz Vorbis 文件。所有事件均有双语字幕，固定范围为 64–640 格。完整变体、范围和上游文件名见[音效映射表](resourcepacks/cbc_stratagems_hd2_audio_override/README.md)。
 
@@ -322,7 +341,7 @@ BEACON_THROWN
 
 120 mm、380 mm 和 500 kg 各有三条纯 HD2 主爆录音。120 mm 使用 CBC 的 `he_shell` 和 512 格 HEAVY 曲线。集束子爆有六条三层变体，空爆主爆有三条六层变体。空爆弹来袭有四条录音，移除 800 ms 事件初延迟后从调用时刻起播，缺省偏移为 −32 tick。开火与来袭继续使用同一调度器。编辑器和战备 JSON 可通过独立的 `impact_heavy_synth`、`impact_super_heavy_silo`、`impact_airburst_legacy`、`impact_cluster_bomblet_legacy` 选取先前发布的母带。
 
-有效输入按服务端确认的前缀长度播放第 1–8 步，完成时叠加就绪音，错误输入仅播失败音。自己的落地标记和冷却在最后三秒分别提示。自然抵达保留完整录音。所有关联标记提前撤销才用两 tick 淡出，切换世界时释放旧提示，保护超时为 120 tick。就绪声要求客户端已观察到有效冷却跨过结束时刻。追踪音跟随目标，按待发射序号启动一次，发射时停止；兼容事件 `railcannon_charge` 仍可手动选用。
+有效输入按服务端确认的前缀长度播放第 1–8 步，完成时叠加就绪音，错误输入仅播失败音。自己的标记进入 00:03、00:02 时分别播放 `stratagem_inbound_3`、`stratagem_inbound_2`（音量 0.25、0.28）。00:01 复用第二声并升至 1.12 倍音高。从正值降到 00:00 时只播放一次 `stratagem_inbound_1`（音量 0.85，原音高）。双击的第二下约在 0.55 秒，与 10 tick 后的抵达标签相接。首次观察到已归零的标记时保持静音。事件 64 与移除同 tick 到达时也保留完整尾音。冷却末三秒的音量均为 0.22，就绪声为 0.55。所有关联标记提前撤销才用两 tick 淡出，切换世界时释放旧提示，保护超时为 120 tick。就绪声要求客户端已观察到有效冷却跨过结束时刻。追踪音跟随目标，按待发射序号启动一次，发射时停止；兼容事件 `railcannon_charge` 仍可手动选用。
 
 信标投掷、落地和拒绝经 `ui_sound` 单发给呼叫者，音量依次为 0.8、1、0.8，音高均为 1。落地只播 `beacon_land`。投射物保留落地振动和标靶计分，跳过可触发方块音效的命中回调。打击开始使用动作栏，`strike_start` 事件继续供资源包使用。它们与本人的入场、冷却、就绪提示都使用 MASTER、相对位置和无衰减。轨道炮锁定音跟随目标实体。
 
@@ -374,6 +393,8 @@ BEACON_THROWN
   - `unlocked_stratagems: Set<ResourceLocation>`
   - `cooldowns: Map<ResourceLocation, Long>`（冷却结束 `gameTime`）
 - `PlayerStratagemDataManager` 负责登录同步、解锁/冷却读写与配置变更广播。落地校验通过后，新冷却时长为 `Math.round(cooldown_ticks × gameplay.cooldownMultiplier)`，倍率范围 0.0–10.0，默认 1.0；结果为 0 时跳过写入。
+- `gameplay.creativeAllUnlocked` 与 `gameplay.creativeNoCooldown` 分别控制创造玩家使用全部活动战备和免冷却，两项默认开启。服务端以 `instabuild` 判断，切换模式事件使用即将生效的游戏模式。临时权限只影响查询和新冷却写入，切回生存立即恢复持久解锁与尚未到期的截止时间。许可证、解锁命令与重置冷却仍操作玩家附件。
+- 服务器在模式切换和配置重载时重新发送有效标记。客户端每次收到玩家数据或活动定义时重新生成按 ID 排序的可用列表，创造全解锁随自定义战备启停即时变化。免冷却期间客户端冷却表为空。
 - 服务端 `debug.noCooldown` 默认关闭。开启后已记录的截止时间按就绪处理，期间跳过新冷却。关闭后，仍在有效期内的旧冷却恢复。命令切换与配置重载都会向在线玩家同步，登录时也同步当前开关。
 - 权限等级 2 的管理员可用 `/cbcstratagems unlock <targets> <stratagem|all>` 解锁生效战备，`resetcooldown <targets>` 清空所选玩家的冷却，`debug nocooldown <true|false>` 保存全服无冷却开关。
 - 创造栏按命名空间、路径顺序展示每个生效战备的绑定许可证。客户端从服务端同步的目录构建列表，目录增删后重新生成创造栏与搜索索引。
@@ -398,15 +419,15 @@ BEACON_THROWN
 
 ---
 
-## 6. 网络协议（`ModPackets`，Protocol Version `27`）
+## 6. 网络协议（`ModPackets`，Protocol Version `29`）
 
 军绿的 `cbc_stratagems:he_shell_120mm` 继承 CBC 的 HE 方块和弹体。方块使用 CBC 原弹的属性，放置、装填和飞行共用 CBC 的几何，引信沿用 CBC 的头部或底部挂点。弹药属性以独立 ID 加载，随附 JSON 与 CBC 5.11.6 的 HE 完全相同。
 
-该弹继承 CBC 的服务端 `ShellExplosion`。发往每位玩家的 `he_120mm_explosion` 包沿用 CBC 的爆炸编解码器，保留受影响方块、双威力与玩家击退。客户端按 CBC 的 `ShellExplosion` 生成爆风与烟云，仅将该波的音量设为零。服务端在引信起爆时另发一次 HEAVY 世界音，优先使用战备的 `explosion_sound`，默认使用 `cbc_stratagems:impact_120mm`。普通 CBC 炮和战备共用此路径。内置调试弹幕继续使用原生 `createbigcannons:he_shell`。
+该弹继承 CBC 的服务端 `ShellExplosion`。发往每位玩家的 `he_120mm_explosion` 包沿用 CBC 的爆炸编解码器，保留受影响方块、双威力与玩家击退。客户端按 CBC 的 `ShellExplosion` 生成爆风与烟云，仅将该波的音量设为零。服务端在引信起爆时另发一次 HEAVY 世界音，优先使用战备的 `explosion_sound`，默认使用 `cbc_stratagems:impact_120mm`。普通 CBC 炮和战备共用此路径。内置 120mm 弹幕使用 `cbc_stratagems:he_shell_120mm`。
 
-当前协议为 **28**。发射参数的四个声音 ID 后依次传输有符号开火偏移（VarInt）和可选来袭偏移（存在位与 VarInt）。AUTO_LOCK 在倒计时按下一发的轨迹解析发射点。目标尚未出现时使用信标中心，获得目标后跟随实体中心瞄准。信标以一个含三个 double 的实体同步字段传递实际发射坐标。NBT 保存齐射或整轮锁定基点、待发射序号和该发采样后的散布位置。激光、HUD 和剔除使用相同端点。AUTO_LOCK 直接瞄准该点，开火时的角散布为零。轨道炮横向偏移 42 格、高 96 格、散布为零。弹体保存实际发射点，实弹命中后的光迹连接该点与命中位置。
+当前协议为 **29**。玩家数据包依次编码持久解锁列表、冷却截止时间列表、有效无冷却标记和有效全解锁标记。发射参数的四个声音 ID 后依次传输有符号开火偏移（VarInt）和可选来袭偏移（存在位与 VarInt）。AUTO_LOCK 在倒计时按下一发的轨迹解析发射点。目标尚未出现时使用信标中心，获得目标后跟随实体中心瞄准。信标以一个含三个 double 的实体同步字段传递实际发射坐标。NBT 保存齐射或整轮锁定基点、待发射序号和该发采样后的散布位置。激光、HUD 和剔除使用相同端点。AUTO_LOCK 直接瞄准该点，开火时的角散布为零。轨道炮横向偏移 42 格、高 256 格、散布为零。弹体保存实际发射点，实弹命中后的光迹连接该点与命中位置。
 
-`tactical_impact` 传递效果类型、爆心、最多 64 个世界坐标以及预览延迟。集束开舱传递子弹药落点。空爆依次写入两个 64 位掩码。第一个标记已确认的地形或实体接触，第二个标记其中实际受伤的实体。客户端按后者为实体命中预留可见残影。可选音效 ID 位于掩码之后。扫射命中使用新增的末尾枚举值 `STRAFE`，点列表为空。客户端与服务端均须使用协议 28。
+`tactical_impact` 传递效果类型、爆心、最多 64 个世界坐标以及预览延迟。集束开舱传递子弹药落点。空爆依次写入两个 64 位掩码。第一个标记已确认的地形或实体接触，第二个标记其中实际受伤的实体。客户端按后者为实体命中预留可见残影。可选音效 ID 位于掩码之后。扫射命中使用新增的末尾枚举值 `STRAFE`，点列表为空。客户端与服务端均须使用协议 29。
 
 空爆的视觉接触以效果激活为第 0 tick。爆心与命中点高差 ≤24 格时当 tick 命中，其余按三维距离除以 90 格/tick，以端点索引和激活时刻为种子在相邻整数间取整，最多 3 tick。56 格空爆的地面接触用时 0–1 tick，160 格约 1–2 tick。客户端从确认接触中无放回抽取 4–10 条投射线。粒子档位可降低数量，命中充足时至少保留 4 条，命中不足时只取真实接触。每条候选射线从距爆心 0.35–0.90 格的随机起点直达选定的地形或实体接触点。客户端先均匀抽取全长的 8%–42% 作为段长，再从能容纳这段长度的范围内均匀抽取起点。每条射线只绘制这一段共线的纯白细线，无光晕或侧线。按同次空爆各段可见部分的实际三维长度，将半宽线性映射至 0.014–0.052 格。等长时取上限。各段在第 0 tick 同时出现，前 0.50 tick 保持亮度，随后淡出，最短段在 1.1 tick、最长段在 2.1 tick 消失。
 
@@ -432,7 +453,7 @@ BEACON_THROWN
 
 协议 19 增加双向导入请求与回执。刷新包先更新导入屏的终端目录缓存，全部成功后选中首个导入项并返回终端。部分失败时保留文件名、目标 ID 及诊断。
 
-协议 18 在发射参数末尾依次追加三个可选 float、发射点锁定枚举和可选音效 ID。实体独立同步并保存弹道覆盖，读档保留穿透后剩余质量。六种内置战备均使用 `strike`。旧 JSON 缺省时逐发求发射点、使用弹种属性且无开火音效。
+协议 18 在发射参数末尾依次追加三个可选 float、发射点锁定枚举和可选音效 ID。实体独立同步并保存弹道覆盖，读档保留穿透后剩余质量。当时的六种内置战备均使用 `strike`。旧 JSON 缺省时逐发求发射点、使用弹种属性且无开火音效。
 
 协议 17 将发射间隔编码为 double，随齐射传输四项发射设置。服务端在生成前设置实体同步标志并保存到 NBT，保存校验错误按可翻译组件传输。
 
@@ -442,8 +463,8 @@ BEACON_THROWN
 | --- | --- | --- |
 | S → C | `ClientboundStratagemUiSoundPacket` | 发送给触发者的音效 ID 和音量 |
 | S → C | `ClientboundStratagemWorldSoundPacket` | 按半径发送声音 ID、绝对坐标、距离曲线枚举和音高 |
-| S → C | `ClientboundStratagemDefinitionsPacket` | 登录、`/reload`、自定义变更后同步生效战备摘要（含完整 `StratagemFirePlan`） |
-| S → C | `ClientboundPlayerStratagemDataPacket` | 同步玩家已解锁战备集合、冷却结束时间戳与无冷却开关 |
+| S → C | `ClientboundStratagemDefinitionsPacket` | 登录、`/reload`、自定义变更后同步目录条目（含来源、禁用状态与完整火力计划），刷新已打开的终端。HUD 只取活动条目 |
+| S → C | `ClientboundPlayerStratagemDataPacket` | 同步玩家已解锁战备集合、冷却结束时间戳及对该玩家生效的无冷却、全解锁标记 |
 | S → C | `ClientboundStratagemInputStatePacket` | 同步输入状态（`INACTIVE`/`ACTIVE`/`COMPLETE`/`FAILED`）、当前输入序列、反馈类型与提示文本 |
 | S → C | `ClientboundOpenStratagemTerminalPacket` | 打开或刷新终端界面，携带全量目录（含禁用项）与 `canCustomize` 权限标记 |
 | S → C | `ClientboundStratagemSaveResultPacket` | 回显自定义战备保存结果、新 ID 或逐条校验错误 |

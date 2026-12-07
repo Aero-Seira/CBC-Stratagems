@@ -1,0 +1,47 @@
+{
+  "countdown_ticks": 100,
+  "cooldown_ticks": 3600,
+  "fire_plan": {
+    "volleys": [
+      {
+        "targeting": {
+          "radius": 32.0,
+          "type": "random_area"
+        },
+        "launch": {
+          "fire_sound": "cbc_stratagems:orbital_fire",
+          "incoming_sound": "cbc_stratagems:orbital_incoming",
+          "explosion_sound": "cbc_stratagems:impact_120mm",
+          "origin_lock": "strike",
+          "spawn_height": 256,
+          "power": 16.0
+        },
+        "repeat": 5,
+        "repeat_interval_ticks": 120,
+        "projectile_stack": {
+          "fuze": {
+            "id": "createbigcannons:impact_fuze"
+          },
+          "tracer": {
+            "id": "createbigcannons:tracer_tip"
+          },
+          "id": "cbc_stratagems:he_shell_120mm"
+        },
+        "shots": 4,
+        "shot_interval_ticks": 20.0
+      }
+    ]
+  },
+  "name": {
+    "translate": "stratagem.cbc_stratagems.orbital_120mm_he_barrage"
+  },
+  "icon": "cbc_stratagems:textures/icon/orbital_120mm_he_barrage.png",
+  "command": [
+    "right",
+    "right",
+    "down",
+    "left",
+    "right",
+    "down"
+  ]
+}

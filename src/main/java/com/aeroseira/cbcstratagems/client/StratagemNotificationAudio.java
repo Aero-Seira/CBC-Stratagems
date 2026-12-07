@@ -20,12 +20,47 @@ public final class StratagemNotificationAudio {
     private static long lastTime;
     private static Map<ResourceLocation, Long> cooldowns = Map.of();
     private static final Map<Integer, Integer> inbound = new HashMap<>(), locks = new HashMap<>();
+    private static final Map<CueSpec, Set<Integer>> pending = new HashMap<>();
     private static final List<UiCue> cues = new ArrayList<>();
     private StratagemNotificationAudio() {}
 
     public static void markerLeft(net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent event) {
         if (event.getLevel().isClientSide() && event.getLevel() == world && event.getEntity() instanceof StratagemMarkerEntity marker)
-            inbound.replace(marker.getId(), marker.remainingTicks());
+            CueSpec.removedCue(inbound, marker.getId(), marker.remainingTicks()).ifPresent(cue -> queue(cue, marker.getId()));
+    }
+
+    record CueSpec(String soundName, float pitch) {
+        private static final CueSpec ARRIVAL = new CueSpec("stratagem_inbound_1");
+
+        CueSpec(String soundName) { this(soundName, 1.0f); }
+
+        CueOwners owners(Set<Integer> markers) {
+            var owners = new CueOwners(markers);
+            owners.arrived = equals(ARRIVAL);
+            return owners;
+        }
+
+        static Optional<CueSpec> inboundCue(Integer previousTicks, int currentTicks) {
+            if (currentTicks == 0)
+                return previousTicks != null && previousTicks > 0 ? Optional.of(ARRIVAL) : Optional.empty();
+            if (currentTicks < 1 || currentTicks > 60) return Optional.empty();
+            int second = Math.ceilDiv(currentTicks, 20);
+            if (previousTicks != null && Math.ceilDiv(previousTicks, 20) == second) return Optional.empty();
+            return Optional.of(switch (second) {
+                case 3 -> new CueSpec("stratagem_inbound_3");
+                case 2 -> new CueSpec("stratagem_inbound_2");
+                default -> new CueSpec("stratagem_inbound_2", 1.12f);
+            });
+        }
+
+        static Optional<CueSpec> removedCue(Map<Integer, Integer> lastTicks, int id, int finalTicks) {
+            Integer previous = lastTicks.replace(id, finalTicks);
+            return finalTicks == 0 ? inboundCue(previous, finalTicks) : Optional.empty();
+        }
+    }
+
+    private static void queue(CueSpec cue, int id) {
+        pending.computeIfAbsent(cue, ignored -> new HashSet<>()).add(id);
     }
 
     public static void tick(ClientTickEvent.Post event) {
@@ -33,6 +68,7 @@ public final class StratagemNotificationAudio {
         if (world != mc.level) {
             cues.forEach(UiCue::release);
             cues.clear();
+            pending.clear();
             inbound.clear();
             locks.clear();
             cooldowns = Map.of();
@@ -41,7 +77,6 @@ public final class StratagemNotificationAudio {
         }
         if (world == null || mc.player == null || mc.isPaused()) return;
         long now = world.getGameTime();
-        var pending = new HashMap<String, Set<Integer>>();
         var observed = new HashMap<Integer, Integer>();
         var tracking = new HashSet<Integer>();
         for (var entity : world.entitiesForRendering()) {
@@ -56,10 +91,7 @@ public final class StratagemNotificationAudio {
             if (!marker.belongsTo(mc.player.getUUID())) continue;
             int ticks = marker.remainingTicks();
             observed.put(id, ticks);
-            int second = (ticks + 19) / 20;
-            Integer previous = inbound.get(id);
-            if (second > 0 && second <= 3 && (previous == null || (previous + 19) / 20 != second))
-                pending.computeIfAbsent("stratagem_inbound_" + second, ignored -> new HashSet<>()).add(id);
+            CueSpec.inboundCue(inbound.get(id), ticks).ifPresent(cue -> queue(cue, id));
         }
         locks.keySet().retainAll(tracking);
         cues.removeIf(cue -> {
@@ -74,16 +106,17 @@ public final class StratagemNotificationAudio {
             int second = (int)((end - now + 19) / 20);
             if (end > now && second <= 3 && (!Objects.equals(cooldowns.get(entry.getKey()), end)
                     || (end - lastTime + 19) / 20 != second))
-                pending.put("stratagem_cooldown_" + second, Set.of());
+                pending.put(new CueSpec("stratagem_cooldown_" + second), Set.of());
         }
         if (cooldowns.entrySet().stream().anyMatch(e -> e.getValue() > lastTime && e.getValue() <= now
-                && next.getOrDefault(e.getKey(), 0L) <= now))
-            pending.put("stratagem_ready", Set.of());
-        pending.forEach((name, owners) -> {
-            var cue = new UiCue(name, owners);
+                && e.getValue().equals(next.get(e.getKey()))))
+            pending.put(new CueSpec("stratagem_ready"), Set.of());
+        pending.forEach((spec, owners) -> {
+            var cue = new UiCue(spec, owners);
             cues.add(cue);
             mc.getSoundManager().play(cue);
         });
+        pending.clear();
         cooldowns = next;
         lastTime = now;
     }
@@ -114,9 +147,10 @@ public final class StratagemNotificationAudio {
     private static final class UiCue extends AbstractTickableSoundInstance {
         final CueOwners owners;
         private int fade = -1, age;
-        UiCue(String name, Set<Integer> markers) {
-            super(ProjectileAudio.resolve(CBCStratagems.id(name)), SoundSource.MASTER, SoundInstance.createUnseededRandom());
-            owners = new CueOwners(markers);
+        UiCue(CueSpec spec, Set<Integer> markers) {
+            super(ProjectileAudio.resolve(CBCStratagems.id(spec.soundName())), SoundSource.MASTER, SoundInstance.createUnseededRandom());
+            owners = spec.owners(markers);
+            pitch = spec.pitch();
             relative = true;
             attenuation = SoundInstance.Attenuation.NONE;
         }

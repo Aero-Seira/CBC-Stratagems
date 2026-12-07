@@ -10,6 +10,8 @@ public final class ModConfigs {
     public static final ModConfigSpec.BooleanValue CREATIVE_PLAYERS_ONLY_CAN_CUSTOMIZE;
     public static final ModConfigSpec.BooleanValue NO_COOLDOWN;
     public static final ModConfigSpec.DoubleValue COOLDOWN_MULTIPLIER;
+    public static final ModConfigSpec.BooleanValue CREATIVE_NO_COOLDOWN;
+    public static final ModConfigSpec.BooleanValue CREATIVE_ALL_UNLOCKED;
     public static final ModConfigSpec.BooleanValue DESTRUCTION_ENABLED;
     public static final ModConfigSpec.BooleanValue ALTER_BLOCK_MATERIALS;
     public static final ModConfigSpec.DoubleValue SHIELD_RESISTANCE_THRESHOLD;
@@ -94,6 +96,14 @@ public final class ModConfigs {
                 .define("noCooldown", false);
         BUILDER.pop();
         BUILDER.translation("cbc_stratagems.configuration.gameplay").push("gameplay");
+        CREATIVE_NO_COOLDOWN = BUILDER
+                .translation("cbc_stratagems.configuration.creativeNoCooldown")
+                .comment("Treat all stratagems as ready and skip recording cooldowns for creative-mode players.")
+                .define("creativeNoCooldown", true);
+        CREATIVE_ALL_UNLOCKED = BUILDER
+                .translation("cbc_stratagems.configuration.creativeAllUnlocked")
+                .comment("Allow creative-mode players to use all active stratagems without unlocking them first.")
+                .define("creativeAllUnlocked", true);
         COOLDOWN_MULTIPLIER = BUILDER
                 .translation("cbc_stratagems.configuration.cooldownMultiplier")
                 .comment("Multiplier for newly applied cooldowns, rounded to the nearest tick.")
@@ -180,6 +190,14 @@ public final class ModConfigs {
     public static double destructionPowerMultiplier() { return DESTRUCTION_POWER_MULTIPLIER.get(); }
     public static double destructionDropChance() { return DESTRUCTION_DROP_CHANCE.get(); }
     public static int destructionMaxBlocksPerTick() { return DESTRUCTION_MAX_BLOCKS_PER_TICK.get(); }
+
+    public static boolean hasNoCooldown(boolean creativePlayer) {
+        return NO_COOLDOWN.get() || (creativePlayer && CREATIVE_NO_COOLDOWN.get());
+    }
+
+    public static boolean hasAllUnlocked(boolean creativePlayer) {
+        return creativePlayer && CREATIVE_ALL_UNLOCKED.get();
+    }
 
     public static boolean canCustomize(boolean creativePlayer) {
         return !CREATIVE_PLAYERS_ONLY_CAN_CUSTOMIZE.get() || creativePlayer;

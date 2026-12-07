@@ -1,4 +1,45 @@
 {
+  "countdown_ticks": 80,
+  "cooldown_ticks": 750,
+  "fire_plan": {
+    "volleys": [
+      {
+        "targeting": {
+          "relative_to_thrower": true,
+          "path_speed": 128.0,
+          "end_offset_x": 32.0,
+          "start_offset_x": -32.0,
+          "type": "vector_path"
+        },
+        "trajectory": {
+          "relative_to_thrower": true,
+          "mode": "fixed",
+          "spawn_bearing_degrees": 270.0,
+          "spawn_distance": 128.0
+        },
+        "launch": {
+          "incoming_sound": "cbc_stratagems:eagle_engine",
+          "explosion_sound": "cbc_stratagems:impact_cluster_bomblet",
+          "origin_lock": "strike",
+          "motion_mode": "glide",
+          "smoke_trail": false,
+          "no_ricochet": true,
+          "impact_effect": "none",
+          "power": 20.0,
+          "spread": 8.0,
+          "incoming_sound_offset_ticks": -80
+        },
+        "projectile_stack": {
+          "fuze": {
+            "id": "createbigcannons:impact_fuze"
+          },
+          "id": "cbc_stratagems:cluster_bomb"
+        },
+        "shots": 12,
+        "shot_interval_ticks": 1.0
+      }
+    ]
+  },
   "name": {
     "translate": "stratagem.cbc_stratagems.eagle_cluster_bomb"
   },
@@ -9,49 +50,5 @@
     "down",
     "down",
     "right"
-  ],
-  "cooldown_ticks": 700,
-  "countdown_ticks": 50,
-  "fire_plan": {
-    "volleys": [
-      {
-        "projectile_stack": {
-          "id": "cbc_stratagems:cluster_bomb",
-          "count": 1,
-          "fuze": {
-            "id": "createbigcannons:proximity_fuze",
-            "detonation_distance": 8
-          },
-          "tracer": {
-            "id": "createbigcannons:tracer_tip"
-          }
-        },
-        "shots": 3,
-        "targeting": {
-          "type": "vector_path",
-          "relative_to_thrower": true,
-          "start_offset_x": -12,
-          "end_offset_x": 12
-        },
-        "trajectory": {
-          "mode": "fixed",
-          "relative_to_thrower": true,
-          "spawn_bearing_degrees": 270,
-          "spawn_distance": 42,
-          "max_obstruction_blocks": 16
-        },
-        "launch": {
-          "fire_sound_offset_ticks": -20,
-          "fire_sound": "cbc_stratagems:eagle_flyby",
-          "explosion_sound": "cbc_stratagems:impact_cluster",
-          "origin_lock": "none",
-          "spawn_height": 72,
-          "power": 12,
-          "smoke_trail": false,
-          "impact_effect": "none"
-        },
-        "shot_interval_ticks": 4
-      }
-    ]
-  }
+  ]
 }

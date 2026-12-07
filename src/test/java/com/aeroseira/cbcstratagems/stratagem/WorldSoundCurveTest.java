@@ -49,16 +49,14 @@ class WorldSoundCurveTest {
     }
 
     @Test void orbitalDefinitionsPreserveSeparationAtEveryAudibleLaunchDistance() throws Exception {
-        for (String name : List.of("orbital_airburst_strike", "orbital_380mm_he_barrage", "orbital_railcannon_strike")) {
+        for (String name : List.of("orbital_precision_strike", "orbital_gas_strike", "orbital_120mm_he_barrage",
+                "orbital_airburst_strike", "orbital_railcannon_strike")) {
             String path = "/data/cbc_stratagems/cbc_stratagems/stratagems/" + name + ".json";
             try (var reader = new InputStreamReader(getClass().getResourceAsStream(path), StandardCharsets.UTF_8)) {
                 var json = JsonParser.parseReader(reader).getAsJsonObject();
                 var plan = StratagemFirePlan.CODEC.parse(JsonOps.INSTANCE, json.get("fire_plan")).getOrThrow();
                 var spec = plan.volleys().getFirst().launch();
-                if (name.equals("orbital_airburst_strike")) {
-                    assertEquals(-32, spec.incomingSoundOffsetTicks().orElseThrow());
-                    assertEquals(-32, spec.withSoundOffsets(0, Optional.empty()).resolvedIncomingOffsetTicks());
-                }
+                assertTrue(spec.fireSound().isPresent() && spec.incomingSound().isPresent(), name);
                 int start = -json.get("countdown_ticks").getAsInt() - 20;
                 for (int travel = 1; travel <= 100; travel++) {
                     var ticks = StratagemFireSchedule.audioTicks(start, -travel, 0, spec);
@@ -66,6 +64,11 @@ class WorldSoundCurveTest {
                 }
             }
         }
+    }
+
+    @Test void airburstIncomingDefaultsTo32TicksBeforeImpact() {
+        var cue = ResourceLocation.parse("cbc_stratagems:orbital_airburst_incoming");
+        assertEquals(-32, StratagemLaunchSpec.DEFAULT.withIncomingSound(Optional.of(cue)).resolvedIncomingOffsetTicks());
     }
 
     @Test void shortCountdownAndPositiveCustomOffsets() {

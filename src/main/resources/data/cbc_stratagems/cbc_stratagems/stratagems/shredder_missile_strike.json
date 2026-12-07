@@ -1,0 +1,42 @@
+{
+  "countdown_ticks": 180,
+  "cooldown_ticks": 4200,
+  "fire_plan": {
+    "volleys": [
+      {
+        "launch": {
+          "incoming_sound": "cbc_stratagems:orbital_airburst_incoming",
+          "explosion_sound": "cbc_stratagems:impact_fusion",
+          "origin_lock": "strike",
+          "motion_mode": "glide",
+          "no_ricochet": true,
+          "spawn_height": 512,
+          "incoming_sound_offset_ticks": -30
+        },
+        "projectile_stack": {
+          "fuze": {
+            "id": "createbigcannons:proximity_fuze",
+            "detonation_distance": 2
+          },
+          "tracer": {
+            "id": "createbigcannons:tracer_tip"
+          },
+          "id": "cbc_stratagems:fusion_shell"
+        }
+      }
+    ]
+  },
+  "name": {
+    "translate": "stratagem.cbc_stratagems.shredder_missile_strike"
+  },
+  "icon": "cbc_stratagems:textures/icon/shredder_nuke.png",
+  "command": [
+    "right",
+    "left",
+    "right",
+    "left",
+    "down",
+    "down",
+    "right"
+  ]
+}

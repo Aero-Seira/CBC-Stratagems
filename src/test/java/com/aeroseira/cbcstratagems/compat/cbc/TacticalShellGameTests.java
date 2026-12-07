@@ -198,7 +198,7 @@ public final class TacticalShellGameTests {
         marker.configure(id, null, point, 90);
         var tag = marker.saveWithoutId(new CompoundTag());
         tag.put("fire_plan_snapshot", StratagemFirePlan.CODEC.encodeStart(NbtOps.INSTANCE, new StratagemFirePlan(List.of(entry))).getOrThrow());
-        tag.putInt("elapsed_ticks", 45);
+        tag.putInt("elapsed_ticks", 35);
         marker.load(tag);
         marker.tick();
         var origin = marker.lockOrigin();
@@ -221,6 +221,16 @@ public final class TacticalShellGameTests {
         test.succeed();
     }
 
+    private static int railLaunchTick(GameTestHelper test, Vec3 point) {
+        var rail = StratagemRegistry.get(CBCStratagems.id("orbital_railcannon_strike")).orElseThrow();
+        var volley = rail.firePlan().volleys().getFirst();
+        var level = test.getLevel();
+        var origin = point.add(volley.trajectory().fixedSpawnOffset(0));
+        origin = new Vec3(origin.x, Math.min(level.getMaxBuildHeight() - 1, point.y + volley.launch().spawnHeight()), origin.z);
+        return rail.countdownTicks() + 20 - CbcProjectileLauncher.estimateTravelTicks(level,
+                volley.projectileStack(), volley.launch(), origin, point);
+    }
+
     @GameTest(template = ARENA, batch = "auto_lock_laser", skyAccess = true)
     public static void autoLockLaserTracksAndFires(GameTestHelper test) {
         var level = test.getLevel();
@@ -230,21 +240,22 @@ public final class TacticalShellGameTests {
         var marker = new StratagemMarkerEntity(ModEntityTypes.STRATAGEM_MARKER.get(), level);
         marker.configure(CBCStratagems.id("orbital_railcannon_strike"), null, point, 0);
         var saved = marker.saveWithoutId(new CompoundTag());
-        saved.putInt("elapsed_ticks", 42);
+        saved.putInt("elapsed_ticks", railLaunchTick(test, point) - 4);
         marker.load(saved);
         marker.tick();
-        test.assertTrue(marker.totalCountdownTicks()==30 && marker.isAutoLockActive() && marker.lockedEntityId()==warden.getId(), "heavy hostile acquired");
+        test.assertTrue(marker.totalCountdownTicks()==20 && marker.isAutoLockActive() && marker.lockedEntityId()==warden.getId(), "heavy hostile acquired");
         Vec3 origin = marker.lockOrigin();
-        Vec3 expected = warden.getBoundingBox().getCenter().add(0, 96, -42);
+        Vec3 center = warden.getBoundingBox().getCenter();
+        Vec3 expected = new Vec3(center.x, Math.min(level.getMaxBuildHeight() - 1, center.y + 256), center.z - 42);
         test.assertTrue(origin != null && origin.distanceToSqr(expected) < 1e-12,
                 "angled launch point during countdown: " + origin);
         var copy = new StratagemMarkerEntity(ModEntityTypes.STRATAGEM_MARKER.get(), level);
         copy.getEntityData().assignValues(marker.getEntityData().getNonDefaultValues());
         test.assertTrue(origin.equals(copy.lockOrigin()), "tracking client receives all origin coordinates");
-        warden.moveTo(point.add(28,0,0));
+        warden.moveTo(point.add(36,0,0));
         marker.tick();
         test.assertTrue(marker.lockedEntityId()==warden.getId(), "retention band");
-        warden.moveTo(point.add(32,0,0));
+        warden.moveTo(point.add(42,0,0));
         marker.tick();
         test.assertTrue(marker.lockedEntityId()==zombie.getId(), "reacquired inside search radius");
         var restored = new StratagemMarkerEntity(ModEntityTypes.STRATAGEM_MARKER.get(), level);
@@ -290,20 +301,21 @@ public final class TacticalShellGameTests {
         var marker = new StratagemMarkerEntity(ModEntityTypes.STRATAGEM_MARKER.get(), level);
         marker.configure(CBCStratagems.id("orbital_railcannon_strike"), null, point, 0);
         test.assertTrue(marker.isAutoLockActive(), "spawn metadata selects the laser before acquisition");
+        int launchTick = railLaunchTick(test, point);
         Vec3 origin = null;
-        for (int tick = 0; tick <= 50; tick++) {
-            if (tick == 49) target.kill();
+        for (int tick = 0; tick <= 40; tick++) {
+            if (tick == 39) target.kill();
             marker.tick();
             if (tick == 0) origin = marker.lockOrigin();
             test.assertTrue(origin != null && origin.equals(marker.lockOrigin()) && marker.isAutoLockActive(),
                     "laser at tick " + tick);
-            test.assertTrue(marker.isRemoved() == (tick == 50), "discard at impact, tick " + tick);
-            test.assertTrue(marker.remainingTicks() == Math.max(30 - tick, 0), "countdown at " + tick);
-            test.assertTrue(marker.arrivalTicks() == (tick >= 30 && tick < 50 ? tick - 29 : 0), "arrival at " + tick);
-            test.assertTrue(tick < 46 ? marker.lockShot() == 0 && marker.lockStarted() >= 0
+            test.assertTrue(marker.isRemoved() == (tick == 40), "discard at impact, tick " + tick);
+            test.assertTrue(marker.remainingTicks() == Math.max(20 - tick, 0), "countdown at " + tick);
+            test.assertTrue(marker.arrivalTicks() == (tick >= 20 && tick < 40 ? tick - 19 : 0), "arrival at " + tick);
+            test.assertTrue(tick < launchTick ? marker.lockShot() == 0 && marker.lockStarted() >= 0
                     : marker.lockShot() == -1 && marker.lockStarted() == -1, "lock audio at tick " + tick);
-            if (tick >= 46 && tick < 50) {
-                test.assertTrue(marker.lockedEntity() == (tick == 49 ? null : target), "flight target at " + tick);
+            if (tick >= launchTick && tick < 40) {
+                test.assertTrue(marker.lockedEntity() == (tick == 39 ? null : target), "flight target at " + tick);
                 var saved = marker.saveWithoutId(new CompoundTag());
                 for (boolean legacy : List.of(false, true)) {
                     if (legacy) {
@@ -312,13 +324,13 @@ public final class TacticalShellGameTests {
                     }
                     var copy = new StratagemMarkerEntity(ModEntityTypes.STRATAGEM_MARKER.get(), level);
                     copy.load(saved);
-                    test.assertTrue(copy.lockedEntity() == (!legacy && tick < 49 ? target : null),
+                    test.assertTrue(copy.lockedEntity() == (!legacy && tick < 39 ? target : null),
                             "restore a live target by UUID when available");
-                    for (int t = tick; t <= 50; t++) {
+                    for (int t = tick; t <= 40; t++) {
                         test.assertTrue(copy.isAutoLockActive() && origin.equals(copy.lockOrigin())
-                                && copy.lockShot() == -1 && copy.lockStarted() == -1 && copy.isRemoved() == (t == 50),
+                                && copy.lockShot() == -1 && copy.lockStarted() == -1 && copy.isRemoved() == (t == 40),
                                 "flight reload at " + tick + ", resumed tick " + t + ", legacy=" + legacy);
-                        if (t < 50) copy.tick();
+                        if (t < 40) copy.tick();
                     }
                 }
             }
@@ -333,6 +345,7 @@ public final class TacticalShellGameTests {
         var target = mob(test, EntityType.HUSK, point.add(3, 0, 0));
         var id = CBCStratagems.id("orbital_railcannon_strike");
         var rail = StratagemRegistry.get(id).orElseThrow().firePlan().volleys().getFirst();
+        int launchTick = railLaunchTick(test, point);
         for (boolean pointTail : List.of(false, true)) {
             var volley = rail.withTiming(0, 2, 8, 1, 0);
             var pointShot = new StratagemFireEntry(rail.projectileStack(), 16, 1, 0, 1, 0,
@@ -343,16 +356,16 @@ public final class TacticalShellGameTests {
             var saved = marker.saveWithoutId(new CompoundTag());
             saved.put("fire_plan_snapshot", StratagemFirePlan.CODEC.encodeStart(NbtOps.INSTANCE, plan).getOrThrow());
             marker.load(saved);
-            for (int tick = 0; tick <= (pointTail ? 66 : 58); tick++) {
+            for (int tick = 0; tick <= (pointTail ? 56 : 48); tick++) {
                 marker.tick();
-                boolean laser = !pointTail || tick < 54;
+                boolean laser = !pointTail || tick < launchTick + 8;
                 test.assertTrue(marker.isAutoLockActive() == laser && (!laser || marker.lockOrigin() != null),
                         "beam mode at tick " + tick + ", pointTail=" + pointTail);
                 test.assertTrue(marker.lockedEntity() == (laser ? target : null), "beam endpoint at " + tick);
-                int shot = tick < 46 ? 0 : tick > 46 && tick < 54 ? 1 : -1;
+                int shot = tick < launchTick ? 0 : tick > launchTick && tick < launchTick + 8 ? 1 : -1;
                 test.assertTrue(marker.lockShot() == shot && (shot < 0 ? marker.lockStarted() == -1 : marker.lockStarted() >= 0),
                         "per-shot lock audio at " + tick);
-                test.assertTrue(marker.isRemoved() == (tick == (pointTail ? 66 : 58)), "impact at " + tick);
+                test.assertTrue(marker.isRemoved() == (tick == (pointTail ? 56 : 48)), "impact at " + tick);
             }
         }
         test.succeed();

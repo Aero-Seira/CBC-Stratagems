@@ -26,6 +26,10 @@
 - 带引信的大炮炮弹基类是 `FuzedBigCannonProjectile`，保存 `ItemStack fuze` 和 `explosionCountdown`，在 tick、clip、impact 时调用 `FuzeItem` 钩子：`.external/CreateBigCannons/src/main/java/rbasamoyai/createbigcannons/munitions/big_cannon/FuzedBigCannonProjectile.java:19-39`、`:41-64`。
 - 自动炮弹是另一套子类 `AbstractAutocannonProjectile extends AbstractCannonProjectile`，带寿命、位移和独立 trail 逻辑：`.external/CreateBigCannons/src/main/java/rbasamoyai/createbigcannons/munitions/autocannon/AbstractAutocannonProjectile.java:39-105`。第一版空袭炮火更适合先以 big cannon projectile 为主。
 
+### 投射物渲染剔除（NeoForge 21.1.225）
+
+构建使用的映射源码中，`net/minecraft/world/entity/Entity.java:1681–1700` 按相机距离平方调用实体距离判定，默认半径取包围盒平均边长 × 64 × 视距倍率；同文件第 3030–3032 行返回碰撞盒作为默认剔除盒。`net/minecraft/client/renderer/entity/EntityRenderer.java:52–62` 在默认渲染路径依次执行实体距离和视锥判定。对照上述 CBC 基类源码位置，并以 `javap` 检查实际 5.11.6 JAR，炮弹总基类、大炮弹与机炮弹基类、流体弹和 HE 弹均未声明这两个剔除方法。本模组在总基类混入覆写后，运行时实例通过同一虚方法分派取得新范围。
+
 ### 炮弹实体实例化
 
 - Big cannon 炮弹方块抽象类是 `ProjectileBlock`。它提供三种 `getProjectile` 重载：从装填结构块列表、从 `ItemStack`、从世界方块位置创建关联实体，默认均调用 `getAssociatedEntityType().create(level)`：`.external/CreateBigCannons/src/main/java/rbasamoyai/createbigcannons/munitions/big_cannon/ProjectileBlock.java:106-116`。

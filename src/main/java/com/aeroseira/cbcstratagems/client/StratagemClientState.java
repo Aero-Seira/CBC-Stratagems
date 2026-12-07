@@ -29,6 +29,7 @@ public final class StratagemClientState {
 
     private static volatile Map<ResourceLocation, StratagemDefinitionSummary> definitions = Map.of();
     private static volatile Set<ResourceLocation> unlockedStratagems = Set.of();
+    private static volatile boolean allUnlocked;
     private static List<StratagemDefinitionSummary> unlockedDefinitions = List.of();
     private static int longestUnlockedCommand;
     private static volatile Map<ResourceLocation, Long> cooldowns = Map.of();
@@ -45,6 +46,24 @@ public final class StratagemClientState {
     private StratagemClientState() {
     }
 
+    static void clearPlayerData() {
+        lastTerminalEntries = null;
+        lastTerminalCanCustomize = false;
+        replaceDefinitions(List.of());
+        replacePlayerData(List.of(), List.of(), false, false);
+    }
+
+    public static void replaceCatalog(List<StratagemTerminalEntry> entries) {
+        replaceDefinitions(entries.stream().filter(entry -> !entry.disabled())
+                .map(StratagemTerminalEntry::definition).toList());
+        if (lastTerminalEntries != null) {
+            lastTerminalEntries = List.copyOf(entries);
+            if (Minecraft.getInstance().screen instanceof StratagemTerminalScreen terminal) {
+                terminal.replaceEntries(lastTerminalEntries);
+            }
+        }
+    }
+
     public static void replaceDefinitions(List<StratagemDefinitionSummary> newDefinitions) {
         Map<ResourceLocation, StratagemDefinitionSummary> next = new LinkedHashMap<>();
         for (StratagemDefinitionSummary definition : newDefinitions) {
@@ -58,7 +77,8 @@ public final class StratagemClientState {
         refreshUnlockedDefinitions();
     }
 
-    public static void replacePlayerData(List<ResourceLocation> unlocked, List<PlayerStratagemCooldown> newCooldowns, boolean noCooldown) {
+    public static void replacePlayerData(List<ResourceLocation> unlocked, List<PlayerStratagemCooldown> newCooldowns,
+            boolean noCooldown, boolean allUnlocked) {
         Set<ResourceLocation> nextUnlocked = new LinkedHashSet<>();
         for (ResourceLocation stratagemId : unlocked) {
             nextUnlocked.add(stratagemId);
@@ -69,6 +89,7 @@ public final class StratagemClientState {
             nextCooldowns.put(cooldown.stratagemId(), cooldown.endTime());
         }
 
+        StratagemClientState.allUnlocked = allUnlocked;
         unlockedStratagems = Collections.unmodifiableSet(nextUnlocked);
         refreshUnlockedDefinitions();
         cooldowns = noCooldown ? Map.of() : Collections.unmodifiableMap(nextCooldowns);
@@ -183,11 +204,11 @@ public final class StratagemClientState {
     }
 
     public static boolean isUnlocked(ResourceLocation id) {
-        return definitions.containsKey(id) && unlockedStratagems.contains(id);
+        return definitions.containsKey(id) && (allUnlocked || unlockedStratagems.contains(id));
     }
 
     private static void refreshUnlockedDefinitions() {
-        unlockedDefinitions = definitions.values().stream().filter(entry -> unlockedStratagems.contains(entry.id()))
+        unlockedDefinitions = definitions.values().stream().filter(entry -> allUnlocked || unlockedStratagems.contains(entry.id()))
                 .sorted(Comparator.comparing(StratagemDefinitionSummary::id, ResourceLocation::compareNamespaced)).toList();
         longestUnlockedCommand = unlockedDefinitions.stream().mapToInt(entry -> entry.command().size()).max().orElse(1);
     }

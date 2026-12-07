@@ -590,17 +590,17 @@
       {
         "name": "cbc_stratagems:stratagem_ready",
         "attenuation_distance": 64,
-        "volume": 0.05623413251903491
+        "volume": 0.55
       },
       {
         "name": "cbc_stratagems:stratagem_ready_2",
         "attenuation_distance": 64,
-        "volume": 0.05623413251903491
+        "volume": 0.55
       },
       {
         "name": "cbc_stratagems:stratagem_ready_3",
         "attenuation_distance": 64,
-        "volume": 0.05623413251903491
+        "volume": 0.55
       }
     ],
     "replace": true
@@ -611,7 +611,7 @@
       {
         "name": "cbc_stratagems:stratagem_inbound_3",
         "attenuation_distance": 96,
-        "volume": 0.06309573444801933
+        "volume": 0.25
       }
     ],
     "replace": true
@@ -622,7 +622,7 @@
       {
         "name": "cbc_stratagems:stratagem_inbound_2",
         "attenuation_distance": 96,
-        "volume": 0.06309573444801933
+        "volume": 0.28
       }
     ],
     "replace": true
@@ -633,17 +633,17 @@
       {
         "name": "cbc_stratagems:stratagem_inbound_1",
         "attenuation_distance": 96,
-        "volume": 0.12589254117941673
+        "volume": 0.85
       },
       {
         "name": "cbc_stratagems:stratagem_inbound_1_2",
         "attenuation_distance": 96,
-        "volume": 0.12589254117941673
+        "volume": 0.85
       },
       {
         "name": "cbc_stratagems:stratagem_inbound_1_3",
         "attenuation_distance": 96,
-        "volume": 0.12589254117941673
+        "volume": 0.85
       }
     ],
     "replace": true
@@ -654,7 +654,7 @@
       {
         "name": "cbc_stratagems:stratagem_cooldown_3",
         "attenuation_distance": 64,
-        "volume": 0.05623413251903491
+        "volume": 0.22
       }
     ],
     "replace": true
@@ -665,7 +665,7 @@
       {
         "name": "cbc_stratagems:stratagem_cooldown_2",
         "attenuation_distance": 64,
-        "volume": 0.05623413251903491
+        "volume": 0.22
       }
     ],
     "replace": true
@@ -676,7 +676,7 @@
       {
         "name": "cbc_stratagems:stratagem_cooldown_1",
         "attenuation_distance": 64,
-        "volume": 0.05623413251903491
+        "volume": 0.22
       }
     ],
     "replace": true

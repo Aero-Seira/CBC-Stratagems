@@ -2,6 +2,9 @@ package com.aeroseira.cbcstratagems.entity;
 
 import com.aeroseira.cbcstratagems.CBCStratagems;
 import com.aeroseira.cbcstratagems.item.StratagemDeviceMode;
+import com.aeroseira.cbcstratagems.network.ClientboundPlayerStratagemDataPacket;
+import com.aeroseira.cbcstratagems.player.PlayerStratagemDataManager;
+import com.aeroseira.cbcstratagems.registry.ModConfigs;
 import com.aeroseira.cbcstratagems.registry.ModAttachments;
 import com.aeroseira.cbcstratagems.registry.ModDataComponents;
 import com.aeroseira.cbcstratagems.registry.ModItems;
@@ -12,7 +15,9 @@ import com.aeroseira.cbcstratagems.AudioObserver;
 import com.aeroseira.cbcstratagems.network.ClientboundStratagemUiSoundPacket;
 import net.minecraft.server.level.ServerPlayer;
 import com.mojang.authlib.GameProfile;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -26,7 +31,11 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.UseAnim;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
+import net.minecraft.server.players.PlayerList;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -40,7 +49,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public class BeaconDeviceGameTests {
     private static final String EMPTY = "bastion/mobs/empty";
-    private static final ResourceLocation ID = CBCStratagems.id("debug_test");
+    private static final ResourceLocation ID = CBCStratagems.id("orbital_precision_strike");
     private static final InteractionHand HAND = InteractionHand.MAIN_HAND;
 
     @GameTest(template = EMPTY, batch = "private_audio", skyAccess = true)
@@ -50,10 +59,7 @@ public class BeaconDeviceGameTests {
         var owner = player(level, pos);
         var bystander = player(level, pos);
         // Only register the UUID lookup for the marker. A GameTest mock login has no negotiated mod channels.
-        var field = net.minecraft.server.players.PlayerList.class.getDeclaredField("playersByUUID");
-        field.setAccessible(true);
-        @SuppressWarnings("unchecked")
-        var online = (java.util.Map<UUID, ServerPlayer>) field.get(level.getServer().getPlayerList());
+        var online = playersById(level);
         online.put(owner.getUUID(), owner);
         level.players().add(owner);
         level.players().add(bystander);
@@ -260,6 +266,114 @@ public class BeaconDeviceGameTests {
                 "stowed orb can be drawn again with a single throw cue");
         thrown.getFirst().discard();
         test.succeed();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<UUID, ServerPlayer> playersById(ServerLevel level) throws ReflectiveOperationException {
+        var field = PlayerList.class.getDeclaredField("playersByUUID");
+        field.setAccessible(true);
+        return (Map<UUID, ServerPlayer>) field.get(level.getServer().getPlayerList());
+    }
+
+    @GameTest(template = EMPTY, batch = "creative_call", skyAccess = true)
+    public static void creativeCallPreservesSurvivalProgress(GameTestHelper test) throws ReflectiveOperationException {
+        var level = test.getLevel();
+        var pos = openPosition(test);
+        var player = player(level, pos);
+        var data = player.getData(ModAttachments.PLAYER_STRATAGEM_DATA);
+        var packets = new ArrayList<ClientboundPlayerStratagemDataPacket>();
+        AudioObserver.capture(player, payload -> {
+            if (payload instanceof ClientboundPlayerStratagemDataPacket state) packets.add(state);
+        });
+        var online = playersById(level);
+        var listField = PlayerList.class.getDeclaredField("players");
+        listField.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        var recipients = (List<ServerPlayer>) listField.get(level.getServer().getPlayerList());
+        var savedNoCooldown = ModConfigs.CREATIVE_NO_COOLDOWN.get();
+        var savedUnlock = ModConfigs.CREATIVE_ALL_UNLOCKED.get();
+        test.assertTrue(savedNoCooldown && savedUnlock, "both creative options default on");
+        online.put(player.getUUID(), player);
+        recipients.add(player);
+        try {
+            test.assertTrue(!PlayerStratagemDataManager.isUnlocked(player, ID), "survival requires unlock");
+            PlayerStratagemDataManager.applyCooldown(player, ID, 800);
+            long deadline = data.getCooldownEnd(ID);
+            test.assertTrue(deadline == level.getGameTime() + 800, "survival records cooldown");
+            player.setGameMode(GameType.CREATIVE);
+            test.assertTrue(packets.getLast().allUnlocked() && packets.getLast().noCooldown(), "creative switch packet");
+            for (var active : StratagemRegistry.definitions()) {
+                test.assertTrue(PlayerStratagemDataManager.isUnlocked(player, active.id()), active.id().toString());
+            }
+            test.assertTrue(!PlayerStratagemDataManager.isUnlocked(player, CBCStratagems.id("unknown")), "unknown ID");
+            test.assertTrue(PlayerStratagemDataManager.getCooldownEnd(player, ID) == 0, "creative ready");
+
+            callAndFirePrecisionStrike(test, player, pos);
+            test.assertTrue(data.unlockedStratagems().isEmpty() && data.cooldowns().equals(Map.of(ID, deadline)),
+                    "creative call kept original survival data");
+
+            ModConfigs.CREATIVE_ALL_UNLOCKED.set(false);
+            ModConfigs.SERVER_SPEC.save();
+            test.assertTrue(!packets.getLast().allUnlocked() && packets.getLast().noCooldown()
+                    && !PlayerStratagemDataManager.isUnlocked(player, ID)
+                    && PlayerStratagemDataManager.getCooldownEnd(player, ID) == 0, "unlock-only config reload");
+            ModConfigs.CREATIVE_ALL_UNLOCKED.set(true);
+            ModConfigs.CREATIVE_NO_COOLDOWN.set(false);
+            ModConfigs.SERVER_SPEC.save();
+            test.assertTrue(packets.getLast().allUnlocked() && !packets.getLast().noCooldown()
+                    && PlayerStratagemDataManager.getCooldownEnd(player, ID) == deadline, "cooldown-only config reload");
+            var earned = CBCStratagems.id("orbital_gas_strike");
+            test.assertTrue(PlayerStratagemDataManager.isUnlocked(player, earned), "all-unlocked still active");
+            PlayerStratagemDataManager.applyCooldown(player, earned, 75);
+            test.assertTrue(data.getCooldownEnd(earned) == level.getGameTime() + 75, "creative cooldown enforced");
+            ModConfigs.CREATIVE_NO_COOLDOWN.set(true);
+            test.assertTrue(PlayerStratagemDataManager.unlock(player, earned), "explicit creative unlock persists");
+            player.setGameMode(GameType.SURVIVAL);
+            test.assertTrue(!packets.getLast().allUnlocked() && !packets.getLast().noCooldown()
+                    && packets.getLast().unlockedStratagems().equals(List.of(earned)), "survival switch packet");
+            test.assertTrue(!PlayerStratagemDataManager.isUnlocked(player, ID)
+                    && PlayerStratagemDataManager.isUnlocked(player, earned)
+                    && PlayerStratagemDataManager.getCooldownEnd(player, ID) == deadline, "survival state restored");
+        } finally {
+            recipients.remove(player);
+            online.remove(player.getUUID());
+            ModConfigs.CREATIVE_ALL_UNLOCKED.set(savedUnlock);
+            ModConfigs.CREATIVE_NO_COOLDOWN.set(savedNoCooldown);
+            ModConfigs.SERVER_SPEC.save();
+        }
+        test.succeed();
+    }
+
+    private static void callAndFirePrecisionStrike(GameTestHelper test, FakePlayer player, BlockPos pos) {
+        var level = test.getLevel();
+        var device = ModItems.STRATAGEM_DEVICE.toStack();
+        player.setItemInHand(HAND, device);
+        device.use(level, player, HAND);
+        var definition = StratagemRegistry.get(ID).orElseThrow();
+        for (int i = 0; i < definition.command().size(); i++) {
+            StratagemInputManager.handleInput(player, definition.command().get(i), i);
+        }
+        test.assertTrue(ID.equals(device.get(ModDataComponents.SELECTED_STRATAGEM)), "caller armed");
+        startCharge(test, player);
+        player.releaseUsingItem();
+        var orb = beacons(player).getFirst();
+        orb.onHit(new BlockHitResult(pos.getCenter(), Direction.UP, pos, false));
+        var marker = level.getEntitiesOfClass(StratagemMarkerEntity.class, player.getBoundingBox().inflate(5),
+                entity -> entity.belongsTo(player.getUUID())).getFirst();
+        var shots = new ArrayList<Entity>();
+        Consumer<EntityJoinLevelEvent> capture = event -> {
+            if (BuiltInRegistries.ENTITY_TYPE.getKey(event.getEntity().getType())
+                    .equals(CBCStratagems.id("heavy_he_shell"))) shots.add(event.getEntity());
+        };
+        NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, capture);
+        try {
+            for (int t = 0; t <= definition.countdownTicks() + 20 && !marker.isRemoved(); t++) marker.tick();
+            test.assertTrue(shots.size() == 1, "marker launched the precision shell");
+        } finally {
+            NeoForge.EVENT_BUS.unregister(capture);
+            marker.discard();
+            shots.forEach(Entity::discard);
+        }
     }
 
     private static BlockPos openPosition(GameTestHelper test) {

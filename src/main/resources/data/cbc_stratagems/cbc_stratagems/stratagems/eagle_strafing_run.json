@@ -1,11 +1,14 @@
 {
-  "countdown_ticks": 40,
+  "countdown_ticks": 50,
+  "cooldown_ticks": 600,
   "fire_plan": {
     "volleys": [
       {
         "targeting": {
           "relative_to_thrower": true,
-          "end_offset_z": -32.0,
+          "path_speed": 96.0,
+          "end_offset_z": -96.0,
+          "radius": 16.0,
           "type": "vector_path"
         },
         "trajectory": {
@@ -15,21 +18,94 @@
           "spawn_distance": 64.0
         },
         "launch": {
+          "incoming_sound": "cbc_stratagems:eagle_flyby",
+          "explosion_sound": "cbc_stratagems:impact_cluster_bomblet",
           "origin_lock": "volley",
           "smoke_trail": false,
           "no_ricochet": true,
           "power": 64.0,
-          "spread": 0.5,
-          "fire_sound": "cbc_stratagems:eagle_flyby"
+          "spread": 2.0,
+          "incoming_sound_offset_ticks": -10
         },
         "projectile_stack": {
+          "fuze": {
+            "id": "createbigcannons:inertia_fuze"
+          },
           "tracer": {
             "id": "createbigcannons:tracer_tip"
           },
           "id": "cbc_stratagems:strafe_autocannon_round"
         },
-        "shots": 30,
-        "shot_interval_ticks": 0.5
+        "shots": 20,
+        "shot_interval_ticks": 1.0
+      },
+      {
+        "targeting": {
+          "relative_to_thrower": true,
+          "path_speed": 96.0,
+          "end_offset_z": -96.0,
+          "radius": 16.0,
+          "type": "vector_path"
+        },
+        "trajectory": {
+          "relative_to_thrower": true,
+          "mode": "fixed",
+          "spawn_bearing_degrees": 180.0,
+          "spawn_distance": 64.0
+        },
+        "launch": {
+          "incoming_sound": "cbc_stratagems:eagle_flyby",
+          "explosion_sound": "cbc_stratagems:impact_cluster_bomblet_legacy",
+          "origin_lock": "volley",
+          "smoke_trail": false,
+          "no_ricochet": true,
+          "impact_effect": "sparks",
+          "power": 64.0,
+          "spread": 2.0,
+          "incoming_sound_offset_ticks": -5
+        },
+        "projectile_stack": {
+          "fuze": {
+            "id": "createbigcannons:inertia_fuze"
+          },
+          "id": "cbc_stratagems:strafe_autocannon_round"
+        },
+        "shots": 20,
+        "shot_interval_ticks": 1.0
+      },
+      {
+        "targeting": {
+          "relative_to_thrower": true,
+          "path_speed": 96.0,
+          "end_offset_z": -96.0,
+          "radius": 16.0,
+          "type": "vector_path"
+        },
+        "trajectory": {
+          "relative_to_thrower": true,
+          "mode": "fixed",
+          "spawn_bearing_degrees": 180.0,
+          "spawn_distance": 64.0
+        },
+        "launch": {
+          "incoming_sound": "cbc_stratagems:eagle_flyby",
+          "explosion_sound": "cbc_stratagems:impact_cluster_bomblet_legacy",
+          "origin_lock": "volley",
+          "smoke_trail": false,
+          "no_ricochet": true,
+          "impact_effect": "sparks",
+          "power": 64.0,
+          "spread": 2.0,
+          "incoming_sound_offset_ticks": -5
+        },
+        "projectile_stack": {
+          "fuze": {
+            "id": "createbigcannons:inertia_fuze"
+          },
+          "id": "cbc_stratagems:strafe_autocannon_round"
+        },
+        "shots": 20,
+        "shot_interval_ticks": 1.0
       }
     ]
   },
@@ -41,6 +117,5 @@
     "up",
     "right",
     "right"
-  ],
-  "cooldown_ticks": 500
+  ]
 }

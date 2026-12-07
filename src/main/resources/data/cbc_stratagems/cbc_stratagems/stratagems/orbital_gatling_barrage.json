@@ -1,0 +1,93 @@
+{
+  "countdown_ticks": 40,
+  "cooldown_ticks": 1400,
+  "fire_plan": {
+    "volleys": [
+      {
+        "targeting": {
+          "radius": 20.0,
+          "type": "random_area",
+          "distribution": "random_disc"
+        },
+        "launch": {
+          "explosion_sound": "cbc_stratagems:impact_cluster_bomblet",
+          "durability_mass": 0.0,
+          "smoke_trail": false,
+          "no_ricochet": true,
+          "spawn_height": 256,
+          "power": 32.0
+        },
+        "projectile_stack": {
+          "fuze": {
+            "id": "createbigcannons:inertia_fuze"
+          },
+          "id": "cbc_stratagems:strafe_autocannon_round"
+        },
+        "start_ticks": 12,
+        "shots": 240,
+        "shot_interval_ticks": 3.0
+      },
+      {
+        "targeting": {
+          "radius": 20.0,
+          "type": "random_area",
+          "distribution": "random_disc"
+        },
+        "launch": {
+          "explosion_sound": "cbc_stratagems:impact_cluster_bomblet_legacy",
+          "durability_mass": 0.0,
+          "smoke_trail": false,
+          "no_ricochet": true,
+          "spawn_height": 256,
+          "power": 32.0
+        },
+        "projectile_stack": {
+          "fuze": {
+            "id": "createbigcannons:inertia_fuze"
+          },
+          "tracer": {
+            "id": "createbigcannons:tracer_tip"
+          },
+          "id": "cbc_stratagems:strafe_autocannon_round"
+        },
+        "shots": 240,
+        "shot_interval_ticks": 3.0
+      },
+      {
+        "targeting": {
+          "radius": 20.0,
+          "type": "random_area",
+          "distribution": "random_disc"
+        },
+        "launch": {
+          "explosion_sound": "cbc_stratagems:impact_cluster_bomblet_legacy",
+          "durability_mass": 0.0,
+          "smoke_trail": false,
+          "no_ricochet": true,
+          "spawn_height": 256,
+          "power": 32.0
+        },
+        "projectile_stack": {
+          "fuze": {
+            "id": "createbigcannons:inertia_fuze"
+          },
+          "id": "cbc_stratagems:strafe_autocannon_round"
+        },
+        "start_ticks": 4,
+        "shots": 240,
+        "shot_interval_ticks": 3.0
+      }
+    ]
+  },
+  "name": {
+    "translate": "stratagem.cbc_stratagems.orbital_gatling_barrage"
+  },
+  "icon": "cbc_stratagems:textures/icon/orbital_gatling_barrage.png",
+  "command": [
+    "right",
+    "down",
+    "left",
+    "up",
+    "up"
+  ]
+}

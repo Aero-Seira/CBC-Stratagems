@@ -278,7 +278,7 @@ public final class StratagemCustomManager {
     }
 
     private static void syncDefinitions(MinecraftServer server) {
-        ClientboundStratagemDefinitionsPacket packet = new ClientboundStratagemDefinitionsPacket(StratagemRegistry.summaries());
+        ClientboundStratagemDefinitionsPacket packet = new ClientboundStratagemDefinitionsPacket(StratagemRegistry.terminalEntries());
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             PacketDistributor.sendToPlayer(player, packet);
         }

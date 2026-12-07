@@ -12,7 +12,8 @@ import net.minecraft.resources.ResourceLocation;
 public record ClientboundPlayerStratagemDataPacket(
         List<ResourceLocation> unlockedStratagems,
         List<PlayerStratagemCooldown> cooldowns,
-        boolean noCooldown
+        boolean noCooldown,
+        boolean allUnlocked
 ) implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<ClientboundPlayerStratagemDataPacket> TYPE =
             new CustomPacketPayload.Type<>(CBCStratagems.id("player_stratagem_data"));
@@ -24,6 +25,8 @@ public record ClientboundPlayerStratagemDataPacket(
             ClientboundPlayerStratagemDataPacket::cooldowns,
             ByteBufCodecs.BOOL,
             ClientboundPlayerStratagemDataPacket::noCooldown,
+            ByteBufCodecs.BOOL,
+            ClientboundPlayerStratagemDataPacket::allUnlocked,
             ClientboundPlayerStratagemDataPacket::new
     );
 

@@ -64,7 +64,7 @@ com.aeroseira.cbcstratagems
     StratagemDeviceItem.java         # 呼叫装置/信标双形态物品 + 许可证解锁入口
     StratagemDeviceMode.java         # CALLER / BEACON 枚举
     StratagemLicenseItem.java        # 战略配备许可证物品
-  network/                           # 协议版本 27（13 S2C + 5 C2S，typed StreamCodec）
+  network/                           # 协议版本 29（14 S2C + 5 C2S，typed StreamCodec）
     ClientboundStratagemUiSoundPacket.java     # 单发给呼叫者
     ClientboundStratagemWorldSoundPacket.java  # 定位声音、曲线与音高
   player/
@@ -95,7 +95,7 @@ com.aeroseira.cbcstratagems
 - `assets/cbc_stratagems/cbc_stratagems/ui/default.json`：终端配色、Marker 卡片与呼叫面板布局和配色。
 - `assets/cbc_stratagems/textures/icon/`：§4.2 的 14 张图标及两张专用核弹图标，箭头位于 `textures/ui/`。
 - `assets/cbc_stratagems/sounds.json`：55 个声音事件、128 个单声道 Vorbis 文件的映射。`assemble` 同时生成独立音效资源包 ZIP。
-- `data/cbc_stratagems/cbc_stratagems/stratagems/` 收录九个战备：`debug_test`、`debug_120mm_he_barrage`、`orbital_380mm_he_barrage`、`eagle_500kg_bomb`、`experimental_hellbomb`、`shredder_nuke`、`eagle_cluster_bomb`、`orbital_airburst_strike`、`orbital_railcannon_strike`。
+- `data/cbc_stratagems/cbc_stratagems/stratagems/` 收录 12 个正式战备，包括七个轨道战备、三个飞鹰战备、地狱火炸弹和 HD1 撕裂者。各 ID 与呼叫、冷却时间见[设计文档 §1.1](../design.md#11-统一时间线模型fire_planvolleys)。
 
 ---
 
@@ -113,9 +113,9 @@ com.aeroseira.cbcstratagems
 | Attachment | `player_stratagem_data` | `copyOnDeath()`，存解锁与冷却 |
 | KeyMapping | `open_stratagem_panel` | 可选辅助打开键，默认未绑定 |
 | SoundEvent | 55 个固定范围事件，128 个单声道音档 | 方向输入、抵达/冷却通知、接近、接触、引信和主爆。详见[音效来源表](../resourcepacks/cbc_stratagems_hd2_audio_override/README.md) |
-| Config (SERVER) | `terminal.creativePlayersOnlyCanCustomize`、`debug.noCooldown`、`gameplay.cooldownMultiplier` | 默认分别为 `true`、`false`、`1.0` |
+| Config (SERVER) | `terminal.creativePlayersOnlyCanCustomize`、`debug.noCooldown`、`gameplay.cooldownMultiplier`、`gameplay.creativeNoCooldown`、`gameplay.creativeAllUnlocked` | 默认分别为 `true`、`false`、`1.0`、`true`、`true` |
 | Command | `/cbcstratagems` 下的 `license`、`unlock`、`resetcooldown`、`debug nocooldown`、`debug impactfx` | 权限等级 2，支持参数补全 |
-| Network | Protocol `27`，18 个 Payload | 详见 [`design.md` §6](../design.md#6-网络协议modpacketsprotocol-version-27) |
+| Network | Protocol `29`，19 个 Payload | 详见 [`design.md` §6](../design.md#6-网络协议modpacketsprotocol-version-29) |
 
 战术弹回归覆盖低空掩体、64 格高度的地面与实体接触，以及集束弹五 tick 内的并发子爆。渲染复核以原版和 Iris/Sodium/Complementary 分别采集近景、56 格高空远景和整帧耗时。
 
@@ -150,6 +150,8 @@ com.aeroseira.cbcstratagems
 ---
 
 ### 4.2 HD2 × CBC 内置战备规划表（13 个基座战备 + Warium 联动增强）
+
+下表保留早期扩展规划。当前发行目录、毒气打击实现和时序以设计文档 §1.1 及内置 JSON 为准。
 
 所有指令码均沿用《绝地潜兵 2》原版并已校验**全局零前缀冲突**；所有 CBC 弹药 ID 均已在本地 `createbigcannons 5.11.6` 核实存在。
 
@@ -231,7 +233,7 @@ com.aeroseira.cbcstratagems
   - 评估在 `StratagemMarkerEntity` / 客户端补充基础打击氛围（如高空来袭呼啸/冲击提示、可选轻度屏幕震动或光柱收束反馈），让纯 CBC 模式也有出色的视听张力。
 
 #### Sprint 4：内置战备数据包制作与实机弹道调参
-- 补齐 13 个基座战备与对应 Warium 联动战备数据。现有测试使用 `debug_test`，正式版 120mm 战备与调试版使用相同指令，不可同时启用。
+- 补齐 13 个基座战备与对应 Warium 联动战备数据。当前基座已交付 12 个正式战备，回归夹具使用 `orbital_precision_strike` 与 `orbital_120mm_he_barrage`。
 - 补全 `en_us.json` 与 `zh_cn.json` 全量中英文词条。
 - 实机逐一验证并调优参数：
   - `shrapnel_shell` + `proximity_fuze` 高空俯射空爆高度与弹片覆盖；
@@ -284,9 +286,11 @@ com.aeroseira.cbcstratagems
 
 ## R10 客户端与音频模块
 
-`StratagemLaunchSpec` 提供四个可选音效槽，编辑器支持分类选择、预听、移除以及资源包 ID。`ProjectileAudio` 管理弹体持久数据，CBC 混入在实际接触与引信触发处调用。`StratagemNotificationAudio` 管理本地倒计时和跟踪音；`BeaconGeometry` 供投掷与展开状态共用。`TacticalSparks` 依据端点反解不同阻力下的飞行轨迹。
+`StratagemLaunchSpec` 提供四个可选音效槽，编辑器支持分类选择、预听、移除以及资源包 ID。`ProjectileAudio` 管理弹体持久数据，CBC 混入在实际接触与引信触发处调用。`StratagemNotificationAudio` 管理跟踪音与本地倒计时，按 HUD 秒数播报，在归零或收到抵达后同 tick 移除时播放双击；`BeaconGeometry` 供投掷与展开状态共用。`TacticalSparks` 依据端点反解不同阻力下的飞行轨迹。
 
 ## 6. 核心验收与回归测试清单
+
+`InboundAudioTest` 覆盖四个 HUD 秒数、短倒计时和事件 64 同 tick 移除。`ProjectileVisibilityGameTests` 检查九种自有弹体、CBC 原生流体弹与 HE 弹的距离和运动包围盒，并核对信标及自有弹体的注册跟踪范围。
 
 四档伤害的服务端配置与界面入口见 `ModConfigs` 和 `CBCStratagemsClient`。常规弹与核弹的实测由 `BlastTuningGameTests` 维护，默认禁穿与编辑器恢复穿透的实弹对照由 `DestructionBridgeGameTests` 维护。[参数与公式](destruction-design.md#entity-damage-curves)
 

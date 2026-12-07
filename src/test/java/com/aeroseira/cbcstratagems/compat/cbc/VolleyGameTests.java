@@ -67,7 +67,7 @@ public final class VolleyGameTests {
     }
 
     private static StratagemDefinition definition(StratagemFireEntry volley) {
-        var id = CBCStratagems.id("debug_test");
+        var id = CBCStratagems.id("orbital_precision_strike");
         return new StratagemDefinition(id, Component.literal("Test"), id, List.of(StratagemCommand.UP),
                 0, 0, new StratagemFirePlan(List.of(volley)));
     }
@@ -202,7 +202,7 @@ public final class VolleyGameTests {
     @GameTest(template = EMPTY, batch = "he_audio")
     public static void nativeHeImpactCue(GameTestHelper test) {
         var level = test.getLevel();
-        var entry = StratagemRegistry.get(CBCStratagems.id("debug_120mm_he_barrage")).orElseThrow()
+        var entry = StratagemRegistry.get(CBCStratagems.id("orbital_120mm_he_barrage")).orElseThrow()
                 .firePlan().volleys().getFirst();
         var surface = test.absolutePos(BlockPos.ZERO).above(40);
         var previous = level.getBlockState(surface);
@@ -214,7 +214,11 @@ public final class VolleyGameTests {
         try (var observer = new AudioObserver(level, target, heard::add)) {
             detonationChance.set(1.0);
             level.setBlockAndUpdate(surface, Blocks.BEDROCK.defaultBlockState());
-            var result = CbcProjectileLauncher.launch(level, entry.projectileStack(), origin, target, entry.launch(), null);
+            var tuned = entry.projectileStack();
+            var nativeHe = new StratagemProjectileStackSpec(ResourceLocation.parse("createbigcannons:he_shell"),
+                    tuned.count(), tuned.fuze(), tuned.tracer(), tuned.fluid());
+            var result = CbcProjectileLauncher.launch(level, nativeHe, origin, target,
+                    entry.launch(), null);
             test.assertTrue(result == CbcProjectileLaunchResult.SUCCESS, "120 mm HE shell launched");
             var shell = level.getEntitiesOfClass(AbstractCannonProjectile.class, AABB.ofSize(origin, 1, 1, 1)).getFirst();
             try {
@@ -240,7 +244,7 @@ public final class VolleyGameTests {
         for (int dx = -6; dx <= 6; dx++) {
             for (int dz = -6; dz <= 6; dz++) level.getChunk(chunk.x + dx, chunk.z + dz);
         }
-        for (String name : List.of("orbital_380mm_he_barrage", "orbital_airburst_strike",
+        for (String name : List.of("orbital_120mm_he_barrage", "orbital_airburst_strike",
                 "orbital_railcannon_strike", "high_altitude")) {
             boolean custom = name.equals("high_altitude");
             var id = CBCStratagems.id(custom ? "orbital_airburst_strike" : name);
@@ -269,13 +273,12 @@ public final class VolleyGameTests {
             int fire = -1, incoming = -1;
             Vec3 origin = null;
             try (var observer = new AudioObserver(level, target, heard::add)) {
-                for (int elapsed = 0; elapsed <= 100 && (shots.isEmpty() || incoming < 0); elapsed++) {
+                for (int elapsed = 0; elapsed <= marker.totalCountdownTicks() + 20 && (shots.isEmpty() || incoming < 0); elapsed++) {
                     marker.tick();
                     for (var cue : heard) {
-                        if (name.equals("orbital_airburst_strike")) {
-                            var expected = cue.profile() == WorldSoundCurve.FIRE ? "orbital_fire" : "orbital_airburst_incoming";
-                            test.assertTrue(cue.sound().equals(CBCStratagems.id(expected)), "airburst cue " + expected);
-                        }
+                        String fireSound = name.equals("orbital_railcannon_strike") ? "railcannon_fire" : "orbital_fire";
+                        var expected = cue.profile() == WorldSoundCurve.FIRE ? fireSound : "orbital_incoming";
+                        test.assertTrue(cue.sound().equals(CBCStratagems.id(expected)), name + " cue " + expected);
                         if (cue.profile() == WorldSoundCurve.FIRE && fire < 0) {
                             fire = elapsed;
                             origin = cue.pos();

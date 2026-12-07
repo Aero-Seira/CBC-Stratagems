@@ -1,0 +1,48 @@
+{
+  "countdown_ticks": 40,
+  "cooldown_ticks": 1500,
+  "fire_plan": {
+    "volleys": [
+      {
+        "targeting": {
+          "radius": 16.0
+        },
+        "launch": {
+          "fire_sound": "cbc_stratagems:orbital_fire",
+          "incoming_sound": "cbc_stratagems:orbital_incoming",
+          "explosion_sound": "cbc_stratagems:eagle_gas_impact",
+          "durability_mass": 0.0,
+          "origin_lock": "strike",
+          "spawn_height": 256,
+          "power": 10.0
+        },
+        "projectile_stack": {
+          "fuze": {
+            "id": "createbigcannons:proximity_fuze",
+            "detonation_distance": 2
+          },
+          "tracer": {
+            "id": "createbigcannons:tracer_tip"
+          },
+          "fluid": {
+            "id": "create:potion",
+            "amount": 2000,
+            "potion": "minecraft:long_poison",
+            "bottle_type": "splash"
+          },
+          "id": "createbigcannons:fluid_shell"
+        }
+      }
+    ]
+  },
+  "name": {
+    "translate": "stratagem.cbc_stratagems.orbital_gas_strike"
+  },
+  "icon": "cbc_stratagems:textures/icon/orbital_gas_strike.png",
+  "command": [
+    "right",
+    "right",
+    "down",
+    "right"
+  ]
+}

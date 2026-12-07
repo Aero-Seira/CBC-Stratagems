@@ -1,0 +1,39 @@
+{
+  "countdown_ticks": 40,
+  "cooldown_ticks": 1800,
+  "fire_plan": {
+    "volleys": [
+      {
+        "targeting": {
+          "radius": 16.0
+        },
+        "launch": {
+          "fire_sound": "cbc_stratagems:orbital_fire",
+          "incoming_sound": "cbc_stratagems:orbital_incoming",
+          "explosion_sound": "cbc_stratagems:impact_heavy",
+          "origin_lock": "strike",
+          "spawn_height": 256,
+          "power": 10.0
+        },
+        "projectile_stack": {
+          "fuze": {
+            "id": "createbigcannons:impact_fuze"
+          },
+          "tracer": {
+            "id": "createbigcannons:tracer_tip"
+          },
+          "id": "cbc_stratagems:heavy_he_shell"
+        }
+      }
+    ]
+  },
+  "name": {
+    "translate": "stratagem.cbc_stratagems.orbital_precision_strike"
+  },
+  "icon": "cbc_stratagems:textures/icon/orbital_precision_strike.png",
+  "command": [
+    "right",
+    "right",
+    "up"
+  ]
+}

@@ -49,6 +49,12 @@ public class StratagemBeaconProjectile extends ThrowableItemProjectile {
     }
 
     @Override
+    public boolean shouldRenderAtSqrDistance(double distance) {
+        double range = 256.0D * Math.max(0.5D, getViewScale());
+        return distance < range * range;
+    }
+
+    @Override
     protected Item getDefaultItem() {
         return ModItems.STRATAGEM_DEVICE.get();
     }

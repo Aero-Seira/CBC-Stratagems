@@ -28,6 +28,7 @@ import rbasamoyai.createbigcannons.munitions.big_cannon.FuzedBlockEntity;
 import rbasamoyai.createbigcannons.munitions.config.MunitionPropertiesHandler;
 
 public final class CbcStrikeShells {
+    public static final double PROJECTILE_RENDER_RANGE = 640.0D;
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(CBCStratagems.MOD_ID);
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(CBCStratagems.MOD_ID);
     private static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(Registries.ENTITY_TYPE, CBCStratagems.MOD_ID);
@@ -49,7 +50,7 @@ public final class CbcStrikeShells {
             () -> new FuzedProjectileBlockItem(HE_120MM_BLOCK.get(), new Item.Properties()));
     static final DeferredHolder<EntityType<?>, EntityType<He120mmShellProjectile>> HE_120MM_ENTITY =
             ENTITIES.register(HE_120MM_ID, key -> EntityType.Builder.of(He120mmShellProjectile::new, MobCategory.MISC)
-                    .sized(.8f, .8f).fireImmune().clientTrackingRange(16).updateInterval(1)
+                    .sized(.8f, .8f).fireImmune().clientTrackingRange(64).updateInterval(1)
                     .setShouldReceiveVelocityUpdates(false).build(key.toString()));
 
     static final DeferredHolder<BlockEntityType<?>, BlockEntityType<FuzedBlockEntity>> FUZED_SHELL =
@@ -62,7 +63,7 @@ public final class CbcStrikeShells {
             ITEMS.register(STRAFE_ID, () -> new StrafeAutocannonRoundItem(new Item.Properties()));
     static final DeferredHolder<EntityType<?>, EntityType<StrafeAutocannonProjectile>> STRAFE_ENTITY =
             ENTITIES.register(STRAFE_ID, key -> EntityType.Builder.of(StrafeAutocannonProjectile::new, MobCategory.MISC)
-                    .sized(.2f, .2f).fireImmune().clientTrackingRange(16).updateInterval(1)
+                    .sized(.2f, .2f).fireImmune().clientTrackingRange(64).updateInterval(1)
                     .setShouldReceiveVelocityUpdates(false).build(key.toString()));
 
     private CbcStrikeShells() {}
@@ -80,7 +81,7 @@ public final class CbcStrikeShells {
             item = ITEMS.register(path, () -> new FuzedProjectileBlockItem(block.get(), new Item.Properties()));
             entity = ENTITIES.register(path, key -> EntityType.Builder.<StrikeShellProjectile>of(
                     (type, level) -> new StrikeShellProjectile(type, level, this), MobCategory.MISC)
-                    .sized(.8f, .8f).fireImmune().clientTrackingRange(16).updateInterval(1)
+                    .sized(.8f, .8f).fireImmune().clientTrackingRange(64).updateInterval(1)
                     .setShouldReceiveVelocityUpdates(false).build(key.toString()));
         }
     }

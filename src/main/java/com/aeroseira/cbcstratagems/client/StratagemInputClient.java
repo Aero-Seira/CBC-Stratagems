@@ -10,7 +10,6 @@ import com.aeroseira.cbcstratagems.network.ClientboundStratagemInputStatePacket;
 import com.aeroseira.cbcstratagems.stratagem.StratagemCommand;
 import com.aeroseira.cbcstratagems.stratagem.input.StratagemInputFeedback;
 import com.aeroseira.cbcstratagems.stratagem.input.StratagemInputStatus;
-import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -222,8 +221,7 @@ public final class StratagemInputClient {
 
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         closeInput(false);
-        StratagemClientState.replaceDefinitions(List.of());
-        StratagemClientState.replacePlayerData(List.of(), List.of(), false);
+        StratagemClientState.clearPlayerData();
         completedUntilRelease = false;
         inputBlockedUntilRelease = false;
         heldSlot = -1;

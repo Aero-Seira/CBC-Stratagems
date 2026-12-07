@@ -40,7 +40,7 @@ public final class StratagemReloadListener extends SimpleJsonResourceReloadListe
     }
 
     private static void onDatapackSync(OnDatapackSyncEvent event) {
-        ClientboundStratagemDefinitionsPacket payload = new ClientboundStratagemDefinitionsPacket(StratagemRegistry.summaries());
+        ClientboundStratagemDefinitionsPacket payload = new ClientboundStratagemDefinitionsPacket(StratagemRegistry.terminalEntries());
         event.getRelevantPlayers().forEach(player -> PacketDistributor.sendToPlayer(player, payload));
     }
 

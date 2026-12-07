@@ -2,12 +2,12 @@
 
 将《绝地潜兵 2》（HELLDIVERS 2）风格的战略配备呼叫系统引入 Minecraft，并基于 **Create Big Cannons (CBC)** 发射炮弹执行高空火力打击。
 
-> 当前状态：`v0.1.0` 开发中（核心链路、统一时间线火力调度与游戏内终端/编辑器已实现，正在进行 0.1.x 稳定性打磨与内置战备规划）。
+> 当前状态：`v0.1.0` 开发中（核心链路、统一时间线火力调度与游戏内终端/编辑器已实现，随附 12 个内置战备）。
 
 ## 核心特性
 
 - **呼叫装置与指令输入**：主手持战略配备呼叫装置（`stratagem_device`）长按右键或通过可选快捷键打开输入面板，使用 `WASD` 输入无前缀冲突的方向指令；输入完成后装置原地切换为可投掷信标。
-- **许可证解锁与独立冷却**：主手装置 + 副手许可证（`stratagem_license`）解锁对应战备；每个战备在服务端维护独立冷却。
+- **许可证解锁与独立冷却**：主手装置 + 副手许可证（`stratagem_license`）解锁对应战备；每个战备在服务端维护独立冷却。创造模式默认解锁全部已启用战备并免冷却，两项可通过服务端 gameplay 配置独立切换。
 - **信标、光柱与投影 HUD**：信标落地生成标记实体（`stratagem_marker`），渲染红色信标光柱；玩家准星看向光柱时通过 2D 屏幕投影卡片展示战备图标、名称与抵达/打击倒计时。
 - **统一时间线火力计划（`fire_plan.volleys`）**：支持多组齐射编排（起始时刻、连发、重复轮次）、4 种落点策略（`precise` / `random_area` / `vector_path` / `auto_lock`）以及自动寻路/固定方位弹道与阻隔校验。
 - **CBC 与附属炮弹兼容**：从注册表选择大炮弹、机炮穿甲弹、高射榴弹和机枪弹。大炮弹支持引信、曳光与流体组件，机炮弹沿用 CBC 的曳光与引信行为。使用相同弹药接口的附属模组也可接入。
@@ -49,12 +49,12 @@ Windows 环境将 `./gradlew` 替换为 `gradlew.bat`。
 # 获取指定战备的许可证（支持 Tab 自动补全当前已注册战备 ID）
 /cbcstratagems license <stratagem_id> [count]
 
-# 示例：获取内置调试战备许可证
-/cbcstratagems license cbc_stratagems:debug_test
-/cbcstratagems license cbc_stratagems:debug_120mm_he_barrage
+# 示例：获取轨道精准攻击与 120mm 弹幕许可证
+/cbcstratagems license cbc_stratagems:orbital_precision_strike
+/cbcstratagems license cbc_stratagems:orbital_120mm_he_barrage
 ```
 
-两个调试战备和四个专用打击战备均位于 `src/main/resources/data/cbc_stratagems/cbc_stratagems/stratagems/`。
+12 个内置战备的定义位于 `src/main/resources/data/cbc_stratagems/cbc_stratagems/stratagems/`。
 
 ## 文档导航
 

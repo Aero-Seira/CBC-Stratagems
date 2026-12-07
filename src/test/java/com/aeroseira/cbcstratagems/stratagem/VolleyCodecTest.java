@@ -115,18 +115,21 @@ class VolleyCodecTest {
     }
 
     @Test
-    void builtInStratagemsLockEveryVolleyToStrike() throws IOException {
-        for (String name : List.of("debug_test", "debug_120mm_he_barrage", "orbital_380mm_he_barrage",
-                "eagle_500kg_bomb", "experimental_hellbomb", "shredder_nuke")) {
+    void builtInDefinitionsDecodeWithTunedOriginLocks() throws IOException {
+        var definitions = new java.util.ArrayList<StratagemDefinition>();
+        for (var expected : BuiltInStratagem.ALL) {
+            String name = expected.path();
             String path = "/data/cbc_stratagems/cbc_stratagems/stratagems/" + name + ".json";
             try (var stream = getClass().getResourceAsStream(path)) {
                 assertNotNull(stream, path);
                 var json = JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8));
                 var definition = StratagemDefinition.decode(ResourceLocation.fromNamespaceAndPath("cbc_stratagems", name), json).getOrThrow();
+                definitions.add(definition);
                 assertFalse(definition.firePlan().volleys().isEmpty(), name);
-                definition.firePlan().volleys().forEach(entry -> assertEquals(StratagemOriginLock.STRIKE, entry.launch().originLock(), name));
+                definition.firePlan().volleys().forEach(entry -> assertEquals(expected.origin(), entry.launch().originLock(), name));
             }
         }
+        assertEquals(List.of(), StratagemValidator.validateNoPrefixConflicts(definitions));
     }
 
     @Test

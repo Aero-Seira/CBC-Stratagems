@@ -49,7 +49,7 @@ public final class StratagemTerminalScreen extends StratagemScreen {
 
     private static ResourceLocation lastSelectedId;
 
-    private final List<StratagemTerminalEntry> entries;
+    private List<StratagemTerminalEntry> entries;
     private final boolean canCustomize;
     private final EnumMap<StratagemTerminalAction, Button> actionButtons = new EnumMap<>(StratagemTerminalAction.class);
     private Button exportButton;
@@ -70,8 +70,18 @@ public final class StratagemTerminalScreen extends StratagemScreen {
         this.canCustomize = canCustomize;
         this.selectedId = selection;
         this.banner = banner;
-        if (selectedEntry() == null && !this.entries.isEmpty()) {
-            this.selectedId = this.entries.getFirst().id();
+        ensureSelection();
+    }
+
+    void replaceEntries(List<StratagemTerminalEntry> entries) {
+        this.entries = entries;
+        ensureSelection();
+        rebuildWidgets();
+    }
+
+    private void ensureSelection() {
+        if (selectedEntry() == null) {
+            selectedId = entries.isEmpty() ? null : entries.getFirst().id();
         }
     }
 

@@ -115,7 +115,7 @@ public class StratagemImportGameTests {
     @GameTest(template = EMPTY)
     public static void mixedImportProtectsDatapackAndCommands(GameTestHelper test) {
         var server = test.getLevel().getServer();
-        var base = StratagemRegistry.get(CBCStratagems.id("debug_test")).orElseThrow();
+        var base = StratagemRegistry.get(CBCStratagems.id("orbital_precision_strike")).orElseThrow();
         String root = "custom/transfer_test/" + UUID.randomUUID();
         var reserved = CBCStratagems.id(root + "/reserved");
         var a = CBCStratagems.id(root + "/first");
